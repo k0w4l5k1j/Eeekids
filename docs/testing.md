@@ -10,9 +10,9 @@ Updated on 29 December 2026. "Virtual screen" means a program running on a 64-bi
 | Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
 | Parents' page | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: version `202612292057` was packed, signed, installed and kept | not yet: a real download from GitHub has still to be tried |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: version `202612292057` was packed, signed, installed and kept | not yet. The files of 0.1.0 were downloaded from GitHub to a PC, and their checksum is right |
 
-The Eee PC ran version `202612291919`. The code here is a little newer. These changes were made after that test and have only been tried on a virtual screen:
+The Eee PC ran version `202612291919`, from before 0.1.0. The code here is a little newer. These changes were made after that test and have only been tried on a virtual screen:
 
 - the newest pictures always show in *I miei lavori*;
 - the phone says when the connection is closed or lost;

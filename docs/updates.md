@@ -1,6 +1,6 @@
 # Updates
 
-> **Not published yet.** Good, old, forged, damaged and broken updates were tried over a simulated home Wi-Fi. Making, signing and installing one with `make-update.bat` worked in the virtual machine. Publishing, a real download from GitHub and an update of the real Eee PC have not been tried yet.
+> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. An update from GitHub to the real Eee PC has not been tried yet.
 
 The maintainer changes something, tries it in the virtual machine, and publishes it as a release here on GitHub. The Eee PC finds it over the home Wi-Fi.
 
@@ -15,23 +15,43 @@ The maintainer changes something, tries it in the virtual machine, and publishes
 
 At least one older version stays on the disk. An update replaces only the programs: never the child's works, the parents' settings, `eee-guard` itself or Debian.
 
+## Version numbers
+
+Every version has two numbers:
+
+| Number | Example | What for |
+|---|---|---|
+| Name | `0.1.1` | For people: release title and tag, package name, changelog, parents' page |
+| Date number | `202612301015` | For the Eee PC: UTC date and time, and the only thing that decides what is newer |
+
+The name has three parts. A version with only fixes raises the last one (`0.1.0` → `0.1.1`). Something new raises the middle one and starts the last one again (`0.1.1` → `0.2.0`). `1.0.0` is kept for when the system is considered finished.
+
+[`vm/base/VERSION`](../vm/base/VERSION) holds the name of the last version that worked in the virtual machine. `make-update.bat` writes it, so there is no need to edit it.
+
 ## A release
 
-Each release has the tag `v<version>`, where the version is the UTC date and time, such as `v202612291830`, and three files:
+Each release has the tag `v<name>`, the title `EeeKids <name>`, and three files:
 
 | File | Content |
 |---|---|
-| `eeekids-<version>.tar.xz` | The compiled programs, 32-bit, and their pictures |
-| `latest.json` | Version, file name, size, SHA-256 and what is new |
+| `eeekids-<name>.tar.xz` | The compiled programs, 32-bit, and their pictures |
+| `latest.json` | Date number (`version`), `name`, `file`, `size`, `sha256` and `notes` |
 | `latest.json.sig` | Signature of `latest.json`, made with `ssh-keygen -Y sign` |
 
-The address in `vm/base/update-url.txt` ends in `/releases/latest/download`, which GitHub always points to the newest release. Releases marked as *pre-release* are skipped, so they are safe for trials. A published release is never changed: a fix is a new, higher version.
+Rules for every release:
+
+- It must be marked **Set as the latest release**. The address in `vm/base/update-url.txt` ends in `/releases/latest/download`, so the Eee PC sees only that one. Left to itself, GitHub could rank the long tag of the first release higher.
+- A trial is marked *pre-release*, and the Eee PC doesn't see it.
+- Its tag and files are never changed or replaced. A fix is a new version.
+
+The first release, 0.1.0, is the exception: its tag is the date number, `v202612292123`, and its `latest.json` has no `name`. Its tag and files must stay as they are.
 
 ## Making one
 
-1. Run `vm/make-update.bat`. It compiles the package in the virtual machine, signs it on the PC, installs it in the machine as the Eee PC would, restarts it and waits for the result.
-2. If it says that the update works, the three files are in `vm/updates/<version>`.
-3. Run `vm/publish-update.bat`. It takes the newest version that worked in the machine, asks for confirmation, and uploads the three files as a release. With [GitHub CLI](https://cli.github.com/), signed in once with `gh auth login`, it does everything by itself. Without it, it opens the release page, already filled in, and a folder with the three files to drag onto it. In your own copy, change `$Repo` at the top of `publish-update.ps1`.
+1. Run `vm/make-update.bat`. It asks what is new and for the version number; Enter takes the next fix. Then it compiles the package in the virtual machine, signs it on the PC, installs it in the machine as the Eee PC would, restarts it and waits for the result.
+2. If it says that the version works, the three files are in `vm/updates/<date number>`.
+3. Move the lines under *Not released yet* in [CHANGELOG.md](../CHANGELOG.md) to the new version.
+4. Run `vm/publish-update.bat`. With [GitHub CLI](https://cli.github.com/), signed in once with `gh auth login`, it does everything by itself. Without it, it opens the release page, already filled in, and a folder with the three files to drag onto it. Then it waits until the Eee PC would see the new version, and says so. In your own copy, change `$Repo` at the top of `publish-update.ps1`.
 
 ## The key
 

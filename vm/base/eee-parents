@@ -258,7 +258,7 @@ def private(s):
     return re.sub(r'(?<![\d.])(?!10\.7\.7\.)(?:\d{1,3}\.){3}\d{1,3}(?![\d.])', '<ip>', s)
 def report():
     """What the maintainer needs to find a problem from far away. No passwords, no names of the works."""
-    v = settings.v; out = [f"EeeKids {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto')}) + f" home={bool(v['home'])} works={len(works())}"]
+    v = settings.v; out = [f"EeeKids {up.name()} {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto')}) + f" home={bool(v['home'])} works={len(works())}"]
     for name, cmd in (('system', 'uname -a; cat /etc/debian_version; uptime; free -m; df -h /'), ('versions', f'ls -l {up.LIB}/eee {up.VERSIONS}; tail -n 60 {up.STATE}/log; cat {up.STATE}/result {up.STATE}/bad'),
                       ('launcher', 'tail -c 20000 /var/lib/eee/session.log; tail -n 40 /var/lib/eee/x.log; cat /var/lib/eee/usage'), ('parents page', f'tail -n 80 {DATA}/log'),
                       ('warnings', 'journalctl -b -p warning --no-pager | tail -n 120'), ('start', 'systemd-analyze; systemd-analyze critical-chain getty@tty1.service --no-pager; systemd-analyze blame --no-pager | head -25; systemctl --failed --no-pager')):

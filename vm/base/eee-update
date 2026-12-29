@@ -32,13 +32,18 @@ def version():
     try:
         with open(LIB + '/eee/version') as f: return int(f.read())
     except (FileNotFoundError, ValueError): return 0
+def name():
+    """0.1.0, for people to read; version() decides what is newer"""
+    try:
+        with open(LIB + '/eee/name') as f: return f.read().strip()[:20]
+    except FileNotFoundError: return ''
 def status():
     """for the parents' page"""
     done = read('result').split(); s = json.loads(read('status') or '{}')
     if s.get('kind') == 'ready' and not read('next'):       # the computer was started again since then
         s = dict(kind='ok', text='Aggiornamento installato.' if done[:1] == ['done'] else "Il nuovo aggiornamento non funzionava: uso di nuovo quello di prima." if done else '')
         if read('trial'): s = dict(kind='busy', text='Sto provando il nuovo aggiornamento...')
-    return dict(version=version(), able=bool(address()), **s)
+    return dict(version=version(), name=name(), able=bool(address()), **s)
 def address():
     try:
         with open(CONF + '/update-url') as f: return f.read().strip().rstrip('/')

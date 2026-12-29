@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 v=${EEE_VERSION:-$(date -u +%Y%m%d%H%M)}
+name=${EEE_NAME:-$(tr -dc 0-9. < VERSION 2>/dev/null || true)}; name=${name:-0.0.0}         # 0.1.0 is for people, the date number decides what is newer
 lib=${1:-/}; lib=${lib%/}/usr/local/lib
 to=${EEE_PACK:-$lib/eee-versions/$v}
 install -d "$to/art"
@@ -19,6 +20,7 @@ install -m 755 eee-usb eee-parents eee-update session admin-console "$to/"
 install -d "$to/parents"
 install -m 644 parents/index.html "$to/parents/"
 echo "$v" > "$to/version"
+echo "$name" > "$to/name"
 [ -z "${EEE_PACK:-}" ] || exit 0
 if [ -d "$lib/eee" ] && [ ! -L "$lib/eee" ]; then mv "$lib/eee" "$lib/eee-versions/0"; fi      # from before there were versions
 ln -sfn "eee-versions/$v" "$lib/eee.new"; mv -T "$lib/eee.new" "$lib/eee"

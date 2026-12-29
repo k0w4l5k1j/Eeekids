@@ -29,7 +29,7 @@ More apps are planned. The ones that are not ready yet are already on their plan
 
 ## Status
 
-This is a young project, in active development. The system, several apps and the parents' page have run on a real Eee PC 701; updates have worked in the virtual machine, but not yet from GitHub to the Eee PC. [What has been tested, and where](docs/testing.md) keeps an honest list.
+This is a young project, in active development. The system, several apps and the parents' page have run on a real Eee PC 701; the first version, 0.1.0, is [published](https://github.com/k0w4l5k1j/eeekids/releases), but no update has gone from GitHub to the Eee PC yet. [What has been tested, and where](docs/testing.md) keeps an honest list.
 
 ## Try it
 
@@ -48,6 +48,7 @@ On Linux you can also [run a single app in a window](docs/new-app.md#run-it-on-y
 | [Parents' page](docs/parents-page.md) | What parents can do from a phone, and how it is protected |
 | [Security](docs/security.md) | How the computer and the family are protected, and the known limits |
 | [Updates](docs/updates.md) | How a new version is made, signed, published and installed |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 | [Testing](docs/testing.md) | What was tried in the virtual machine, on the Eee PC, or not yet |
 | [Credits](CREDITS.md) | Fonts, map data and libraries |
 

@@ -53,6 +53,19 @@ try {
     if (-not (Test-Path $SignKey)) { throw 'The signing key is missing. Start this with make-update.bat.' }
     $VBox = Find-VBox
     if (-not $VBox) { throw 'VirtualBox was not found.' }
+    $NameFile = Join-Path $PSScriptRoot 'base\VERSION'
+    $Old = if (Test-Path $NameFile) { (Get-Content $NameFile -Raw).Trim() } else { '0.1.0' }
+    if ($Old -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}$') { throw "base\VERSION should hold a number like 0.1.0, not '$Old'." }
+    $o = [version]$Old
+    $Small = "$($o.Major).$($o.Minor).$($o.Build + 1)"
+    $Big = "$($o.Major).$($o.Minor + 1).0"
+    Write-Host "The last version is $Old. Fixes make it $Small, something new makes it $Big."
+    do {
+        $New = (Read-Host "Number of this update (just Enter for $Small)").Trim()
+        if (-not $New) { $New = $Small }
+        $good = $New -match '^\d{1,4}\.\d{1,4}\.\d{1,4}$' -and [version]$New -gt $o
+        if (-not $good) { Write-Host "Please write three numbers like $Big, higher than $Old." }
+    } until ($good)
     $Notes = (Read-Host 'What is new in this update? (a few words, or just Enter)') -replace "['`"``$\\]", ' '
     if (-not (Test-State 'running')) { Run-VBox startvm $Name --type gui }
     Wait-Ssh
@@ -65,7 +78,7 @@ try {
     Run-Root 'rm -rf /root/eee-base /root/eee-site'
     & scp.exe -r -P 2222 @KeyOpts (Join-Path $PSScriptRoot 'base') 'root@127.0.0.1:/root/eee-base'
     if ($LASTEXITCODE -ne 0) { throw 'Could not copy the files into the VM.' }
-    $V = @(Run-Root "bash /root/eee-base/pack.sh /root/eee-site '$Notes'")[-1]
+    $V = @(Run-Root "EEE_NAME=$New bash /root/eee-base/pack.sh /root/eee-site '$Notes'")[-1]
     if ($LASTEXITCODE -ne 0 -or $V -notmatch '^\d{12}$') { throw 'Making the package stopped. The lines above say why.' }
 
     # 2. Bring it here and sign it: the key never leaves this PC
@@ -99,7 +112,8 @@ try {
         throw 'The update did not work, and the VM went back to the version before. Do not publish it.'
     }
     Set-Content (Join-Path $Dir 'works-in-vm.txt') (Get-Date -Format s)
-    Write-Host "`nDone. Update $V works in the VM. To send it to the Eee PC, run publish-update.bat." -ForegroundColor Green
+    [IO.File]::WriteAllText($NameFile, "$New`n")          # the next update and the next image count from here
+    Write-Host "`nDone. Version $New works in the VM. To send it to the Eee PC, run publish-update.bat." -ForegroundColor Green
 } catch {
     Write-Host "`nSTOPPED: $($_.Exception.Message)" -ForegroundColor Red
     $failed = $true

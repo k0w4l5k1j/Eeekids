@@ -182,7 +182,7 @@ function drawSettings(){
   h.push(el('button',{className:'row',onclick:choose},S.home?'Cambia rete':'Scegli la rete di casa',el('b',{'aria-hidden':'true',textContent:'›'})));$('home').replaceChildren(...h)
 }
 function drawUpdate(){
-  const u=S.update,v=String(u.version);$('auto').checked=S.auto;$('ver').textContent=v.length==12?v.slice(6,8)+'/'+v.slice(4,6)+'/'+v.slice(0,4)+', '+v.slice(8,10)+':'+v.slice(10):v
+  const u=S.update,v=String(u.version);$('auto').checked=S.auto;$('ver').textContent=(u.name?u.name+' · ':'')+(v.length==12?v.slice(6,8)+'/'+v.slice(4,6)+'/'+v.slice(0,4):v)
   $('upd').textContent=!u.able?'Gli aggiornamenti non sono ancora attivi.':u.looking&&u.kind!='busy'?'Un momento...':u.text||'';$('look').disabled=u.looking||!u.able
 }
 async function follow(){while(S.update.looking){await new Promise(r=>setTimeout(r,1500));S.update=await api('/api/update');drawUpdate()}}

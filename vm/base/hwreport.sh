@@ -50,7 +50,7 @@ if fat; then
         echo "EEE REPORT boot $(cat /var/lib/eee/boots 2>/dev/null)"
         echo "SPEED $speed"; echo "WIFI $scan"; echo "OWN-NETWORK $own"; echo "DISK $read_speed"
         echo '--- cpu, memory'; grep -m1 'model name' /proc/cpuinfo; grep MHz /proc/cpuinfo; free -m
-        echo '--- space'; df -h /; systemctl status eee-grow --no-pager | tail -n 4; date; cat /usr/local/lib/eee/version
+        echo '--- space'; df -h /; systemctl status eee-grow --no-pager | tail -n 4; date; cat /usr/local/lib/eee/name /usr/local/lib/eee/version
         echo '--- doors'; ss -Hltunp; nft list table inet eee; systemctl --failed --no-pager
         echo '--- boot time'; systemd-analyze; systemd-analyze blame | head -15
         echo '--- devices'; lspci -nnk; lsusb; lsblk; rfkill
