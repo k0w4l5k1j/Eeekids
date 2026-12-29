@@ -82,7 +82,7 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 <div id="gone" role="alertdialog" aria-labelledby="goneT" aria-describedby="goneP" hidden>
 <svg width="96" height="80" viewBox="0 0 96 80" fill="none" stroke-width="9" stroke-linecap="round" aria-hidden="true"><path d="M12 30a52 52 0 0 1 72 0M26 46a32 32 0 0 1 44 0" stroke="#8f7ca6"/><circle cx="48" cy="64" r="7" fill="#8f7ca6"/><path d="M18 8l60 64" stroke="#ff7a8a"/></svg>
 <h1 id="goneT"></h1><p id="goneP"></p><button class="big sun" id="again">Riprova</button></div>
-<dialog id="dlg"></dialog><div id="msg" role="status" hidden></div>
+<dialog id="dlg"></dialog><dialog id="upq"></dialog><div id="msg" role="status" hidden></div>
 <script>
 'use strict'
 const $=i=>document.getElementById(i), dlg=$('dlg')
@@ -103,7 +103,7 @@ const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message)}}
 function dots(){$('dots').replaceChildren(...Array.from({length:N},(_,i)=>el('i',{className:i<digits.length?'y':''})))}
 function pinText(t,p,bad){if(t)$('pinT').textContent=t;$('pinP').textContent=p;$('pinP').className=bad?'bad':'';digits='';dots()}
 function newPin(){choosing=true;first='';N=6;pinText('Scegli un PIN','Sono 6 numeri. Servono per aprire questa pagina, tienili per te.')}
-async function askPin(){dlg.open&&dlg.close();$('app').hidden=true;$('pin').hidden=false;const s=await api('/api/state');if(s.inside)return enter();if(s.pin){choosing=false;N=s.digits;pinText('PIN dei genitori','')}else newPin()}
+async function askPin(){dlg.open&&dlg.close();$('upq').open&&$('upq').close();$('app').hidden=true;$('pin').hidden=false;const s=await api('/api/state');if(s.inside)return enter();if(s.pin){choosing=false;N=s.digits;pinText('PIN dei genitori','')}else newPin()}
 let busy=false
 async function digit(k){
   if(busy)return
@@ -122,7 +122,11 @@ async function digit(k){
 }
 '123456789 0←'.split('').forEach(k=>$('keys').append(k==' '?el('span'):el('button',{textContent:k,'aria-label':k=='←'?'Cancella':k,onclick:()=>digit(k)})))
 addEventListener('keydown',e=>{if($('pin').hidden)return;if(/^\d$/.test(e.key))digit(e.key);else if(e.key=='Backspace')digit('←')})
-async function enter(){await load();digits='';$('pin').hidden=true;$('app').hidden=false}
+async function enter(){
+  await load();digits='';$('pin').hidden=true;$('app').hidden=false
+  const u=S.update;if(u.text=='Aggiornamento installato.'&&u.kind=='ok')say('Aggiornamento installato'+(u.name?': versione '+u.name:''))
+  askUpdate();if(u.looking)run(follow)();else if(u.able&&u.can&&u.kind!='ready')run(lookNow)()          // every time a phone connects
+}
 /* ---- works */
 const url=(n,d)=>'/file?'+new URLSearchParams(d?{n,d:1}:{n}), title=n=>n.replace(/\.[^.]+$/,'')
 const size=b=>(b/1e9).toLocaleString('it',{maximumFractionDigits:1})+' GB'
@@ -183,11 +187,33 @@ function drawSettings(){
 }
 function drawUpdate(){
   const u=S.update,v=String(u.version);$('auto').checked=S.auto;$('ver').textContent=(u.name?u.name+' · ':'')+(v.length==12?v.slice(6,8)+'/'+v.slice(4,6)+'/'+v.slice(0,4):v)
-  $('upd').textContent=!u.able?'Gli aggiornamenti non sono ancora attivi.':u.looking&&u.kind!='busy'?'Un momento...':u.text||'';$('look').disabled=u.looking||!u.able
+  const ready=u.kind=='ready',V=u.new?' '+u.new:''
+  $('upd').textContent=!u.able?'Gli aggiornamenti non sono ancora attivi.':ready?'La versione'+(V||' nuova')+' si installa alla prossima accensione.':!u.can?(S.home?'Per cercare gli aggiornamenti serve il Wi-Fi di casa.':'Per ricevere gli aggiornamenti scegli la rete Wi-Fi di casa.'):u.looking&&u.kind!='busy'&&u.kind!='found'?'Un momento...':u.text||''
+  $('look').textContent=ready?'Installa adesso':'Cerca adesso';$('look').disabled=!u.able||u.looking||!(ready||u.can);askUpdate()
 }
-async function follow(){while(S.update.looking){await new Promise(r=>setTimeout(r,1500));S.update=await api('/api/update');drawUpdate()}}
+/* it is installed in any case: the only question is when */
+let answered=false,following=false,restarting=false
+function askUpdate(){
+  const u=S.update;if(answered||u.asked||!(u.kind=='found'&&u.looking||u.kind=='ready')||dlg.open||$('upq').open||$('app').hidden)return
+  $('upq').replaceChildren(el('h2',{textContent:u.new?'È arrivata la versione '+u.new:'È arrivato un aggiornamento'}),el('p',{textContent:'Quando la installo? Se scegli adesso, l’Eee PC si riavvia da solo e torna pronto in circa 2 minuti. I lavori salvati restano al loro posto.'}),
+    el('button',{className:'big',textContent:'Adesso',onclick:run(installNow)}),el('button',{className:'big soft',textContent:'Alla prossima accensione',onclick:()=>$('upq').close()}))
+  $('upq').showModal()
+}
+async function installNow(){
+  answered=true;await api('/api/update',{now:true});restarting=S.update.kind=='ready'
+  $('upq').replaceChildren(el('h2',{textContent:'Un momento...'}),el('p',{textContent:'Appena l’aggiornamento è scaricato, l’Eee PC si riavvia da solo. Non spegnerlo.'}));if(!$('upq').open)$('upq').showModal()
+  await follow()
+}
+$('upq').addEventListener('close',()=>{answered=true});dlg.addEventListener('close',()=>S&&askUpdate())
+async function follow(){
+  if(following)return;following=true
+  try{while(S.update.looking){await nap(1500);const n=await api('/api/update');if(n.asked&&n.kind=='ready')restarting=true;S.update=n;drawUpdate()}}
+  finally{following=false}
+  if($('upq').open&&answered&&!restarting){$('upq').close();say(S.update.text||'Non ci sono riuscito')}
+}
+async function lookNow(){await api('/api/update',{});S.update.looking=true;drawUpdate();await follow()}
 $('auto').onchange=e=>set({auto:e.target.checked})
-$('look').onclick=run(async()=>{await api('/api/update',{});S.update.looking=true;drawUpdate();await follow()})
+$('look').onclick=run(()=>S.update.kind=='ready'?installNow():lookNow())
 $('rep').onclick=()=>get('/report')
 $('limit').onchange=e=>set({limit:+e.target.value});$('night').onchange=e=>set({night:e.target.value});$('volume').onchange=e=>set({volume:+e.target.value})
 $('more').onclick=run(async()=>{S.until=(await api('/api/more',{minutes:30})).until;drawSettings();say('Altri 30 minuti')})
@@ -213,9 +239,10 @@ function joining(s){
 /* ---- is the Eee PC still there? */
 let moving=false
 const gone=closed=>{
-  $('goneT').textContent=closed=='scan'?'Inquadra di nuovo il codice':closed?'Collegamento chiuso':'Collegamento perso'
-  $('goneP').textContent=closed=='scan'?'La schermata “Collega un telefono” è stata riaperta, e ogni volta il codice cambia. Inquadra quello nuovo.':closed?'Sull’Eee PC è stata chiusa la schermata “Collega un telefono”. Riaprila e inquadra di nuovo i codici.':'Il telefono non trova più l’Eee PC. Controlla che sia acceso, con la schermata “Collega un telefono” aperta, e che il telefono sia nella sua stessa rete.'
-  dlg.open&&dlg.close();$('gone').hidden=false;$('again').focus()
+  if(restarting&&closed!='scan')closed='restart'
+  $('goneT').textContent=closed=='restart'?'L’Eee PC si riavvia':closed=='scan'?'Inquadra di nuovo il codice':closed?'Collegamento chiuso':'Collegamento perso'
+  $('goneP').textContent=closed=='restart'?'Installa la versione nuova e torna pronto in circa 2 minuti. Poi apri di nuovo “Collega un telefono” e inquadra i nuovi codici.':closed=='scan'?'La schermata “Collega un telefono” è stata riaperta, e ogni volta il codice cambia. Inquadra quello nuovo.':closed?'Sull’Eee PC è stata chiusa la schermata “Collega un telefono”. Riaprila e inquadra di nuovo i codici.':'Il telefono non trova più l’Eee PC. Controlla che sia acceso, con la schermata “Collega un telefono” aperta, e che il telefono sia nella sua stessa rete.'
+  dlg.open&&dlg.close();$('upq').open&&$('upq').close();$('gone').hidden=false;$('again').focus()
 }
 async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(r.status==403)return{scan:true};if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
 async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed)return false;if(s.scan){gone('scan');return true}$('gone').hidden=true;run(askPin)();return true}
@@ -224,7 +251,7 @@ async function watch(){
   for(let bad=0;;){
     if(document.hidden||moving){bad=0;await nap(500);continue}
     if(!$('gone').hidden){await nap(3000);if(!$('gone').hidden)await back();continue}
-    try{const s=await ask('/api/alive',10000);if(s.scan)gone('scan');else if(s.closed)moving||gone(true);bad=0}
+    try{const s=await ask('/api/alive',10000);if(s.restart)restarting=true;if(s.scan)gone('scan');else if(s.closed)moving||gone(true);bad=0}
     catch{if(++bad>1&&!moving&&!document.hidden)gone(false);else await nap(1500)}
   }
 }

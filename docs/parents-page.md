@@ -8,7 +8,7 @@ On the home screen of the child's computer, *Collega un telefono* ("Connect a ph
 - Set the minutes per day and a time in the evening when it stops, or give 30 minutes more.
 - Choose which apps are visible, and the volume.
 - See at once when the connection is closed, and after about 20 seconds when it is lost.
-- Save the home Wi-Fi, look for updates, and download a report for whoever maintains the computer.
+- Save the home Wi-Fi, choose when to install an update, and download a report for whoever maintains the computer.
 
 There are no limits until a parent sets one. Five minutes before the end the child sees a warning; then the app saves and closes, the screen says *Per oggi basta!* ("That's all for today!") and the computer turns off.
 

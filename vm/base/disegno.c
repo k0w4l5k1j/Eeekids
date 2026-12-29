@@ -17,8 +17,8 @@ typedef struct { SDL_Rect r; int kind, arg; } Item;
 
 static const char *TOOL[NTOOL] = {"pennello", "pastello", "arcobaleno", "spray", "gomma", "secchiello", "linea", "forme", "timbri", "contagocce"};
 static const char *TNAME[NTOOL] = {"Pennello", "Pastello", "Arcobaleno", "Spray", "Gomma", "Secchiello", "Linea", "Forme", "Timbri", "Contagocce"};
-static const char *BTN[NBTN] = {"b_home", "b_annulla", "b_rifai", "b_nuovo", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
-static const char *BHINT[NBTN] = {"Torna alla Home", "Annulla", "Rifai", "Foglio nuovo", "I tuoi disegni", "Salva adesso", "", "", ""};
+static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_nuovo", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
+static const char *BHINT[NBTN] = {"Chiudi Disegno", "Annulla", "Rifai", "Foglio nuovo", "I tuoi disegni", "Salva adesso", "", "", ""};
 static const char *SHAPE[5] = {"rett", "ovale", "triangolo", "stella", "cuore"};
 #define NSTICK 15
 static const char *STICK[NSTICK] = {"stella", "cuore", "faccina", "sole", "nuvola", "fiore", "albero", "gatto", "pesce", "farfalla", "razzo", "pianeta", "auto", "casa", "corona"};
@@ -386,7 +386,7 @@ static void draw_open(void)
     char s[256];
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    text(f28, "I tuoi disegni", 246, 14, WHITE, 0, 260);
+    text(f28, "I tuoi disegni", 156, 14, WHITE, 0, 260);
     if (nworks > PER) {
         button(B_PRIMA, 600, 10, page > 0);
         button(B_DOPO, 736, 10, (page + 1) * PER < nworks);

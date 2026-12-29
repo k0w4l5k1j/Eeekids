@@ -248,7 +248,14 @@ def look_for_update():
         if not VM: up.set_clock()
         up.look()
     except Exception as e: log('update:', repr(e)); up.say('error', 'Non ci sono riuscito.')
-    finally: looking.clear(); touch()
+    finally: looking.clear(); touch(); restart_if_asked()
+def restart_if_asked():
+    """The parents chose "now". No program of the kid is open: this screen belongs to the launcher itself."""
+    if not asked.is_set() or looking.is_set(): return
+    if up.read('next'): log('restart for the update'); tell('restart'); restart.set(); stop.set()
+    else: asked.clear()
+def can_look(): return net.mode == 'home' or VM
+def update_now(): return dict(up.status(), looking=looking.is_set(), can=can_look(), asked=asked.is_set())
 def private(s):
     """Takes out what says where the computer lives: hardware addresses, network and phone names, addresses at home."""
     s = re.sub(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', '<hw>', s)
@@ -323,16 +330,16 @@ class Page(http.server.BaseHTTPRequestHandler):
         if u.path in ('/bold.ttf', '/medium.ttf'):
             with open(f'{CODE}/art/Rubik-{"Bold" if "bold" in u.path else "Medium"}.ttf', 'rb') as f: return self.send(200, f.read(), 'font/ttf', Cache_Control='max-age=86400')
         if not self.door(): raise Bad(403, 'Inquadra il codice sullo schermo dell’Eee PC')
-        if u.path == '/api/state': return self.send(200, dict(pin=bool(settings.v['pin']), digits=settings.v['digits'] if settings.v['pin'] else 6, inside=self.inside(), closed=stop.is_set()))
+        if u.path == '/api/state': return self.send(200, dict(restart=restart.is_set(), pin=bool(settings.v['pin']), digits=settings.v['digits'] if settings.v['pin'] else 6, inside=self.inside(), closed=stop.is_set()))
         if u.path == '/api/alive':                          # the open page asks again and again, so it can say when we are gone
-            stop.wait(6); return self.send(200, dict(closed=stop.is_set()))
+            stop.wait(6); return self.send(200, dict(closed=stop.is_set(), restart=restart.is_set()))
         if not self.inside(): raise Bad(401, 'PIN')
         touch()
         if u.path == '/api/all':
             v = settings.v; d = shutil.disk_usage(KID)
             return self.send(200, dict(works=works(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode,
-                                       note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto')}, update=dict(up.status(), looking=looking.is_set())))
-        if u.path == '/api/update': return self.send(200, dict(up.status(), looking=looking.is_set()))
+                                       note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto')}, update=update_now()))
+        if u.path == '/api/update': return self.send(200, update_now())
         if u.path == '/report': return self.send(200, report().encode(), 'text/plain; charset=utf-8', Content_Disposition=f'attachment; filename="EeeKids-{time.strftime("%Y%m%d-%H%M")}.txt"')
         if u.path == '/file':
             name = q['n'][0]; f = kid_file(name)
@@ -401,7 +408,11 @@ class Page(http.server.BaseHTTPRequestHandler):
                 sh('amixer', '-q', 'sset', 'Master', f"{new['volume']}%", 'unmute'); sh('alsactl', 'store')
             return self.send(200, dict(ok=1))
         if u == '/api/update':
-            if net.mode != 'home' and not VM: raise Bad(409, 'Serve il Wi-Fi di casa')
+            if d.get('now') is True:                    # restart as soon as the update is here
+                if not looking.is_set() and not up.read('next'): raise Bad(409, 'Non c’è un aggiornamento da installare')
+                asked.set(); threading.Timer(1.5, restart_if_asked).start()        # the phone gets the answer first
+                return self.send(200, dict(ok=1))
+            if not can_look(): raise Bad(409, 'Serve il Wi-Fi di casa')
             with lock:
                 if not looking.is_set(): looking.set(); threading.Thread(target=look_for_update, daemon=True).start()
             return self.send(200, dict(ok=1))
@@ -483,7 +494,7 @@ if __name__ == '__main__':
     os.umask(0o022); os.makedirs(DATA, exist_ok=True); os.makedirs(RUN, 0o700, exist_ok=True)
     if what == '' and not FAKE:                             # messages go to a file: the launcher reads only our lines
         l = os.open(DATA + '/log', os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if os.path.exists(DATA + '/log') and os.path.getsize(DATA + '/log') > 200000 else os.O_APPEND), 0o600); os.dup2(l, 2)
-    up, looking = updater(), threading.Event()
+    up, looking, asked, restart = updater(), threading.Event(), threading.Event(), threading.Event()
     if what == 'selftest':                                  # eee-guard asks this after an update
         VM = True; settings = Settings(); radio = Radio(); net = Net(radio)
         json.dumps(dict(works=works(), apps=apps(), update=up.status()))
@@ -526,4 +537,7 @@ if __name__ == '__main__':
         server.server_close()
     finally:
         stop.set(); radio.off(); log('off')
+        if restart.is_set():
+            if FAKE: write(DATA + '/restarted', 'yes', 0o600)
+            else: sh('systemctl', 'reboot')
     os._exit(0)

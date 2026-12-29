@@ -38,7 +38,7 @@ def pill(n,icon,label,bg,fg,w):
         o='box-shadow:0 0 0 3px #35104f,0 0 0 7px #ffd45c;' if f else ''
         sp.append((n+f,w+16,60,f'<div style="position:absolute;left:8px;top:8px;width:{w}px;height:44px;border-radius:22px;background:{bg};color:{fg};{o}display:flex;align-items:center;justify-content:center;gap:9px;font:700 18px Rubik">{icon}{label}</div>'))
 N=ns
-pill('b_lavori',N['FOLDER'],'I miei lavori','#fff','#35104f',172); pill('b_spegni',N['POWER'],'Spegni','#ff7a8c','#35104f',126); pill('b_home',N['HOME'],'Home','#fff','#35104f',118)
+pill('b_lavori',N['FOLDER'],'I miei lavori','#fff','#35104f',172); pill('b_spegni',N['POWER'],'Spegni','#ff7a8c','#35104f',126)
 pill('b_si',N['POWER'],'Sì, spegni','#ff7a8c','#35104f',170); pill('b_no','','No, resto qui','#fff','#35104f',170)
 pill('b_copia',N['USB'],'Copia sulla chiavetta','#ffd45c','#35104f',256)
 PHONE='<svg width="42" height="50" viewBox="0 0 22 26"><rect x="3" y="1" width="16" height="24" rx="3.500" fill="none" stroke="#35104f" stroke-width="2.500"/><circle cx="11" cy="20" r="1.600" fill="#35104f"/></svg>'

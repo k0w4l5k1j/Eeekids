@@ -15,7 +15,7 @@
 #define MAXFX 16
 #define MAXR 128
 
-enum { B_HOME, B_PAUSA, B_GIOCA, B_CONTINUA, B_ANCORA, B_CAMBIA, NBTN };
+enum { B_HOME, B_PAUSA, B_GIOCA, B_CONTINUA, B_ANCORA, B_CAMBIA, B_INDIETRO, NBTN };
 enum { MENU, PLAY, PAUSE, END };
 enum { K_BTN, K_OP, K_LEVEL };
 enum { FX_BOOM, FX_PUFF, FX_TEXT };
@@ -27,7 +27,7 @@ typedef struct { int n; double x, y; int rock; SDL_Surface *body; } Meteor;
 typedef struct { double x, y; } Shot;
 typedef struct { int kind; double t, x, y; SDL_Surface *s; } Fx;
 
-static const char *BTN[NBTN] = {"b_home", "meteoriti_b_pausa", "meteoriti_b_gioca", "meteoriti_b_continua", "meteoriti_b_ancora", "meteoriti_b_cambia"};
+static const char *BTN[NBTN] = {"b_esci", "meteoriti_b_pausa", "meteoriti_b_gioca", "meteoriti_b_continua", "meteoriti_b_ancora", "meteoriti_b_cambia", "b_indietro"};
 static const char *OPIC[5] = {"piu", "meno", "per", "diviso", "misto"};
 static const char *ONAME[5] = {"Più", "Meno", "Per", "Diviso", "Misto"};
 static const char *SIGN[4] = {"+", "−", "×", ":"};
@@ -200,7 +200,7 @@ static void still_header(void)
     SDL_Rect r = {0, 0, W, TOP};
     SDL_BlitSurface(fondo, &r, scr, &(SDL_Rect){0, 0, 0, 0});
     nitems = 0;
-    button(B_HOME, 20, 10);
+    button(B_INDIETRO, 20, 10);
     button(B_PAUSA, 150, 10);
     snprintf(s, sizeof s, "Ondata %d", wave);
     text(f20, s, 292, 20, WHITE, 0, 0);
@@ -267,7 +267,7 @@ static void draw_pause(void)
 {
     put(bg, scr, 0, 0);                         /* without the rocks: a pause is not for counting */
     nitems = 0;
-    button(B_HOME, 20, 10);
+    button(B_INDIETRO, 20, 10);
     add(K_BTN, B_CONTINUA, (SDL_Rect){150, 10, 112, 44});
     put(dialog, scr, 170, 100);
     text(f28, "Pausa", W / 2, 130, WHITE, 1, 0);
@@ -280,7 +280,7 @@ static void draw_end(void)
     char s[80];
     put(fondo, scr, 0, 0);
     nitems = 0;
-    button(B_HOME, 20, 10);
+    button(B_INDIETRO, 20, 10);
     put(panel, scr, 80, 72);
     text(f28, newrecord ? "Nuovo record!" : "Fine della partita", W / 2, 88, newrecord ? (SDL_Color){255, 212, 92, 255} : WHITE, 1, 0);
     snprintf(s, sizeof s, "%d punti", score);
@@ -508,7 +508,7 @@ static int press_btn(int b)                     /* returns 0 to leave the app */
     case B_HOME: leave(); return 0;
     case B_PAUSA: mode = PAUSE; break;
     case B_CONTINUA: mode = PLAY; break;
-    case B_CAMBIA: leave(); mode = MENU; break;
+    case B_CAMBIA: case B_INDIETRO: leave(); mode = MENU; break;
     case B_GIOCA: case B_ANCORA: begin(); return 1;
     }
     hover = -1;

@@ -39,9 +39,9 @@ typedef struct { int note, voice, rec, bar; } Held;                          /* 
 typedef struct { Uint32 a, b; int note, live; } Written;                     /* a note on the staff: from a to b, still held when live */
 typedef struct { Uint32 a, b; int k, live, used; } Bar;                      /* a flying note: from a to b on the clock */
 
-static const char *BTN[NBTN] = {"b_home", "b_annulla", "b_rifai", "tastiera_nuovo", "b_apri", "b_salva", "b_prima", "b_dopo", "tastiera_indietro",
+static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "tastiera_nuovo", "b_apri", "b_salva", "b_prima", "b_dopo", "b_indietro",
     "tastiera_registra", "tastiera_fermareg", "tastiera_ascolta", "tastiera_ferma", "tastiera_impara", "tastiera_impara_canzone"};
-static const char *BHINT[NBTN] = {[B_HOME] = "Torna alla Home", [B_ANNULLA] = "Togli la parte", [B_RIFAI] = "Rimetti la parte", [B_NUOVO] = "Canzone nuova",
+static const char *BHINT[NBTN] = {[B_HOME] = "Chiudi Tastiera", [B_ANNULLA] = "Togli la parte", [B_RIFAI] = "Rimetti la parte", [B_NUOVO] = "Canzone nuova",
     [B_APRI] = "Le tue canzoni", [B_SALVA] = "Salva adesso", [B_IMPARA] = "Impara a suonare"};
 static const char *INST[NINST] = {"Piano", "Organo", "Carillon", "Chitarra", "Spazio"};
 static const char *IPIC[NINST] = {"piano", "organo", "carillon", "chitarra", "spazio"};

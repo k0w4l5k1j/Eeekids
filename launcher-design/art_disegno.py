@@ -59,7 +59,6 @@ pill('b_apri',N['FOLDER'],'Apri','#fff',K,94)
 pill('b_salva',N['DISK'],'Salva','#ffd45c',K,108)
 pill('b_annulla',ic('M8 4L3 9L8 14M3 9H14A6 6 0 0 1 14 21H8'),'','#fff',K,44)
 pill('b_rifai',ic('M16 4L21 9L16 14M21 9H10A6 6 0 0 0 10 21H16'),'','#fff',K,44)
-pill('b_indietro',ic('M14 4L6 12L14 20',4),'Torna al disegno','#fff',K,206)
 H=['<style>body{margin:0;background:transparent;position:relative}</style>']; x=y=rowh=0; pos=[]
 for n,w,h,b in sp:
     if x+w>1500: x=0; y+=rowh+4; rowh=0

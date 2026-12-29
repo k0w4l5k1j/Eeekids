@@ -6,11 +6,11 @@ The maintainer changes something, tries it in the virtual machine, and publishes
 
 ## On the Eee PC
 
-1. If a home Wi-Fi is saved, `eee-update` looks for a new version, at most about once a day. Parents can also ask for it from their page.
+1. If a home Wi-Fi is saved, `eee-update` looks for a new version, at most about once a day. It also looks when a phone connects over the home Wi-Fi, and parents can ask for it from their page.
 2. It downloads `latest.json` and `latest.json.sig` from the [latest release](https://github.com/k0w4l5k1j/eeekids/releases/latest), and stops unless they were signed with the maintainer's key.
 3. If the version is newer, it downloads the package and compares its size and SHA-256 with `latest.json`.
 4. It unpacks it into a folder of its own and checks that every program finds its libraries.
-5. At the next start, `eee-guard` switches to the new version, as a trial.
+5. The parents' page asks whether to restart now or wait for the next start. At that start, `eee-guard` switches to the new version, as a trial.
 6. If the launcher stays on and the tools answer, the version is kept. If not, the computer goes back to the one before and doesn't try that version again.
 
 At least one older version stays on the disk. An update replaces only the programs: never the child's works, the parents' settings, `eee-guard` itself or Debian.

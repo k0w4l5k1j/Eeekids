@@ -37,7 +37,6 @@ ic=lambda b:f'<svg width="22" height="22" viewBox="0 0 22 22">{b}</svg>'
 STOP=ic(R(3,3,16,16,K,3))
 pill('registra',ic(C(11,11,9,'#c4142e')),'Registra','#ff7a8c',134); pill('fermareg',STOP,'Ferma','#ff7a8c',134)
 pill('ascolta',ic(P('M5 2.5Q5 1 6.500 1.800L19 9.600Q20.500 11 19 12.400L6.500 20.200Q5 21 5 19.500Z',K)),'Ascolta','#fff',122); pill('ferma',STOP,'Ferma','#ffd45c',122)
-pill('indietro','<svg width="24" height="24" viewBox="0 0 24 24"><path d="M14 4L6 12L14 20" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>','Torna alla tastiera','#fff',216)
 NOTE=ic(R(7.4,3,2.6,14,K)+R(17.4,1,2.6,14,K)+P('M7.400 3L20 1V6L7.400 8Z',K)+f'<ellipse cx="6" cy="17.500" rx="4" ry="3.200" fill="{K}"/><ellipse cx="16" cy="15.500" rx="4" ry="3.200" fill="{K}"/>')
 pill('impara',NOTE,'Impara','#ff8fd0',120); pill('impara_canzone',NOTE,'Impara una canzone','#ff8fd0',250)
 pill('nuovo','<svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 4V20M4 12H20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>','','#fff',44)

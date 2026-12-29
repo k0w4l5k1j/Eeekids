@@ -4,7 +4,7 @@ An app is one C file that includes [`kit.h`](../vm/base/kit.h). `disegno.c` is a
 
 ## Rules every app follows
 
-- It fits in 800×480, with a **Home** button at the top left. Nothing may cover the drawing or the game.
+- It fits in 800×480, with **Esci** at the top left on its main screens, and **Indietro** on the inner ones. Nothing may cover the drawing or the game.
 - All texts are in Italian, short, and written for a child.
 - It looks like the others: Rubik, the *Spazio* colours in `kit.h`, round buttons.
 - It works with the touchpad and with the keyboard.

@@ -23,7 +23,7 @@ static const Uint32 PAL[5] = {0xff8a5c, 0x4cc06a, 0xff8fd0, 0xb9a2ff, 0x5fd6c8};
 /* no two neighbours have the same colour (checked at the start) */
 static const Uint8 PALOF[21] = {0, 2, 4, 1, 3, 0, 2, 4, 3, 0, 1, 2, 4, 1, 3, 0, 2, 4, 1, 3, 0};
 
-static SDL_Surface *view, *zone, *zone0, *home[2], *arrow[2][2], *icon[NGAME], *star[2], *star_s[2];
+static SDL_Surface *view, *zone, *zone0, *home[2], *back[2], *arrow[2][2], *icon[NGAME], *star[2], *star_s[2];
 static TTF_Font *f13;
 static int zoned = -1;                          /* which map is in `zone` */
 static int mode, sel, zoom, city = -1, over, over_city = -1;
@@ -438,7 +438,8 @@ static void draw(void)
     Uint32 t = SDL_GetTicks();
     nitems = 0;
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
-    put(home[is_hover()], scr, 12, 2); add(K_HOME, 0, (SDL_Rect){20, 10, 118, 44});
+    int inside = mode != EXPLORE && mode != MENU;      /* a game goes back to the games, the first screens end the program */
+    put((inside ? back : home)[is_hover()], scr, 12, 2); add(inside ? K_MENU : K_HOME, 0, (SDL_Rect){20, 10, 118, 44});
     rbox(150, 10, 216, 44, 22, PLUM);
     for (int i = 0; i < 2; i++) {
         int on = (mode != EXPLORE) == i, x = 153 + i * 105;
@@ -659,7 +660,7 @@ int main(void)
     for (int a = 1; a <= 20; a++) for (int b = 1; b <= 20; b++) if ((REG[a].near >> b & 1) && PALOF[a] == PALOF[b]) fprintf(stderr, "same colour: %s, %s\n", REG[a].name, REG[b].name);
     zone0 = pic("italia_00"); zone = zone0; zoned = 0;
     view = SDL_CreateRGBSurfaceWithFormat(0, VW, VH, 32, SDL_PIXELFORMAT_XRGB8888);
-    home[0] = pic("b_home"); home[1] = pic("b_home_f");
+    home[0] = pic("b_esci"); home[1] = pic("b_esci_f"); back[0] = pic("b_indietro"); back[1] = pic("b_indietro_f");
     arrow[0][0] = pic("b_prima"); arrow[0][1] = pic("b_prima_f"); arrow[1][0] = pic("b_dopo"); arrow[1][1] = pic("b_dopo_f");
     star[0] = pic("italia_stella0"); star[1] = pic("italia_stella1");
     for (int i = 0; i < 2; i++) star_s[i] = smaller(star[i], 26, 26);

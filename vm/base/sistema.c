@@ -28,7 +28,7 @@ static const short RAD[NMAP] = {22, 8, 12, 13, 10, 27, 19, 16, 16, 8, 14, 8, 26}
 static const double DAYS[NMAP] = {0, 88, 224.7, 365.2, 687, 4331, 10747, 30589, 59800, 1682};
 #define DAYS_A_SECOND 4.5
 
-static SDL_Surface *mappa, *sky, *bg, *small[NMAP], *tiny[NBODY], *face[9], *ships, *comet_pic[4], *dot, *home[2], *icon[NGAME], *star[2], *star_s[2], *star_t[2];
+static SDL_Surface *mappa, *sky, *bg, *small[NMAP], *tiny[NBODY], *face[9], *ships, *comet_pic[4], *dot, *home[2], *back[2], *icon[NGAME], *star[2], *star_s[2], *star_t[2];
 static TTF_Font *f13;
 static int mode, hover = -1, nitems, here = 3;      /* here: the planet we are on */
 static Item items[32];
@@ -157,7 +157,12 @@ static void mark(int which, SDL_Rect r)
     if (nd[which] >= MAXR) { nd[which] = 1; dirty[which][0] = (SDL_Rect){0, 0, W, H}; return; }
     dirty[which][nd[which]++] = (SDL_Rect){x0, y0, x1 - x0, y1 - y0};
 }
-static void home_button(void) { put(home[is_hover()], scr, 12, 2); add(K_HOME, 0, (SDL_Rect){20, 10, 118, 44}); }
+static void home_button(void)                     /* the cabin and the games go back, the first screens end the program */
+{
+    int inside = mode != FLY && mode != MENU;
+    put((inside ? back : home)[is_hover()], scr, 12, 2);
+    add(!inside ? K_HOME : mode == CABIN ? K_LEAVE : K_MENU, 0, (SDL_Rect){20, 10, 118, 44});
+}
 static void tabs(void)
 {
     rbox(150, 10, 216, 44, 22, PLUM);
@@ -445,7 +450,7 @@ static void draw_cabin(void)
     int n = seen_of(here), x, y, w;
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     home_button();
-    pill(150, 10, 210, 44, "Esci dalla cabina", K_LEAVE, 0, SUN, DARK);
+    text(f20, "Cabina", 156, 20, WHITE, 0, 0);
     snprintf(s, sizeof s, "Scoperte: %d di %d", seen_count(), fact_count());
     text(f18, s, 780, 21, WHITE, 2, 0);
     window();
@@ -900,7 +905,7 @@ int main(void)
     ships = pic("sistema_nave"); dot = pic("sistema_scia");
     comet_pic[0] = pic("sistema_cometa");
     for (int i = 1; i < 4; i++) comet_pic[i] = flip(comet_pic[0], i & 1, i >> 1);
-    home[0] = pic("b_home"); home[1] = pic("b_home_f");
+    home[0] = pic("b_esci"); home[1] = pic("b_esci_f"); back[0] = pic("b_indietro"); back[1] = pic("b_indietro_f");
     icon[0] = pic("sistema_g_missione"); icon[1] = pic("sistema_g_quiz"); icon[2] = pic("sistema_g_ordine");
     star[0] = pic("sistema_stella0"); star[1] = pic("sistema_stella1");
     for (int i = 0; i < 2; i++) { star_s[i] = smaller(star[i], 26, 26); star_t[i] = smaller(star[i], 20, 20); }

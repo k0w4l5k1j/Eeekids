@@ -34,7 +34,7 @@ typedef struct { char icon[32], name[64], cmd[256]; SDL_Surface *pic; int ready;
 typedef struct { char *name; time_t when; int sel; } Work;
 typedef struct { SDL_Surface *pic; int cx, cy, y, dim; } Sprite;     /* cx,cy: centre; y: offset last drawn */
 
-static const char *BTN[NBTN] = {"b_lavori", "b_spegni", "b_home", "b_si", "b_no", "b_usb_on", "b_prima", "b_dopo", "b_telefono", "b_usb", "b_rete", "b_spegnirete", "b_genitori"};
+static const char *BTN[NBTN] = {"b_lavori", "b_spegni", "b_indietro", "b_si", "b_no", "b_usb_on", "b_prima", "b_dopo", "b_telefono", "b_usb", "b_rete", "b_spegnirete", "b_genitori"};
 static const char *PNAME[6] = {"Creare", "Matematica", "Scienze", "Geografia", "Musica", "Giochi"};
 static const SDL_Point PPOS[6] = {{100, 134}, {294, 174}, {488, 134}, {682, 174}, {197, 324}, {585, 324}};
 static const Uint32 PCOL[6] = {0xff7a59, 0x6fd3ff, 0xffd45c, 0xb8f07a, 0xff8fd0, 0xb9a2ff};
@@ -569,8 +569,9 @@ static void base_phone(void)
 {
     char wifi[500];
     put(bg_plain, base, 0, 0);
-    put_button(B_HOME, 20, 10);
-    put_button(B_SPEGNIRETE, 590, 418);
+    int off = !strcmp(ph.kind, "restart");
+    if (off) { }
+    else if (strcmp(ph.kind, "error")) put_button(B_SPEGNIRETE, 20, 10); else put_button(B_HOME, 20, 10);     /* leaving this screen turns the network off */
     if (!strcmp(ph.kind, "own")) {
         snprintf(wifi, sizeof wifi, "WIFI:T:WPA;S:%s;P:%s;;", ph.v[0], ph.v[1]);
         code_card(24, "1", "Entra nella rete Wi-Fi", wifi, "Rete EeeKids, password", ph.v[1]);
@@ -585,12 +586,15 @@ static void base_phone(void)
         text(f16, "Se non funziona:", 424, 282, LILAC, 0, 350);
         put_button(B_RETE, 424, 312);
         if (ph.seen) text(f16, "Telefono collegato!", 24, 428, WHITE, 0, 540);
+    } else if (off) {
+        text(f28, "Installo l'aggiornamento", W / 2, 200, WHITE, 1, 760);
+        text(f18, "Il computer si riavvia da solo. Non spegnerlo!", W / 2, 246, LILAC, 1, 0);
     } else {
         int bad = !strcmp(ph.kind, "error");
         text(f28, bad ? ph.v[0] : *ph.v[0] ? ph.v[0] : "Un momento...", W / 2, 200, WHITE, 1, 760);
         text(f18, bad ? "Prova a spegnere e riaccendere il computer." : "Ci vuole meno di un minuto.", W / 2, 246, LILAC, 1, 0);
     }
-    top_bar("Collega un telefono", 156);
+    top_bar("Collega un telefono", off ? 20 : strcmp(ph.kind, "error") ? 224 : 156);
 }
 
 static void base_timeup(void)
@@ -716,7 +720,7 @@ static int phone_poll(void)
         if (n < 0 && errno == EAGAIN) break;
         if (n <= 0) {
             phone_stop();
-            if (strcmp(ph.kind, "error")) { strcpy(ph.kind, "error"); strcpy(ph.v[0], "Il Wi-Fi si è spento"); }
+            if (strcmp(ph.kind, "error") && strcmp(ph.kind, "restart")) { strcpy(ph.kind, "error"); strcpy(ph.v[0], "Il Wi-Fi si è spento"); }
             return 1;
         }
         ph.len += n;

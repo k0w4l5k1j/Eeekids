@@ -51,7 +51,7 @@ static const char *HELP[NTOOL] = {"Trascina sul foglio per fare una stanza.", "T
     "Clicca una cosa per girarla, trascinala per spostarla.", "Clicca su una cosa per toglierla."};
 static const int INPLAN[] = {STANZA, MURO, PORTA, FINESTRA, BALCONE, MOBILI, GIARDINO, SPOSTA, GOMMA};
 static const int INMODEL[] = {MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA};
-static const char *BTN[NBTN] = {"b_home", "b_annulla", "b_rifai", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
+static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
 
 #define NCOL 16
 static const Uint32 COL[NCOL] = {0xffffff, 0xfff1d6, 0xffc52b, 0xffb36b, 0xe23c36, 0xff8fd0, 0xb9a2ff, 0x8b5cf0, 0x6fd3ff, 0x2f6df4, 0x9be05a, 0x34b257, 0xc98a3d, 0x8a5a2b, 0x9aa6c4, 0x4a4f6e};
@@ -1565,7 +1565,7 @@ static void draw_open(void)
     int pages = (nworks + 1 + 7) / 8;
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    text(f28, "Le tue case", 246, 14, WHITE, 0, 260);
+    text(f28, "Le tue case", 156, 14, WHITE, 0, 260);
     if (pages > 1) {
         button(B_PRIMA, 600, 10, page > 0); button(B_DOPO, 736, 10, page + 1 < pages);
         snprintf(s, sizeof s, "%d di %d", page + 1, pages); text(f18, s, 690, 21, WHITE, 1, 0);

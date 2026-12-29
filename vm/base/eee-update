@@ -25,17 +25,17 @@ def read(name):
     try:
         with open(f'{STATE}/{name}') as f: return f.read().strip()
     except FileNotFoundError: return ''
-def say(kind, text):
-    """kind: busy, ok (nothing to do), ready (at the next start), off, error"""
-    write('status', json.dumps(dict(kind=kind, text=text, when=int(time.time())))); return kind
+def say(kind, text, **more):
+    """kind: busy, found (there is one, it is being fetched), ok (nothing to do), ready (at the next start), off, error"""
+    write('status', json.dumps(dict(kind=kind, text=text, when=int(time.time()), **more))); return kind
 def version():
     try:
         with open(LIB + '/eee/version') as f: return int(f.read())
     except (FileNotFoundError, ValueError): return 0
-def name():
+def name(where=None):
     """0.1.0, for people to read; version() decides what is newer"""
     try:
-        with open(LIB + '/eee/name') as f: return f.read().strip()[:20]
+        with open((where or LIB + '/eee') + '/name') as f: return f.read().strip()[:20]
     except FileNotFoundError: return ''
 def status():
     """for the parents' page"""
@@ -43,6 +43,8 @@ def status():
     if s.get('kind') == 'ready' and not read('next'):       # the computer was started again since then
         s = dict(kind='ok', text='Aggiornamento installato.' if done[:1] == ['done'] else "Il nuovo aggiornamento non funzionava: uso di nuovo quello di prima." if done else '')
         if read('trial'): s = dict(kind='busy', text='Sto provando il nuovo aggiornamento...')
+    s.setdefault('new', '')
+    if s.get('kind') == 'ready': s['new'] = name(f"{VERSIONS}/{read('next')}")
     return dict(version=version(), name=name(), able=bool(address()), **s)
 def address():
     try:
@@ -116,7 +118,8 @@ def look():
         if v <= cur: return say('ok', 'Tutto aggiornato.')
         if str(v) in read('bad').split(): return say('ok', "L'ultimo aggiornamento non funzionava su questo computer: aspetto il prossimo.")
         if shutil.disk_usage(LIB).free < 6 * size + 100_000_000: raise Bad('disk full')
-        say('busy', "Scarico l'aggiornamento...")
+        new = m.get('name', ''); new = new if isinstance(new, str) and re.fullmatch(r'[0-9.]{1,20}', new) else ''
+        say('found', "Scarico l'aggiornamento...", new=new)
         for n in sorted((int(n) for n in os.listdir(VERSIONS) if n.isdigit() and int(n) != cur), reverse=True)[1:]: shutil.rmtree(f'{VERSIONS}/{n}')
         with tempfile.NamedTemporaryFile(dir=STATE) as f:
             get(f'{base}/{m["file"]}', size, f); f.flush(); f.seek(0); h = hashlib.sha256()

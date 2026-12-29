@@ -454,7 +454,7 @@ enum { GOING, WON_WHITE, WON_BLACK, STALE, THREE, FIFTY, FEW, LONG };
 #define FRIEND 4
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
-static const char *BTN[NBTN] = {"b_home", "scacchi_b_nuova", "scacchi_b_aiuto", "scacchi_b_annulla", "scacchi_b_gioca", "scacchi_b_continua", "scacchi_b_ancora"};
+static const char *BTN[NBTN] = {"b_esci", "scacchi_b_nuova", "scacchi_b_aiuto", "scacchi_b_annulla", "scacchi_b_gioca", "scacchi_b_continua", "scacchi_b_ancora"};
 static const char *WHO[5] = {"Bip", "Zeta", "Orion", "Nova", "In due"};
 static const char *HOW[5] = {"facilissimo", "facile", "medio", "difficile", "con un amico"};
 static const char *NAME[7] = {"", "Pedone", "Cavallo", "Alfiere", "Torre", "Regina", "Re"};

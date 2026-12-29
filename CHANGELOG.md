@@ -4,7 +4,12 @@ What changed in each version, newest first. The packages are on the [releases pa
 
 ## Not released yet
 
-- The parents' page and the reports show a readable version number, such as `0.1.1 · 30/12/2026`.
+This will be 0.2.0.
+
+- **Updates when you want them.** When a phone connects over the home Wi-Fi, the Eee PC looks for an update. The page then asks whether to install it now, with a restart, or at the next start.
+- **Clearer buttons.** *Home* is now *Esci* ("Leave") on the main screens of an app, and *Indietro* ("Back") on the inner ones.
+- *Spegni la rete* ("Turn off the network") is at the top left of *Collega un telefono*.
+- The parents' page and the reports show a readable version number, such as `0.2.0 · 30/12/2026`.
 
 ## 0.1.0 – 29 December 2026
 
