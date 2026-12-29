@@ -1,6 +1,6 @@
 # Updates
 
-> **In progress.** This describes how updates are built to work. They are being tested now, and no release has been published yet.
+> **Not published yet.** Good, old, forged, damaged and broken updates were tried over a simulated home Wi-Fi. The Windows scripts, a real download from GitHub and the real Eee PC have not been tried yet, and there is no release so far.
 
 The maintainer changes something, tries it in the virtual machine, and publishes it as a release here on GitHub. The Eee PC finds it over the home Wi-Fi.
 

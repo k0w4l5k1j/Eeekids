@@ -35,4 +35,4 @@ sudo /usr/local/lib/eee/eee-parents reset-pin
 
 ## In the virtual machine
 
-There is no Wi-Fi card there, so the page pretends to have networks around. Open it on the PC at <http://localhost:8080> while the phone screen is open in the machine.
+There is no Wi-Fi card there, so the page pretends to have networks around. Open it on the PC at <http://localhost:8701> while the phone screen is open in the machine.
