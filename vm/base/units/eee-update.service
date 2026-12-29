@@ -1,0 +1,8 @@
+[Unit]
+Description=Look for updates of the kid's programs over the home Wi-Fi
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+ExecStart=/usr/local/lib/eee/eee-update auto

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Started by X. Sets the screen to 800x480, then keeps the launcher running.
+exec >/var/lib/eee/session.log 2>&1
+export LANG=it_IT.UTF-8 EEE_TIMES=1     # EEE_TIMES: the apps write how long drawing takes in this log
+out=$(xrandr | awk '/ connected/{print $1; exit}')
+if ! xrandr --output "$out" --mode 800x480; then
+    xrandr --newmode eee800x480 29.50 800 824 896 992 480 483 493 500 -hsync +vsync
+    xrandr --addmode "$out" eee800x480
+    xrandr --output "$out" --mode eee800x480
+fi
+xrandr
+xset s off -dpms
+xsetroot -solid '#141928' -cursor_name left_ptr
+while true; do
+    /usr/local/lib/eee/launcher
+    echo "launcher ended with code $?"
+    sleep 2
+done

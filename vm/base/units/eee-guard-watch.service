@@ -1,0 +1,7 @@
+[Unit]
+Description=Check that a new update works, or go back
+After=eee-guard.service getty@tty1.service
+[Service]
+ExecStart=/usr/local/sbin/eee-guard watch
+[Install]
+WantedBy=multi-user.target

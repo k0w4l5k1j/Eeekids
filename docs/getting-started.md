@@ -1,0 +1,56 @@
+# Getting started
+
+These steps build the system in a virtual machine on Windows 10 or 11, and then an image for a real Eee PC. Everything is started by double-clicking a file in the `vm` folder.
+
+Download the project with **Code → Download ZIP** (or `git clone`) and keep the folder: the scripts save their keys and results next to themselves.
+
+## 1. Create the virtual machine
+
+Run **`create-vm.bat`**. It offers to install VirtualBox if it is missing, downloads the Debian 12 32-bit installer, checks it against Debian's published checksum, and creates a machine called `EeePC-701`. It never touches an existing virtual machine.
+
+## 2. Install Debian
+
+Start the machine and follow the installer:
+
+- user name: `eeeadmin` (the scripts suggest it), with a password you will remember;
+- root password: leave it **empty**, so that `eeeadmin` can use `sudo`;
+- software: untick every desktop, tick **SSH server** and **standard system utilities**.
+
+## 3. Set the screen
+
+Run **`setup-screen.bat`**. It sets 800×480 and slows the virtual processor down to about the speed of the real one. It asks for the Debian password a few times.
+
+## 4. Install EeeKids
+
+Run **`install-base.bat`**. It copies `vm/base` into the machine, installs what is needed, compiles the launcher and the apps, and restarts. When it finishes, the planets are on the screen.
+
+Run it again whenever you change something in `vm/base`. The child's works are kept.
+
+This step creates two keys on your PC:
+
+| Key | Where | What for |
+|---|---|---|
+| `vm-key` | in the `vm` folder | lets the scripts into the virtual machine |
+| `eeekids-update` | in `.ssh` in your Windows user folder | signs updates; **keep a backup, and never share it** |
+
+Neither goes into the image for the Eee PC, and `.gitignore` keeps `vm-key` out of the repository.
+
+## 5. Make the image for a real Eee PC
+
+> **If you are building your own version**, first change the address in `vm/base/update-url.txt` to your own releases, or delete that file to turn updates off.
+
+Run **`make-image.bat`**. It creates `eeekids-test.img.gz`, without keys, logs or remote access, and with an Italian keyboard.
+
+> **Warning:** the next step erases the USB stick or SD card completely.
+
+Write the image with [balenaEtcher](https://etcher.balena.io/), put the stick or card into the Eee PC, press **Esc** while it starts, and choose it from the list.
+
+The test image also checks the hardware at every start, and writes a report on the small `EEE-REPORT` partition, which Windows can open. The report describes the computer and the logs, so look through it before you share it.
+
+## Useful keys
+
+| Keys | What they do |
+|---|---|
+| Ctrl + Alt + A | Text console for the maintainer, protected by the `eeeadmin` password |
+| Ctrl + Alt + F1 | Back from the console |
+| Ctrl + Alt + P | Hardware test page (from the launcher) |

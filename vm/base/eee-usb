@@ -1,0 +1,45 @@
+#!/bin/bash
+# USB sticks for the launcher.  eee-usb status | eee-usb copy FILE...
+# exit codes of copy: 0 done, 2 stick full, 3 no stick, 4 could not write
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+from="/home/kid/I miei lavori"
+find_stick() {
+    local root name type fs parent
+    root=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" | head -1)
+    while IFS='|' read -r name type fs _ parent; do
+        [ "$type" = disk ] && parent=$name
+        [ "$parent" = "$root" ] && continue
+        [ "$(lsblk -dno TRAN "/dev/$parent")" = usb ] || continue
+        case $fs in vfat|exfat|ntfs|ext[234]) echo "/dev/$name|$fs"; return 0;; esac
+    done < <(lsblk -Pno NAME,TYPE,FSTYPE,TRAN,PKNAME | sed -E 's/NAME="([^"]*)" TYPE="([^"]*)" FSTYPE="([^"]*)" TRAN="([^"]*)" PKNAME="([^"]*)"/\1|\2|\3|\4|\5/')
+    return 1
+}
+case ${1:-} in
+status) if find_stick >/dev/null; then echo ready; else echo none; fi;;
+copy)
+    shift
+    stick=$(find_stick) || exit 3
+    fs=${stick#*|}; m=$(mktemp -d /run/eee-stick.XXXX)
+    case $fs in ntfs) t=ntfs3;; *) t=$fs;; esac
+    opt=nosuid,nodev,noexec; [ "$t" = vfat ] && opt=$opt,utf8
+    mount -t "$t" -o "$opt" "${stick%|*}" "$m" || { rmdir "$m"; exit 4; }
+    code=0; to="$m/I miei lavori"; mkdir -p "$to" || code=4
+    for f in "$@"; do
+        [ $code = 0 ] || break
+        case $f in */*|.*) continue;; esac
+        s="$from/$f"; [ -f "$s" ] && [ ! -L "$s" ] || continue
+        base=${f%.*}; ext=; [ "$base" != "$f" ] && ext=.${f##*.}
+        d="$to/$f"; n=2
+        while [ -e "$d" ] && ! cmp -s "$s" "$d"; do d="$to/$base ($n)$ext"; n=$((n+1)); done
+        [ -e "$d" ] && continue             # the same file is already there
+        if ! cp -- "$s" "$d"; then
+            rm -f -- "$d"; code=4
+            [ "$(df --output=avail -k "$m" | tail -1)" -lt $(( $(stat -c %s "$s") / 1024 + 64 )) ] && code=2
+        fi
+    done
+    sync -f "$m" || code=4
+    umount "$m" || code=4
+    rmdir "$m" 2>/dev/null
+    exit $code;;
+*) exit 1;;
+esac

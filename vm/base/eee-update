@@ -1,0 +1,163 @@
+#!/usr/bin/python3 -I
+"""Updates of the kid's programs (/usr/local/lib/eee), root only. The kid's works and the settings are never touched.
+
+  eee-update auto       from the timer: joins the saved home Wi-Fi, looks for an update, turns the Wi-Fi off
+  eee-update now        looks for an update on the connection that is already there
+  eee-update selftest   is everything here that an update needs?
+
+The address in /etc/eee/update-url holds latest.json, latest.json.sig and the package. latest.json counts only if it is
+signed with the maintainer's key (/etc/eee/update-signers), and it carries the checksum of the package. A good package goes into a
+folder of its own; eee-guard puts it in place at the next start and goes back if it does not work.
+"""
+import hashlib, importlib.machinery, importlib.util, json, os, re, shutil, socket, struct, subprocess, sys, tarfile, tempfile, time, urllib.request
+sys.dont_write_bytecode = True
+os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'; os.environ['LC_ALL'] = 'C.UTF-8'
+ROOT = os.environ.get('EEE_ROOT', '')
+LIB, STATE, CONF = ROOT + '/usr/local/lib', ROOT + '/var/lib/eee-update', ROOT + '/etc/eee'
+VERSIONS = LIB + '/eee-versions'
+
+def log(*a):
+    with open(STATE + '/log', 'a') as f: print(time.strftime('%F %T'), 'update:', *a, file=f)
+def write(name, text):
+    with open(f'{STATE}/{name}.new', 'w') as f: f.write(text); f.flush(); os.fsync(f.fileno())
+    os.replace(f'{STATE}/{name}.new', f'{STATE}/{name}')
+def read(name):
+    try:
+        with open(f'{STATE}/{name}') as f: return f.read().strip()
+    except FileNotFoundError: return ''
+def say(kind, text):
+    """kind: busy, ok (nothing to do), ready (at the next start), off, error"""
+    write('status', json.dumps(dict(kind=kind, text=text, when=int(time.time())))); return kind
+def version():
+    try:
+        with open(LIB + '/eee/version') as f: return int(f.read())
+    except (FileNotFoundError, ValueError): return 0
+def status():
+    """for the parents' page"""
+    done = read('result').split(); s = json.loads(read('status') or '{}')
+    if s.get('kind') == 'ready' and not read('next'):       # the computer was started again since then
+        s = dict(kind='ok', text='Aggiornamento installato.' if done[:1] == ['done'] else "Il nuovo aggiornamento non funzionava: uso di nuovo quello di prima." if done else '')
+        if read('trial'): s = dict(kind='busy', text='Sto provando il nuovo aggiornamento...')
+    return dict(version=version(), able=bool(address()), **s)
+def address():
+    try:
+        with open(CONF + '/update-url') as f: return f.read().strip().rstrip('/')
+    except FileNotFoundError: return ''
+
+class Bad(Exception): pass
+def get(url, most, out=None):
+    """Reads an address, at most that many bytes, into memory or into the file out."""
+    if not re.match(r'(https|file)://', url): raise Bad('address must be https')
+    n, data = 0, b''
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'eee-update', 'Cache-Control': 'no-cache'}), timeout=30) as r:
+        while b := r.read(65536):
+            n += len(b)
+            if n > most: raise Bad('too large')
+            if out: out.write(b)
+            else: data += b
+    return data
+def signed(data, sig):
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(sig); f.flush()
+        r = subprocess.run(['ssh-keygen', '-Y', 'verify', '-f', CONF + '/update-signers', '-I', 'eeekids', '-n', 'eeekids-update', '-s', f.name], input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return r.returncode == 0
+def set_clock():
+    """The battery of the clock may be flat: asks the time before anything that needs it."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(5); s.sendto(b'\x1b' + 47 * b'\0', ('pool.ntp.org', 123)); d = s.recv(48)
+        t = struct.unpack('!I', d[40:44])[0] - 2208988800
+        if 1767225600 < t < 4102444800 and abs(time.time() - t) > 20:
+            log('clock was', time.strftime('%F %T')); time.clock_settime(time.CLOCK_REALTIME, t); subprocess.run(['hwclock', '-w', '-u'], stderr=subprocess.DEVNULL)
+    except (OSError, struct.error) as e: log('time:', e)
+
+def unpack(tar, m):
+    """Into a new folder; every program must find its libraries here, or the update is refused."""
+    v = str(m['version']); new = f'{VERSIONS}/.new'
+    shutil.rmtree(new, ignore_errors=True); os.mkdir(new, 0o755)
+    with tarfile.open(tar) as t:
+        for i in t:
+            p = i.name[2:] if i.name.startswith('./') else i.name
+            if p in ('', '.'): continue
+            if p[0] == '/' or '..' in p.split('/') or not (i.isreg() or i.isdir()): raise Bad('strange file ' + p)
+            if i.isdir(): os.makedirs(f'{new}/{p}', 0o755, exist_ok=True); continue
+            os.makedirs(os.path.dirname(f'{new}/{p}'), 0o755, exist_ok=True)
+            with open(f'{new}/{p}', 'xb') as f: shutil.copyfileobj(t.extractfile(i), f)
+            os.chmod(f'{new}/{p}', 0o755 if i.mode & 0o100 else 0o644)
+    with open(new + '/version') as f:
+        if f.read().strip() != v: raise Bad('wrong version inside')
+    for n in ('launcher', 'session', 'eee-update', 'eee-parents', 'apps.conf'):
+        if not os.path.isfile(f'{new}/{n}'): raise Bad('missing ' + n)
+    for n in os.listdir(new):
+        with open(f'{new}/{n}', 'rb') if os.path.isfile(f'{new}/{n}') else open(os.devnull, 'rb') as f: elf = f.read(4) == b'\x7fELF'
+        if elf:
+            r = subprocess.run(['ldd', f'{new}/{n}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if r.returncode or 'not found' in r.stdout: raise Bad(f'{n} does not fit this system: ' + ' '.join(l.strip() for l in r.stdout.split('\n') if 'not found' in l or r.returncode)[:200])
+    shutil.rmtree(f'{VERSIONS}/{v}', ignore_errors=True); os.rename(new, f'{VERSIONS}/{v}')
+    subprocess.run(['sync', '-f', VERSIONS])
+
+def look():
+    """One visit. Returns the kind that say() wrote."""
+    base, cur = address(), version()
+    if not base: return say('off', 'Gli aggiornamenti non sono ancora attivi.')
+    if read('next') or read('trial'): return say('ready', "L'aggiornamento si installa alla prossima accensione.")
+    say('busy', 'Cerco un aggiornamento...')
+    try:
+        data = get(base + '/latest.json', 20000)
+        if not signed(data, get(base + '/latest.json.sig', 5000)): raise Bad('the signature is not good')
+        m = json.loads(data); v, size = m['version'], m['size']
+        if type(v) is not int or type(size) is not int or not re.fullmatch(r'[\w.-]+', m['file']): raise Bad('strange latest.json')
+        write('checked', str(int(time.time())))
+        if v <= cur: return say('ok', 'Tutto aggiornato.')
+        if str(v) in read('bad').split(): return say('ok', "L'ultimo aggiornamento non funzionava su questo computer: aspetto il prossimo.")
+        if shutil.disk_usage(LIB).free < 6 * size + 100_000_000: raise Bad('disk full')
+        say('busy', "Scarico l'aggiornamento...")
+        for n in sorted((int(n) for n in os.listdir(VERSIONS) if n.isdigit() and int(n) != cur), reverse=True)[1:]: shutil.rmtree(f'{VERSIONS}/{n}')
+        with tempfile.NamedTemporaryFile(dir=STATE) as f:
+            get(f'{base}/{m["file"]}', size, f); f.flush(); f.seek(0); h = hashlib.sha256()
+            while b := f.read(1 << 20): h.update(b)
+            if h.hexdigest() != m['sha256']: raise Bad('the package is damaged')
+            unpack(f.name, m)
+        write('next', str(v)); log('ready:', v)
+        return say('ready', "L'aggiornamento si installa alla prossima accensione.")
+    except (Bad, OSError, ValueError, KeyError, TypeError, tarfile.TarError, EOFError) as e:
+        shutil.rmtree(VERSIONS + '/.new', ignore_errors=True)
+        log('no:', repr(e)[:300])
+        return say('error', 'Non riesco a collegarmi. Riprova più tardi.' if isinstance(e, OSError) else "Questo aggiornamento non è valido: non l'ho installato.")
+
+def parents():
+    """the Wi-Fi part of the parents' page"""
+    l = importlib.machinery.SourceFileLoader('eee_parents', os.path.dirname(os.path.realpath(__file__)) + '/eee-parents')
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader('eee_parents', l)); l.exec_module(m); return m
+def auto():
+    import fcntl, signal, threading
+    if read('trial') or not address(): return
+    if time.time() - int(read('checked') or 0) % 1e10 < 20 * 3600 and time.time() > int(read('checked') or 0): return       # once a day
+    p = parents()
+    try:
+        with open(p.DATA + '/settings.json') as f: s = json.load(f)
+    except (FileNotFoundError, ValueError): s = {}
+    if not s.get('auto', True): return
+    p.stop = threading.Event(); radio = p.Radio()
+    if not radio.card: look(); return                       # the test VM has a cable
+    if not s.get('home'): return
+    os.makedirs(p.RUN, 0o700, exist_ok=True)
+    with open(p.RUN + '/lock', 'a') as one:
+        try: fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: return                              # a phone is connected now
+        with open(p.RUN + '/updating', 'w') as f: f.write(str(os.getpid()))
+        signal.signal(signal.SIGTERM, lambda *a: sys.exit())        # the parents' page needs the Wi-Fi
+        try:
+            if radio.join(s['home']) == '': set_clock(); look()
+        finally: radio.off(); os.unlink(p.RUN + '/updating')
+
+if __name__ == '__main__':
+    os.makedirs(STATE, 0o755, exist_ok=True)
+    what = sys.argv[1] if len(sys.argv) > 1 else ''
+    if what == 'auto': auto()
+    elif what == 'now': print(look(), json.loads(read('status'))['text'])
+    elif what == 'selftest':
+        import ssl; ssl.create_default_context()
+        if not shutil.which('ssh-keygen') or not shutil.which('ldd'): sys.exit('a tool is missing')
+        parents(); status(); print('eee-update', version(), 'answers')
+    else: sys.exit(__doc__)

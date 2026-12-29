@@ -1,0 +1,53 @@
+# EeeKids
+
+A small, fast and friendly computer for a child, made from an **Asus Eee PC 701** from 2007: a 900 MHz processor, a 7-inch screen of 800×480 and an SD card for a disk.
+
+There is no desktop. The computer starts straight into a launcher where every planet is a subject, and every app is written from scratch to be light, to fit the small screen, and to look and work like the others. Everything the child sees is in Italian.
+
+![The home screen: six planets, one for each subject](docs/images/home.png)
+
+> **In breve.** EeeKids trasforma un vecchio Asus Eee PC 701 in un computer semplice per bambini: si accende e mostra dei pianeti, uno per materia, con app fatte apposta. I lavori si salvano da soli in un posto solo, si copiano su chiavetta con un clic, e i genitori gestiscono tutto dal telefono.
+
+## Apps
+
+| | |
+|---|---|
+| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes and stickers | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model |
+| ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them |
+| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording and a music staff | ![A planet](docs/images/planet-creare.png) **More to come**: apps that are not ready yet show "in arrivo" |
+
+## What makes it different
+
+- **Made for this machine.** C and SDL2 with plain software drawing, no window manager, no browser. Pictures are drawn in advance, and apps redraw only what changes.
+- **One place for everything.** Works are saved in *I miei lavori* ("My works"). Copying them to a USB stick takes one button.
+- **Parents use their phone.** The child's computer shows a QR code; the phone opens a page to download works, set the minutes per day and choose which apps are visible. See [Parents' page](docs/parents-page.md).
+- **Updates from far away.** Small signed packages arrive over the home Wi-Fi. If a new version doesn't work, the computer goes back to the one before. See [Updates](docs/updates.md).
+- **No accounts, no ads, no tracking.** The only thing it looks for online is an update.
+
+## Status
+
+This is a young project, in active development. The base system has started on a real Eee PC 701; the apps, the parents' page and the updates have so far been tried mostly on virtual screens. [What has been tested, and where](docs/testing.md) keeps an honest list.
+
+## Try it
+
+You need a Windows PC with VirtualBox, or VirtualBox installed by the first script. In short: run `vm/create-vm.bat`, install Debian 12 in the virtual machine, then run `vm/setup-screen.bat` and `vm/install-base.bat`. The [step-by-step guide](docs/getting-started.md) explains each one, and how to make a USB stick for a real Eee PC.
+
+On Linux you can also [run a single app in a window](docs/new-app.md#run-it-on-your-own-computer), without a virtual machine.
+
+## Documentation
+
+| Read this | To find out |
+|---|---|
+| [The idea](docs/idea.md) | Why the project exists, and the choices behind it |
+| [Getting started](docs/getting-started.md) | How to build the virtual machine and the image for the Eee PC |
+| [How it works](docs/architecture.md) | What happens from power-on to an app, and where each file is |
+| [Making a new app](docs/new-app.md) | The rules every app follows, and how to add one |
+| [Parents' page](docs/parents-page.md) | What parents can do from a phone, and how it is protected |
+| [Updates](docs/updates.md) | How a new version is made, signed, published and installed |
+| [Testing](docs/testing.md) | What was tried in the virtual machine, on the Eee PC, or not yet |
+| [Credits](CREDITS.md) | Fonts, map data and libraries |
+
+## Licence
+
+The code and the pictures of this project are under the [MIT licence](LICENSE): use them, change them and share them.
+Fonts and map data have their own licences, listed in [CREDITS.md](CREDITS.md).

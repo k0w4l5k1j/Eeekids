@@ -1,0 +1,481 @@
+#!/usr/bin/python3 -I
+"""The parents' page: makes the Eee PC reachable from a phone and serves the page.
+
+Started by the launcher (through sudo) while "Collega un telefono" is open. It ends, and turns the
+Wi-Fi off, when the launcher closes the pipe. Lines written for the launcher:
+  busy TEXT | own SSID<tab>PASSWORD<tab>URL<tab>NOTE | home SSID<tab>URL | phone | stop | error TEXT
+Lines read from it: own (use our own network) | quit
+Other uses, as root: eee-parents check (can the card make a network?), eee-parents reset-pin
+"""
+import fcntl, hashlib, hmac, http.server, importlib.machinery, importlib.util, json, os, pwd, re, secrets, shutil, signal, subprocess
+import sys, tempfile, threading, time, urllib.parse, zipfile
+
+FAKE = os.environ.get('EEE_FAKE') == '1'            # tests on a computer without root
+KID = os.environ.get('EEE_KID', '/home/kid') if FAKE else '/home/kid'
+DATA = os.environ.get('EEE_DATA', '/var/lib/eee-parents') if FAKE else '/var/lib/eee-parents'
+CODE = os.environ.get('EEE_DIR', '/usr/local/lib/eee') if FAKE else '/usr/local/lib/eee'
+RUN = DATA + '/run' if FAKE else '/run/eee-parents'
+PORT = 8099 if FAKE else 80
+WORKS = KID + '/I miei lavori'
+IP, IDLE = '10.7.7.1', 600
+os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+os.environ['LC_ALL'] = 'C.UTF-8'
+lock = threading.RLock()
+sys.dont_write_bytecode = True
+
+def log(*a):
+    print(time.strftime('%F %T'), *a, file=sys.stderr, flush=True)
+def tell(kind, *parts):
+    with lock:
+        try:
+            print(kind, '\t'.join(re.sub(r'[\t\r\n\0]', ' ', p) for p in parts), flush=True)
+        except OSError:
+            stop.set()
+def sh(*cmd, t=20):
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=t)
+        return r.returncode, r.stdout.decode('utf-8', 'replace')
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 99, str(e)
+def write(path, text, mode):
+    """Replaces a whole file at once, so a power cut never leaves half of it."""
+    fd = os.open(path + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, 'w') as f:
+        os.fchmod(fd, mode); f.write(text); f.flush(); os.fsync(fd)
+    os.replace(path + '.new', path)
+
+# ---------------------------------------------------------------- settings
+class Settings:
+    """settings.json is only for root (PIN, Wi-Fi). "public" is the part that the launcher reads."""
+    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True)
+    def __init__(self):
+        self.v = dict(self.BASE)
+        try:
+            with open(DATA + '/settings.json') as f: self.v.update(json.load(f))
+        except FileNotFoundError: pass
+        except ValueError: log('settings.json is damaged: starting again')
+        if not self.v['key']:
+            a, b = (secrets.choice(w) for w in (('luna', 'stella', 'cometa', 'marte', 'saturno'), ('razzo', 'sonda', 'orbita', 'astro', 'pianeta')))
+            self.v['key'] = f'{a}-{secrets.randbelow(9000) + 1000}-{b}'
+            self.save()
+    def save(self):
+        v = self.v
+        write(DATA + '/settings.json', json.dumps(v), 0o600)
+        write(DATA + '/public', f"limit={v['limit']}\nnight={v['night']}\nuntil={v['until']}\nhide={','.join(v['hide'])}\n", 0o644)
+    def pin_hash(self, pin): return hashlib.scrypt(pin.encode(), salt=bytes.fromhex(self.v['salt']), n=2048, r=8, p=1).hex()
+    def set_pin(self, pin):
+        self.v['salt'] = secrets.token_hex(16); self.v['pin'] = self.pin_hash(pin); self.save()
+    def pin_ok(self, pin): return bool(self.v['pin']) and hmac.compare_digest(self.pin_hash(pin), self.v['pin'])
+
+# ---------------------------------------------------------------- Wi-Fi
+def unescape(s):                                    # iw writes unusual letters of a name as \xNN
+    return re.sub(rb'\\x([0-9a-fA-F]{2})', lambda m: bytes([int(m[1], 16)]), s.strip(' ').encode()).decode('utf-8', 'replace')
+class Radio:
+    def __init__(self):
+        self.procs, self.nets = [], []
+        self.card = next((n for n in sorted(os.listdir('/sys/class/net')) if os.path.isdir(f'/sys/class/net/{n}/wireless')), None)
+        self.channels = {}
+    def url(self): return 'http://' + self.address if self.address != IP else 'http://' + IP
+    address = IP
+    def off(self):
+        for p in reversed(self.procs):
+            p.terminate()
+            try: p.wait(5)
+            except subprocess.TimeoutExpired: p.kill(); p.wait()
+        self.procs = []
+        if self.card:
+            sh('ip', 'addr', 'flush', 'dev', self.card); sh('ip', 'link', 'set', self.card, 'down')
+    def start(self, name, *cmd):
+        open(f'{RUN}/{name}.log', 'wb').close()         # hostapd and wpa_supplicant write here at once with -f
+        out = open(f'{RUN}/{name}.log', 'ab')
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out); out.close()
+        self.procs.append(p); return p
+    def scan(self):
+        self.off()                                          # the card can't look around while it is a network itself
+        sh('rfkill', 'unblock', 'wifi'); sh('iw', 'reg', 'set', 'IT'); sh('iw', 'dev', self.card, 'set', 'type', 'managed'); sh('ip', 'link', 'set', self.card, 'up')
+        for _ in range(3):
+            code, out = sh('iw', 'dev', self.card, 'scan')
+            if not code: break
+            time.sleep(1.5)
+        if code: log('scan failed:', out.strip()[-200:]); return
+        best, busy = {}, {}
+        for b in re.split(r'^BSS ', out, flags=re.M)[1:]:
+            ssid = re.search(r'^\tSSID: (.*)$', b, re.M); sig = re.search(r'signal: (-?\d+)', b); f = re.search(r'freq: (\d+)', b)
+            if f and 2412 <= int(f[1]) <= 2472:
+                c = (int(f[1]) - 2407) // 5; busy[c] = busy.get(c, 0) + 1
+            if not ssid or not sig: continue
+            n = unescape(ssid[1])
+            if not n.strip('\0 ') or n == 'EeeKids': continue
+            psk = 'PSK' in b; kind = 'psk' if psk else 'other' if re.search(r'RSN:|WPA:|Privacy', b) else 'open'
+            if n not in best or int(sig[1]) > best[n][0]: best[n] = (int(sig[1]), kind)
+        self.nets = [dict(name=n, kind=k, bars=3 if s > -60 else 2 if s > -75 else 1) for n, (s, k) in sorted(best.items(), key=lambda x: -x[1][0])]
+        self.channels = busy
+        log('scan', code, len(self.nets), 'networks')
+    def own(self, key):
+        near = lambda c: sum(n for b, n in self.channels.items() if abs(b - c) < 4)
+        for ch in sorted((6, 1, 11), key=near):         # the quietest channel first
+            self.off()
+            write(RUN + '/ap.conf', f'interface={self.card}\ndriver=nl80211\nssid=EeeKids\ncountry_code=IT\nhw_mode=g\nchannel={ch}\n'
+                  f'wpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase={key}\n', 0o600)
+            p = self.start('hostapd', 'hostapd', '-t', '-f', RUN + '/hostapd.log', RUN + '/ap.conf')
+            for _ in range(40):
+                time.sleep(.25)
+                with open(RUN + '/hostapd.log') as f: said = f.read()
+                if 'AP-ENABLED' in said or p.poll() is not None or stop.is_set(): break
+            if 'AP-ENABLED' in said and p.poll() is None:
+                sh('ip', 'addr', 'replace', IP + '/24', 'dev', self.card)
+                self.start('dnsmasq', 'dnsmasq', '-k', '--conf-file=/dev/null', '--interface=' + self.card, '--bind-interfaces', '--except-interface=lo',
+                           '--dhcp-range=10.7.7.10,10.7.7.50,1h', '--address=/#/' + IP, '--local=/#/', '--no-resolv', '--no-hosts', '--dhcp-leasefile=' + RUN + '/leases', '--log-facility=-')
+                self.address = IP
+                log('own network on channel', ch); return True
+            log('own network failed on channel', ch, '|', ' / '.join(said.split('\n')[-6:]))
+            if stop.is_set(): break
+        self.off(); return False
+    def join(self, home):
+        self.off(); sh('ip', 'link', 'set', self.card, 'up')
+        key = f'psk={home["psk"]}\n    key_mgmt=WPA-PSK' if home['psk'] else 'key_mgmt=NONE'
+        write(RUN + '/wpa.conf', f'ctrl_interface={RUN}/wpa\ncountry=IT\nnetwork={{\n    ssid={home["name"].encode().hex()}\n    scan_ssid=1\n    {key}\n}}\n', 0o600)
+        p = self.start('wpa', 'wpa_supplicant', '-i', self.card, '-D', 'nl80211', '-c', RUN + '/wpa.conf', '-f', RUN + '/wpa.log')
+        why = 'far'
+        for _ in range(60):
+            time.sleep(.5)
+            if stop.is_set() or p.poll() is not None: break
+            with open(RUN + '/wpa.log', errors='replace') as f: said = f.read()
+            if 'WRONG_KEY' in said or said.count('4-Way Handshake failed') > 1: why = 'key'; break
+            if 'CTRL-EVENT-CONNECTED' in said:
+                why = 'address'
+                self.start('dhcp', 'dhclient', '-d', '-1', '-pf', RUN + '/dhcp.pid', '-lf', RUN + '/dhcp.leases', self.card)
+                for _ in range(50):
+                    time.sleep(.5)
+                    m = re.search(r'inet ([\d.]+)/', sh('ip', '-4', '-o', 'addr', 'show', 'dev', self.card, 'scope', 'global')[1])
+                    if m: self.address = m[1]; log('joined the home network'); return ''
+                    if stop.is_set(): break
+                break
+        log('home network failed:', why)
+        self.off(); return why
+class FakeRadio(Radio):
+    """For the test VM, which has no Wi-Fi: same steps, nothing sent. The page is on the PC at localhost:8701."""
+    def __init__(self): self.procs, self.nets, self.card = [], [], 'prova'
+    def url(self): return 'http://localhost:8099' if FAKE else 'http://localhost:8701'
+    def off(self): pass
+    def scan(self):
+        time.sleep(.5)
+        self.nets = [dict(name='Casa di prova', kind='psk', bars=3), dict(name='Vicini "2.4"', kind='psk', bars=1), dict(name='Bar aperto', kind='open', bars=1)]
+    def own(self, key): time.sleep(.5); return True
+    def join(self, home): time.sleep(2); return 'key' if home['psk'] == psk_of(home['name'], 'sbagliata') else ''
+
+def psk_of(name, password): return hashlib.pbkdf2_hmac('sha1', password.encode(), name.encode(), 4096, 32).hex()
+
+# ---------------------------------------------------------------- the network that is on now
+class Net:
+    def __init__(self, radio): self.radio, self.mode, self.note, self.moving = radio, '', '', False
+    def go(self, way, new=None):
+        """way: auto (home if saved, else own) or own; new: a home network to try and then save"""
+        with lock:
+            if self.moving: return False
+            self.moving = True
+        threading.Thread(target=self.work, args=(way, new), daemon=True).start(); return True
+    def work(self, way, new):
+        try:
+            r, v = self.radio, settings.v
+            self.note = ''
+            if new: time.sleep(2)                   # the phone must get the answer before the network goes away
+            if not r.card: tell('error', 'Non trovo il Wi-Fi'); return
+            home = new or v['home']
+            if not r.nets or way == 'auto':
+                tell('busy', 'Accendo il Wi-Fi...'); r.scan()
+            if way == 'auto' and home:
+                tell('busy', f"Mi collego a {home['name']}...")
+                why = r.join(home)
+                if not why:
+                    if new: v['home'] = new; settings.save()
+                    self.mode = 'home'; tell('home', home['name'], r.url()); return
+                self.note = {'key': 'La password di casa non va bene.', 'far': 'Non trovo la rete di casa.'}.get(why, 'La rete di casa non risponde.')
+            if stop.is_set(): return
+            tell('busy', 'Accendo la rete Wi-Fi...')
+            if r.own(v['key']): self.mode = 'own'; tell('own', 'EeeKids', v['key'], r.url(), self.note)
+            elif not stop.is_set(): self.mode = ''; tell('error', 'Il Wi-Fi non parte')
+        except Exception as e:
+            log('network:', repr(e)); tell('error', 'Il Wi-Fi non parte')
+        finally: self.moving = False; touch()
+
+# ---------------------------------------------------------------- the page
+sessions, wrong, last = set(), dict(n=0, until=0.0), [0.0]
+def touch(): last[0] = time.monotonic()
+def kid_file(name):
+    """A normal file directly inside the works folder, opened so that a link can never lead elsewhere."""
+    if not name or '/' in name or name[0] == '.' or '\0' in name: raise FileNotFoundError
+    try: fd = os.open(f'{WORKS}/{name}', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError: raise FileNotFoundError
+    f = os.fdopen(fd, 'rb')
+    if not os.path.isfile(f'/proc/self/fd/{fd}'): f.close(); raise FileNotFoundError
+    return f
+def is_pic(n): return n.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp'))
+def works():
+    out = []
+    try: it = list(os.scandir(WORKS))
+    except FileNotFoundError: it = []
+    for e in it:
+        if e.name[0] != '.' and e.is_file(follow_symlinks=False):
+            s = e.stat(follow_symlinks=False); out.append(dict(name=e.name, when=int(s.st_mtime), size=s.st_size, pic=is_pic(e.name)))
+    return sorted(out, key=lambda w: -w['when'])
+def apps():
+    out = []
+    with open(CODE + '/apps.conf', encoding='utf-8') as f:
+        for l in f:
+            p = l.rstrip('\n').split('|')
+            if not l.startswith('#') and len(p) == 4 and p[3] and os.access(p[3].split()[0], os.X_OK): out.append(dict(id=p[1], name=p[2]))
+    return out
+def updater():
+    l = importlib.machinery.SourceFileLoader('eee_update', os.path.dirname(os.path.realpath(__file__)) + '/eee-update')
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader('eee_update', l)); l.exec_module(m); os.makedirs(m.STATE, exist_ok=True); return m
+def look_for_update():
+    try:
+        if not VM: up.set_clock()
+        up.look()
+    except Exception as e: log('update:', repr(e)); up.say('error', 'Non ci sono riuscito.')
+    finally: looking.clear(); touch()
+def report():
+    """What the maintainer needs to find a problem from far away. No passwords, no names of the works."""
+    v = settings.v; out = [f"EeeKids {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto')}) + f" home={bool(v['home'])} works={len(works())}"]
+    for name, cmd in (('system', 'uname -a; cat /etc/debian_version; uptime; free -m; df -h /'), ('versions', f'ls -l {up.LIB}/eee {up.VERSIONS}; tail -n 60 {up.STATE}/log; cat {up.STATE}/result {up.STATE}/bad'),
+                      ('launcher', 'tail -c 20000 /var/lib/eee/session.log; tail -n 40 /var/lib/eee/x.log; cat /var/lib/eee/usage'), ('parents page', f'tail -n 80 {DATA}/log'),
+                      ('warnings', 'journalctl -b -p warning --no-pager | tail -n 120'), ('start', 'systemd-analyze; systemctl --failed --no-pager')):
+        out.append(f'\n--- {name}\n' + sh('bash', '-c', cmd, t=30)[1])
+    return '\n'.join(out)
+def set_clock(now, zone):
+    if FAKE: return
+    if re.fullmatch(r'[A-Za-z_]+(/[A-Za-z0-9_+-]+){1,2}', zone or '') and os.path.isfile('/usr/share/zoneinfo/' + zone) and os.path.realpath('/etc/localtime') != os.path.realpath('/usr/share/zoneinfo/' + zone):
+        os.symlink('/usr/share/zoneinfo/' + zone, '/etc/localtime.new'); os.replace('/etc/localtime.new', '/etc/localtime')
+        write('/etc/timezone', zone + '\n', 0o644); time.tzset(); log('time zone', zone)
+    if not VM and isinstance(now, int) and 1767225600 < now < 4102444800 and abs(time.time() - now) > 30:
+        log('clock was', time.strftime('%F %T')); time.clock_settime(time.CLOCK_REALTIME, now); sh('hwclock', '-w', '-u')
+
+class Bad(Exception): pass
+class Page(http.server.BaseHTTPRequestHandler):
+    server_version, sys_version, timeout = 'EeeKids', '', 30
+    def log_message(self, *a): pass
+    def send(self, code, body=b'', kind='application/json', **head):
+        if not isinstance(body, bytes): body = json.dumps(body).encode()
+        self.send_response(code)
+        head.setdefault('Cache_Control', 'no-store')
+        for k, v in dict(Content_Type=kind, Content_Length=str(len(body)), X_Content_Type_Options='nosniff', Referrer_Policy='no-referrer',
+                         Content_Security_Policy="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'", **head).items():
+            self.send_header(k.replace('_', '-'), v)
+        self.end_headers()
+        if self.command != 'HEAD': self.wfile.write(body)
+    def inside(self):
+        m = re.search(r'(?:^|; )eee=([\w-]+)', self.headers.get('Cookie', '')); return bool(m) and m[1] in sessions
+    def body(self, most):
+        try: n = int(self.headers.get('Content-Length', ''))
+        except ValueError: raise Bad(411)
+        if n < 0 or n > most: raise Bad(413)
+        b = self.rfile.read(n)
+        if len(b) != n: raise Bad(400)
+        return b
+    def handle_one(self, f):
+        try: f()
+        except Bad as e: self.close_connection = True; self.send(e.args[0], dict(error=e.args[1] if len(e.args) > 1 else 'Non valido'))
+        except (FileNotFoundError, IsADirectoryError): self.send(404, dict(error='Non trovato'))
+        except (BrokenPipeError, ConnectionError, TimeoutError): pass
+        except OSError as e: log('page:', repr(e)); self.send(500, dict(error='Non ci sono riuscito'))
+        except (ValueError, KeyError, TypeError, AttributeError) as e: self.send(400, dict(error='Non valido'))
+    def do_HEAD(self): self.do_GET()
+    def do_GET(self): self.handle_one(self.get)
+    def do_POST(self): self.handle_one(self.post)
+    def host_ok(self): return self.headers.get('Host', '') == net.radio.url()[7:]
+    def get(self):
+        u = urllib.parse.urlsplit(self.path); q = urllib.parse.parse_qs(u.query)
+        if not self.host_ok():
+            # phones ask a known address if a new network works: a yes keeps them on it, so our page opens
+            if u.path in ('/generate_204', '/gen_204'): return self.send(204)
+            if u.path in ('/hotspot-detect.html', '/library/test/success.html'): return self.send(200, b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>', 'text/html')
+            if u.path == '/connecttest.txt': return self.send(200, b'Microsoft Connect Test', 'text/plain')
+            return self.send(302, b'', Location=net.radio.url() + '/')
+        if u.path == '/':
+            tell('phone'); touch()
+            with open(CODE + '/parents/index.html', 'rb') as f: return self.send(200, f.read(), 'text/html; charset=utf-8')
+        if u.path in ('/bold.ttf', '/medium.ttf'):
+            with open(f'{CODE}/art/Rubik-{"Bold" if "bold" in u.path else "Medium"}.ttf', 'rb') as f: return self.send(200, f.read(), 'font/ttf', Cache_Control='max-age=86400')
+        if u.path == '/api/state': return self.send(200, dict(pin=bool(settings.v['pin']), inside=self.inside()))
+        if not self.inside(): raise Bad(401, 'PIN')
+        touch()
+        if u.path == '/api/all':
+            v = settings.v; d = shutil.disk_usage(KID)
+            return self.send(200, dict(works=works(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode,
+                                       note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto')}, update=dict(up.status(), looking=looking.is_set())))
+        if u.path == '/api/update': return self.send(200, dict(up.status(), looking=looking.is_set()))
+        if u.path == '/report': return self.send(200, report().encode(), 'text/plain; charset=utf-8', Content_Disposition=f'attachment; filename="EeeKids-{time.strftime("%Y%m%d-%H%M")}.txt"')
+        if u.path == '/file':
+            name = q['n'][0]; f = kid_file(name)
+            with f:
+                kind = {'.png': 'image/png', '.jpg': 'image/jpeg', 'jpeg': 'image/jpeg', '.bmp': 'image/bmp'}.get(name[-4:].lower(), 'application/octet-stream')
+                how = 'attachment' if 'd' in q or kind[:5] != 'image' else 'inline'
+                self.send_response(200)
+                for k, v in (('Content-Type', kind), ('Content-Length', str(os.fstat(f.fileno()).st_size)), ('X-Content-Type-Options', 'nosniff'), ('Cache-Control', 'no-store'),
+                             ('Content-Disposition', f"{how}; filename*=UTF-8''{urllib.parse.quote(name)}")): self.send_header(k, v)
+                self.end_headers()
+                if self.command != 'HEAD':
+                    while b := f.read(65536): self.wfile.write(b); touch()
+            return
+        if u.path == '/zip':
+            with tempfile.TemporaryFile(dir='/var/tmp') as t:       # on the disk: the pictures may not fit in memory
+                with zipfile.ZipFile(t, 'w', zipfile.ZIP_STORED) as z:
+                    for n in q['n'][:400]:
+                        with kid_file(n) as f, z.open(zipfile.ZipInfo(n, time.localtime(max(os.fstat(f.fileno()).st_mtime, 315619200))[:6]), 'w', force_zip64=True) as o: shutil.copyfileobj(f, o)
+                size = t.tell(); t.seek(0); self.send_response(200)
+                for k, v in (('Content-Type', 'application/zip'), ('Content-Length', str(size)), ('Content-Disposition', 'attachment; filename="I miei lavori.zip"')): self.send_header(k, v)
+                self.end_headers()
+                while b := t.read(65536): self.wfile.write(b); touch()
+            return
+        raise FileNotFoundError
+    def post(self):
+        if not self.host_ok() or self.headers.get('Origin', net.radio.url()) != net.radio.url() or self.headers.get('X-Eee') != '1': raise Bad(403)
+        u = self.path; v = settings.v
+        if u == '/api/login':
+            d = json.loads(self.body(1000)); pin = d['pin']
+            if not isinstance(pin, str) or not re.fullmatch(r'[0-9]{4}', pin): raise Bad(400, 'Servono 4 numeri')
+            with lock:
+                wait = wrong['until'] - time.monotonic()
+                if wait > 0: raise Bad(429, f'Troppi tentativi. Aspetta {int(wait) + 1} secondi.')
+                if not v['pin']: settings.set_pin(pin); log('PIN chosen')
+                elif not settings.pin_ok(pin):
+                    wrong['n'] += 1
+                    if wrong['n'] % 5 == 0: wrong['until'] = time.monotonic() + 60 * 2 ** min(wrong['n'] // 5 - 1, 6)
+                    raise Bad(403, 'PIN sbagliato')
+                wrong['n'] = 0; s = secrets.token_urlsafe(24); sessions.add(s)
+            touch(); set_clock(d.get('now'), d.get('zone'))
+            return self.send(200, dict(ok=1), Set_Cookie=f'eee={s}; HttpOnly; SameSite=Strict; Path=/')
+        if not self.inside(): raise Bad(401, 'PIN')
+        touch()
+        if u == '/foto':
+            b = self.body(12_000_000)
+            ext = 'png' if b[:8] == b'\x89PNG\r\n\x1a\n' else 'jpg' if b[:3] == b'\xff\xd8\xff' else None
+            if not ext: raise Bad(400, 'Non è una foto')
+            if shutil.disk_usage(KID).free < 200_000_000: raise Bad(507, "Non c'è più posto")
+            return self.send(200, dict(name=save_photo(b, ext)))
+        d = json.loads(self.body(4000))
+        if u == '/api/set':
+            new = {}
+            for k, x in d.items():
+                if k == 'limit' and type(x) is int and 0 <= x <= 720: new[k] = x
+                elif k == 'night' and isinstance(x, str) and re.fullmatch(r'|([01]\d|2[0-3]):[0-5]\d', x): new[k] = x
+                elif k == 'hide' and isinstance(x, list): new[k] = [a['id'] for a in apps() if a['id'] in x]
+                elif k == 'auto' and isinstance(x, bool): new[k] = x
+                elif k == 'volume' and type(x) is int and 0 <= x <= 100: new[k] = x
+                else: raise Bad(400)
+            with lock: v.update(new); settings.save()
+            if 'volume' in new and not FAKE:
+                sh('amixer', '-q', 'sset', 'Master', f"{new['volume']}%", 'unmute'); sh('alsactl', 'store')
+            return self.send(200, dict(ok=1))
+        if u == '/api/update':
+            if net.mode != 'home' and not VM: raise Bad(409, 'Serve il Wi-Fi di casa')
+            with lock:
+                if not looking.is_set(): looking.set(); threading.Thread(target=look_for_update, daemon=True).start()
+            return self.send(200, dict(ok=1))
+        if u == '/api/more':                            # extra time wins over the daily limit and the evening
+            if d.get('minutes') not in (15, 30, 60, 0): raise Bad(400)
+            with lock: v['until'] = int(max(time.time(), v['until'])) + d['minutes'] * 60 if d['minutes'] else 0; settings.save()
+            return self.send(200, dict(until=v['until']))
+        if u == '/api/pin':
+            if not isinstance(d['pin'], str) or not re.fullmatch(r'[0-9]{4}', d['pin']): raise Bad(400, 'Servono 4 numeri')
+            with lock: settings.set_pin(d['pin']); sessions.clear(); s = secrets.token_urlsafe(24); sessions.add(s)
+            return self.send(200, dict(ok=1), Set_Cookie=f'eee={s}; HttpOnly; SameSite=Strict; Path=/')
+        if u == '/api/home':
+            if d.get('forget'):
+                with lock: v['home'] = None; settings.save()
+                return self.send(200, dict(ok=1))
+            n, p = d['name'], d['password']
+            if not isinstance(n, str) or not isinstance(p, str) or not 1 <= len(n.encode()) <= 32: raise Bad(400, 'Il nome della rete non va bene')
+            if p and not 8 <= len(p.encode()) <= 63: raise Bad(400, 'La password ha almeno 8 caratteri')
+            if not net.go('auto', dict(name=n, psk=psk_of(n, p) if p else '')): raise Bad(409, 'Aspetta un momento')
+            return self.send(200, dict(ok=1))
+        raise FileNotFoundError
+def save_photo(b, ext):
+    kid = None if FAKE else pwd.getpwnam('kid')
+    folder = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        tmp = '.foto-' + secrets.token_hex(6)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
+        try:
+            with os.fdopen(fd, 'wb') as f:
+                f.write(b); f.flush(); os.fsync(f.fileno())
+                if kid: os.fchown(f.fileno(), kid.pw_uid, kid.pw_gid)
+            taken = {n.rsplit('.', 1)[0] for n in os.listdir(folder)}; i = 1
+            while True:
+                while f'Foto {i}' in taken: i += 1
+                try: os.link(tmp, f'Foto {i}.{ext}', src_dir_fd=folder, dst_dir_fd=folder); return f'Foto {i}.{ext}'
+                except FileExistsError: i += 1
+        finally: os.unlink(tmp, dir_fd=folder)
+    finally: os.close(folder)
+def used_today():
+    try:
+        with open((DATA if FAKE else '/var/lib/eee') + '/usage') as f: day, n = f.read(60).split()
+        return int(n) if day == time.strftime('%F') else 0
+    except (OSError, ValueError): return 0
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads, allow_reuse_address = True, True
+    slots = threading.BoundedSemaphore(12)                  # a small computer: never too many visitors at once
+    def process_request(self, r, a):
+        if self.slots.acquire(timeout=3): super().process_request(r, a)
+        else: self.shutdown_request(r)
+    def process_request_thread(self, r, a):
+        try: super().process_request_thread(r, a)
+        finally: self.slots.release()
+    def handle_error(self, r, a): log('visitor:', repr(sys.exc_info()[1]))
+
+# ---------------------------------------------------------------- start
+def listen():
+    for line in sys.stdin:
+        if line.strip() == 'own': net.go('own')
+        elif line.strip() == 'quit': break
+    stop.set()
+if __name__ == '__main__':
+    stop = threading.Event()
+    sys.stdout.reconfigure(encoding='utf-8')
+    what = sys.argv[1] if len(sys.argv) > 1 else ''
+    os.umask(0o022); os.makedirs(DATA, exist_ok=True); os.makedirs(RUN, 0o700, exist_ok=True)
+    if what == '' and not FAKE:                             # messages go to a file: the launcher reads only our lines
+        l = os.open(DATA + '/log', os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if os.path.exists(DATA + '/log') and os.path.getsize(DATA + '/log') > 200000 else os.O_APPEND), 0o600); os.dup2(l, 2)
+    up, looking = updater(), threading.Event()
+    if what == 'selftest':                                  # eee-guard asks this after an update
+        VM = True; settings = Settings(); radio = Radio(); net = Net(radio)
+        json.dumps(dict(works=works(), apps=apps(), update=up.status()))
+        with open(CODE + '/parents/index.html') as f: assert '</html>' in f.read()
+        print('eee-parents answers'); sys.exit()
+    if what == 'reset-pin':
+        settings = Settings(); settings.v.update(pin='', salt=''); settings.save(); print('PIN removed: the next phone chooses a new one.'); sys.exit()
+    signal.signal(signal.SIGTERM, lambda *a: stop.set()); signal.signal(signal.SIGINT, lambda *a: stop.set()); signal.signal(signal.SIGHUP, lambda *a: stop.set())
+    VM = FAKE or sh('systemd-detect-virt', '--vm')[0] == 0
+    one = open(RUN + '/lock', 'w')
+    end = time.monotonic() + 60
+    try:                                                    # looking for an update can wait
+        with open(RUN + '/updating') as f: pid = int(f.read())
+        with open(f'/proc/{pid}/cmdline') as f:
+            if 'eee-update' in f.read(): os.kill(pid, signal.SIGTERM)
+    except (OSError, ValueError): pass
+    while True:                                             # one at a time: the hardware report may be trying the card
+        try: fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if time.monotonic() > end: tell('error', 'Il Wi-Fi è occupato'); sys.exit(1)
+            time.sleep(.5)
+    settings = Settings(); radio = Radio()
+    if not radio.card and VM: radio = FakeRadio()
+    try:
+        if what == 'check':
+            if not radio.card: print('no wireless card'); sys.exit()
+            radio.scan(); print('WORKS' if radio.own(settings.v['key']) else 'does NOT work'); sys.exit()
+        net = Net(radio); touch()
+        server = Server(('', PORT), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=listen, daemon=True).start()
+        net.go('auto')
+        while not stop.wait(1):
+            if looking.is_set(): touch()
+            if time.monotonic() - last[0] > IDLE and not net.moving: tell('stop'); break
+        stop.set()
+        while net.moving: time.sleep(.1)
+        server.server_close()
+    finally:
+        stop.set(); radio.off(); log('off')
+    os._exit(0)

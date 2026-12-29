@@ -1,0 +1,53 @@
+#!/bin/bash
+# Swaps versions of our programs, and goes back when a new one does not work. Root only, no network.
+#   eee-guard boot    before the launcher starts: puts a waiting update in place, for a trial
+#   eee-guard watch   after: keeps the update if the launcher stays alive and the tools answer, else goes back
+# This file is not part of an update, so a bad update can't break it.
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+root=${EEE_ROOT:-}; lib=$root/usr/local/lib; s=$root/var/lib/eee-update
+mkdir -p "$s"
+log() { echo "$(date '+%F %T') guard: $*" >> "$s/log"; }
+now() { basename "$(readlink "$lib/eee")"; }
+use() { [ -x "$lib/eee-versions/$1/launcher" ] && ln -sfn "eee-versions/$1" "$lib/eee.new" && mv -T "$lib/eee.new" "$lib/eee"; }
+number() { [[ $1 =~ ^[0-9]+$ ]]; }
+back() {
+    log "$new does not work ($1): back to $old"
+    use "$old" || log "$old is missing"
+    echo "$new" >> "$s/bad"; echo "failed $new" > "$s/result"
+    rm -f "$s/trial"; sync -f "$s"
+}
+new= old= count=0
+[ -f "$s/trial" ] && read -r new old count < "$s/trial"
+if ! number "$new" || ! number "$old" || ! number "$count"; then rm -f "$s/trial"; new=; fi
+case ${1:-} in
+boot)
+    if [ -n "$new" ]; then
+        if [ "$count" -ge 3 ]; then back 'three starts without an answer'; exit; fi
+        use "$new" || { back 'incomplete'; exit; }
+        echo "$new $old $((count + 1))" > "$s/trial.new"; mv "$s/trial.new" "$s/trial"
+    elif [ -f "$s/next" ]; then
+        read -r new < "$s/next"; old=$(now); rm -f "$s/next"
+        if number "$new" && [ -x "$lib/eee-versions/$new/launcher" ] && [ "$new" != "$old" ]; then
+            echo "$new $old 1" > "$s/trial.new"; mv "$s/trial.new" "$s/trial"; sync -f "$s"
+            log "trying $new after $old"; use "$new" || back 'incomplete'
+        fi
+    fi
+    sync -f "$s";;
+watch)
+    [ -n "$new" ] || exit 0
+    alive=0 pid=; every=${EEE_STEP:-5}
+    for ((t = 0; t < ${EEE_WAIT:-300}; t += every)); do
+        sleep "$every"
+        p=$(pgrep -o -x launcher)
+        if [ -n "$p" ] && [ "$p" = "$pid" ] && [ "$(cat "$root/var/lib/eee/ready" 2>/dev/null)" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then alive=$((alive + every)); else alive=0; fi
+        pid=$p
+        [ $alive -ge "${EEE_ALIVE:-40}" ] && break
+    done
+    why=
+    [ $alive -ge "${EEE_ALIVE:-40}" ] || why='the launcher does not stay on'
+    for p in eee-update eee-parents; do [ -n "$why" ] || timeout 240 "$lib/eee/$p" selftest >> "$s/log" 2>&1 || why="$p"; done
+    if [ -z "$why" ]; then
+        log "$new works"; echo "done $new" > "$s/result"; rm -f "$s/trial"; sync -f "$s"
+    else back "$why"; sync; ${EEE_REBOOT:-systemctl reboot}; fi;;
+*) echo "eee-guard boot | watch"; exit 1;;
+esac

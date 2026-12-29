@@ -1,0 +1,7 @@
+[Unit]
+Description=Look for updates a few minutes after the start, then every 6 hours
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=6h
+[Install]
+WantedBy=timers.target

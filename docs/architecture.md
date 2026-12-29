@@ -1,0 +1,53 @@
+# How it works
+
+## From power-on to an app
+
+1. GRUB starts Debian.
+2. `eee-guard boot` puts a waiting update in place, if there is one.
+3. The user `kid` is logged in automatically on the first console. That account has no password and can't log in any other way.
+4. X starts `session`, which sets 800×480 and keeps the launcher running. There is no window manager.
+5. The launcher reads `apps.conf` and starts each app as a separate program. When the app ends, the launcher is back.
+6. A few minutes later, `eee-update` looks for a new version, if a home Wi-Fi is saved.
+
+## The pieces
+
+Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
+
+| File | What it is |
+|---|---|
+| `launcher.c` | Home, planets, *I miei lavori*, USB copy, phone screens, time limits |
+| `kit.h` | What all apps share: window, pictures, text, messages, safe saving |
+| `disegno.c`, `architetto.c`, `tastiera.c`, `meteoriti.c`, `italia.c` | The apps |
+| `apps.conf` | Which app is on which planet |
+| `eee-usb` | Finds a USB stick and copies works to it |
+| `eee-parents`, `parents/index.html` | The [parents' page](parents-page.md) |
+| `eee-update`, `eee-guard`, `units/` | [Updates](updates.md), and going back when one fails |
+| `eee-test.c`, `hwreport.sh` | Hardware test page and report |
+| `install.sh` | Turns a minimal Debian into this system |
+| `build.sh`, `pack.sh`, `image.sh` | Compile it, make an update package, make a bootable image |
+| `art/` | Finished pictures and fonts |
+
+[`vm/*.bat` and `*.ps1`](../vm) are the Windows scripts around the virtual machine. [`launcher-design`](../launcher-design) holds the Python scripts that draw the pictures.
+
+## On the Eee PC
+
+| Path | Content |
+|---|---|
+| `/usr/local/lib/eee` | Link to the version in use, inside `/usr/local/lib/eee-versions` |
+| `/home/kid/I miei lavori` | The child's works; never changed by an update |
+| `/var/lib/eee` | Logs and the minutes used today |
+| `/var/lib/eee-parents` | Parents' settings, readable by root only except for the limits |
+| `/var/lib/eee-update` | State of the updates |
+| `/etc/eee` | Address of the updates and the public key that must have signed them |
+
+## How works are saved
+
+Every work is a normal PNG picture, so it opens on any computer. Apps that need more, such as the rooms of a house or the notes of a song, add their own data after the end of the picture, closed by an eight-letter mark. The file is written under a temporary name and swapped at the end, so a power cut can't ruin a work that was already saved.
+
+## What the child's account may do
+
+`sudo` allows exactly four things without a password: turn off, open the maintainer's console (which asks for its own password), copy works to a USB stick, and start the parents' page. A USB stick is mounted only during a copy, and nothing on it can be executed.
+
+## Speed
+
+The real processor runs at 630 MHz. A simple shell loop that takes 11.7 seconds there is how the virtual machine was calibrated (a processor cap of 3% on the PC where it was measured; yours may need another value, `$CpuCap` in the scripts). With `EEE_TIMES=1`, which `session` sets, apps write their drawing times to `/var/lib/eee/session.log`.

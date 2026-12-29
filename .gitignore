@@ -1,0 +1,22 @@
+# keys: never publish these
+vm-key*
+eeekids-update*
+*.pem
+*.key
+/vm/base/update-key.pub
+
+# made by the scripts
+/vm/iso/
+/vm/check/
+/vm/out/
+/vm/results/
+/vm/updates/
+/vm/backup/
+/vm/vm-check.txt
+*.img
+*.img.gz
+*.vdi
+*.log
+report.txt
+__pycache__/
+/launcher-design/project/
