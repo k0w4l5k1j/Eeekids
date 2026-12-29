@@ -10,7 +10,7 @@ lib=${1:-/}; lib=${lib%/}/usr/local/lib
 to=${EEE_PACK:-$lib/eee-versions/$v}
 install -d "$to/art"
 read -ra sdl <<<"$(sdl2-config --cflags --libs | tr "\n" " ")"
-for p in launcher eee-test disegno architetto tastiera meteoriti italia scacchi sistema corpo; do
+for p in launcher eee-test disegno architetto tastiera meteoriti italia scacchi sistema corpo mondo; do
     gcc -O2 -Wall -o "$to/$p.new" $p.c "${sdl[@]}" -Wl,--as-needed -lSDL2_image -lSDL2_ttf -lqrencode -lX11 -lm
     mv "$to/$p.new" "$to/$p"
 done
@@ -18,7 +18,7 @@ install -m 644 art/* "$to/art/"
 install -m 644 apps.conf "$to/"
 install -m 755 eee-usb eee-parents eee-update session admin-console "$to/"
 install -d "$to/parents"
-install -m 644 parents/index.html "$to/parents/"
+install -m 644 parents/index.html parents/icon.png "$to/parents/"
 echo "$v" > "$to/version"
 echo "$name" > "$to/name"
 [ -z "${EEE_PACK:-}" ] || exit 0

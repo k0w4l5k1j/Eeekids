@@ -4,7 +4,15 @@ What changed in each version, newest first. The packages are on the [releases pa
 
 ## Not released yet
 
-The next version will be 0.2.0.
+The next version will be 0.3.0.
+
+- **The parents' page is always there at home.** Once the home Wi-Fi is saved, a phone in the same network opens it at `eeekids.local`, without going to the child's computer first.
+- **A phone is introduced once.** The first time, a parent scans the code on the screen, types a name and chooses 6 numbers. From then on that phone only asks for the 6 numbers. Each parent has their own, and phones can be removed.
+- **One QR code instead of two.** Without a home Wi-Fi, a single code joins the `EeeKids` network and the page opens.
+- The page guides parents through saving the home Wi-Fi and putting its icon on the phone's home screen.
+- ***Mondo*, a new app on Geografia.** 197 countries, continent by continent, with flags, capitals, languages and a fact for each, and three games: find the country, travel through its neighbours, and the detective.
+
+## 0.2.0 – 30 December 2026
 
 - **Castles in *Architetto*.** Draw the walls in the plan and the towers appear at the corners. Then come gates, a moat of water or lava, buildings, and colours for stones, roofs and flags. An older version can't open a castle.
 - ***Corpo umano*, a new app on Scienze.** The human body in five layers: skin, muscles, bones, organs and blood. There are 48 parts with three facts each, 8 close-ups, a heartbeat to hear, and two puzzles.

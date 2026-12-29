@@ -1,6 +1,6 @@
 # Updates
 
-> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 runs there, and 0.1.1 was accepted. That 0.1.1 runs there after the restart is not confirmed yet.
+> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 runs there, and 0.1.1 was accepted. That 0.1.1 and 0.2.0 run there is not confirmed yet.
 
 The maintainer changes something, tries it in the virtual machine, and publishes it as a release here on GitHub. The Eee PC finds it over the home Wi-Fi.
 

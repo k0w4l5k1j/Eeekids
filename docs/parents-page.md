@@ -2,6 +2,8 @@
 
 On the home screen of the child's computer, *Collega un telefono* ("Connect a phone") shows a QR code. The phone opens a page, in Italian, with nothing to install.
 
+This page describes version 0.2.0, the newest release. The code in this repository is already the next one: see [Coming in 0.3.0](#coming-in-030).
+
 ## What parents can do
 
 - Look at the child's works, download or delete them, and send photos to the computer.
@@ -35,6 +37,23 @@ If the PIN is forgotten, open the maintainer's console (Ctrl + Alt + A) and run:
 ```sh
 sudo /usr/local/lib/eee/eee-parents reset-pin
 ```
+
+## Coming in 0.3.0
+
+- **At home, the page is always reachable.** With the home Wi-Fi saved, the Eee PC stays connected and answers at <http://eeekids.local>, or at the address shown on its screen.
+- **A phone is introduced once**, with *Collega un telefono*: scan the code, type a name, choose 6 numbers. The phone is then remembered, and the page only asks for the 6 numbers, again after 10 minutes without use.
+- **Each parent has a name and a code.** Under *Impostazioni*, *Chi può entrare*, parents change them, add or remove a person, or unlink other phones. The PIN of an older version becomes the person *Genitori*.
+- **Without a home Wi-Fi there is one QR code.** It joins the `EeeKids` network, and the page opens as the phone's "sign in to network" page. If it doesn't, open `10.7.7.1`.
+- Two cards on the page help to save the home Wi-Fi and to put the icon on the phone's home screen.
+
+What changes in the protection:
+
+- A phone that was never introduced can't even try a code. A phone is introduced only while *Collega un telefono* is open, with the code on the screen.
+- Wrong codes are counted for each phone, so nobody can lock the others out. Changing a code asks for the old one.
+- Only a hash of what identifies a phone is saved, and a phone not used for a year is forgotten.
+- The page's port is now open the whole time on the home Wi-Fi, to devices in that network. Guests belong on the router's guest network.
+
+`reset-pin` will forget every person and phone.
 
 ## In the virtual machine
 

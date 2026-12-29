@@ -1,5 +1,5 @@
 #!/usr/sbin/nft -f
-# Nothing from outside gets in. eee-parents opens the page's port only while "Collega un telefono" is on the screen.
+# Nothing from outside gets in. eee-parents opens the page's port at home, and in our own network while "Collega un telefono" is on the screen.
 table inet eee
 delete table inet eee
 table inet eee {

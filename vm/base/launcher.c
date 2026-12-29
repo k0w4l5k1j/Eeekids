@@ -568,23 +568,31 @@ static void code_card(int x, const char *n, const char *title, const char *data,
 static void base_phone(void)
 {
     char wifi[500];
+    int off = !strcmp(ph.kind, "restart"), own = !strcmp(ph.kind, "own");
     put(bg_plain, base, 0, 0);
-    int off = !strcmp(ph.kind, "restart");
-    if (off) { }
-    else if (strcmp(ph.kind, "error")) put_button(B_SPEGNIRETE, 20, 10); else put_button(B_HOME, 20, 10);     /* leaving this screen turns the network off */
-    if (!strcmp(ph.kind, "own")) {
+    if (own) put_button(B_SPEGNIRETE, 20, 10);              /* leaving this screen turns our own network off */
+    else if (!off) put_button(B_HOME, 20, 10);              /* the home Wi-Fi stays on */
+    if (own) {
         snprintf(wifi, sizeof wifi, "WIFI:T:WPA;S:%s;P:%s;;", ph.v[0], ph.v[1]);
-        code_card(24, "1", "Entra nella rete Wi-Fi", wifi, "Rete EeeKids, password", ph.v[1]);
-        code_card(408, "2", "Apri la pagina", ph.v[2], "Oppure scrivi nel browser", ph.v[2]);
-        text(f16, *ph.v[3] ? ph.v[3] : ph.seen ? "Telefono collegato!" : "Se la pagina non si apre, spegni i dati mobili.", 24, 428, *ph.v[3] ? YELLOW : WHITE, 0, 540);
+        code_card(24, NULL, "Inquadra con il telefono", wifi, "Rete EeeKids, password", ph.v[1]);
+        text(f20, "La pagina si apre da sola.", 424, 92, WHITE, 0, 350);
+        text(f16, "Tocca \"Collega\" o \"Connetti\" sul telefono", 424, 126, WHITE, 0, 350);
+        text(f16, "e aspetta qualche secondo.", 424, 148, WHITE, 0, 350);
+        text(f18, "Non si apre?", 424, 206, YELLOW, 0, 350);
+        text(f16, "Tocca l'avviso \"Accedi alla rete\", oppure", 424, 234, WHITE, 0, 350);
+        text(f16, "apri il browser e scrivi:", 424, 256, WHITE, 0, 350);
+        text(f28, ph.v[2], 424, 282, WHITE, 0, 350);
+        text(f16, *ph.v[3] ? ph.v[3] : ph.seen ? "Telefono collegato!" : "", 24, 428, *ph.v[3] ? YELLOW : WHITE, 0, 540);
     } else if (!strcmp(ph.kind, "home")) {
-        code_card(24, NULL, "Apri la pagina", ph.v[1], "Oppure scrivi nel browser", ph.v[1]);
-        text(f20, "Sono nella rete di casa:", 424, 110, WHITE, 0, 350);
-        text(f28, ph.v[0], 424, 138, YELLOW, 0, 350);
-        text(f16, "Metti il telefono nella stessa rete,", 424, 196, WHITE, 0, 350);
-        text(f16, "poi inquadra il codice.", 424, 220, WHITE, 0, 350);
-        text(f16, "Se non funziona:", 424, 282, LILAC, 0, 350);
-        put_button(B_RETE, 424, 312);
+        code_card(24, NULL, "Apri la pagina", ph.v[1], "Oppure scrivi nel browser", ph.v[2]);
+        text(f20, "Sono nel Wi-Fi di casa:", 424, 84, WHITE, 0, 350);
+        text(f28, ph.v[0], 424, 110, YELLOW, 0, 350);
+        text(f16, "Un telefono nuovo deve essere in questa", 424, 164, WHITE, 0, 350);
+        text(f16, "rete. Poi inquadra il codice.", 424, 186, WHITE, 0, 350);
+        text(f16, "I telefoni già collegati non ne hanno", 424, 226, WHITE, 0, 350);
+        text(f16, "bisogno: basta toccare l'icona EeeKids.", 424, 248, WHITE, 0, 350);
+        text(f16, "Se non funziona:", 424, 304, LILAC, 0, 350);
+        put_button(B_RETE, 424, 332);
         if (ph.seen) text(f16, "Telefono collegato!", 24, 428, WHITE, 0, 540);
     } else if (off) {
         text(f28, "Installo l'aggiornamento", W / 2, 200, WHITE, 1, 760);
@@ -594,7 +602,7 @@ static void base_phone(void)
         text(f28, bad ? ph.v[0] : *ph.v[0] ? ph.v[0] : "Un momento...", W / 2, 200, WHITE, 1, 760);
         text(f18, bad ? "Prova a spegnere e riaccendere il computer." : "Ci vuole meno di un minuto.", W / 2, 246, LILAC, 1, 0);
     }
-    top_bar("Collega un telefono", off ? 20 : strcmp(ph.kind, "error") ? 224 : 156);
+    top_bar(off ? "Aggiornamento" : "Collega un telefono", off ? 20 : own ? 224 : 156);
 }
 
 static void base_timeup(void)
@@ -678,7 +686,9 @@ static void draw(void)
     SDL_UpdateWindowSurface(win);
 }
 
-/* ---------------------------------------------------------------- the phone helper */
+/* ---------------------------------------------------------------- the phone helper: runs all the time, so the page is there without this screen */
+static Uint32 phone_next = 8000;                /* not while the computer is still starting */
+static void phone_say(const char *s) { if (ph.in > 0 && write(ph.in, s, strlen(s)) != (ssize_t)strlen(s)) printf("phone helper: no answer\n"); }
 static void phone_stop(void)
 {
     if (ph.in > 0) close(ph.in);                /* the helper sees this, turns the Wi-Fi off and ends */
@@ -691,6 +701,7 @@ static void phone_start(void)
     int a[2], b[2];
     phone_stop();
     *ph.kind = *ph.v[0] = ph.len = ph.seen = 0;
+    phone_next = SDL_GetTicks() + 30000;        /* if it ends by itself, not again at once */
     if (pipe2(a, O_CLOEXEC)) return;
     if (pipe2(b, O_CLOEXEC)) { close(a[0]); close(a[1]); return; }
     ph.pid = fork();
@@ -709,11 +720,12 @@ static void phone_start(void)
 
 static void phone_reap(void) { if (ph.pid > 0 && waitpid(ph.pid, NULL, WNOHANG) == ph.pid) ph.pid = 0; }
 
-/* returns 1 when the screen must be redrawn, 2 when the helper asks to close it */
+/* returns 1 when the screen must be redrawn, 2 when the helper asks to close it, 3 when the computer is about to restart */
 static int phone_poll(void)
 {
-    int again = 0;
+    int again = 0, close_it = 0;
     phone_reap();
+    if (ph.out <= 0 && ph.pid <= 0 && strcmp(ph.kind, "restart") && SDL_TICKS_PASSED(SDL_GetTicks(), phone_next)) { phone_start(); if (screen == PHONE) phone_say("show\n"); }
     while (ph.out > 0) {
         if (ph.len >= sizeof ph.buf - 1) ph.len = 0;
         ssize_t n = read(ph.out, ph.buf + ph.len, (sizeof ph.buf - 1 - ph.len) & 1023);
@@ -730,7 +742,7 @@ static int phone_poll(void)
             *e = 0;
             k = strsep(&s, " ");
             if (!strcmp(k, "phone")) ph.seen = 1;
-            else if (!strcmp(k, "stop")) { phone_stop(); return 2; }
+            else if (!strcmp(k, "stop")) close_it = 1;
             else {
                 snprintf(ph.kind, sizeof ph.kind, "%s", k);
                 for (int i = 0; i < 4; i++) { char *v = s ? strsep(&s, "\t") : NULL; snprintf(ph.v[i], sizeof ph.v[i], "%s", v ? v : ""); }
@@ -741,7 +753,8 @@ static int phone_poll(void)
             again = 1;
         }
     }
-    return again;
+    if (again && !strcmp(ph.kind, "restart")) return 3;
+    return close_it ? 2 : again;
 }
 
 /* ---------------------------------------------------------------- moving between screens */
@@ -791,10 +804,10 @@ static void go(int s)
 {
     if (screen == PLANET && s == HOME) { fly(cur, -1); focus = cur; }
     else if (s == HOME) focus = 6;                          /* back from "I miei lavori" */
-    if (screen == PHONE && s != PHONE) phone_stop();
+    if (screen == PHONE && s != PHONE) phone_say("hide\n");
     screen = s;
     toast_end = 0;
-    if (s == PHONE) { phone_start(); focus = 0; }
+    if (s == PHONE) { focus = 0; *ph.kind = *ph.v[0] = ph.seen = 0; if (ph.out <= 0) { phone_next = 0; phone_poll(); } else phone_say("show\n"); }
     if (s == TIMEUP) { asking = 0; focus = 0; rules.off = SDL_GetTicks() + 120000; }
     if (s == WORKS) { load_works(); page = 0; focus = 0; usb_title = NULL; usb_checks = 1; usb_next = 0; }
 }
@@ -843,6 +856,7 @@ static void run(const char *cmd)
             if (!left && !asked) { asked = now; kill(-p, SIGTERM); }                /* the program saves and closes */
             if (asked && now - asked > 15000) kill(-p, SIGKILL);
         }
+        if (phone_poll() == 3 && !asked) { asked = now; kill(-p, SIGTERM); }                /* an update: the parents chose "now" */
         if (note && SDL_TICKS_PASSED(now, hide)) { SDL_DestroyWindow(note); note = NULL; }
         if (SDL_WaitEventTimeout(&e, 150) && e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_EXPOSED && (scr = SDL_GetWindowSurface(win))) {
             SDL_BlitSurface(base, NULL, scr, NULL);
@@ -898,12 +912,12 @@ static void press(int i)
     } else switch (it.arg) {
         case B_LAVORI: go(WORKS); break;
         case B_SPEGNI: if (screen == TIMEUP) power_off(); else { asking = 1; focus = 1; } break;
-        case B_HOME: go(HOME); break;
+        case B_HOME: if (screen == PHONE) { go(WORKS); want_btn = B_TELEFONO; } else go(HOME); break;
         case B_NO: asking = 0; focus = 7; break;
         case B_SI: asking = 0; focus = 7; power_off(); break;
         case B_COPIA: if (!copying) { usb_title = NULL; start_copy(); } break;
         case B_TELEFONO: case B_GENITORI: go(PHONE); break;
-        case B_RETE: if (ph.in > 0 && write(ph.in, "own\n", 4) != 4) phone_stop(); break;
+        case B_RETE: phone_say("own\n"); break;
         case B_SPEGNIRETE: go(WORKS); want_btn = B_TELEFONO; break;
         case B_PRIMA: if (page > 0) page--; want_btn = B_PRIMA; break;
         case B_DOPO: if ((page + 1) * PER < nworks) page++; want_btn = B_DOPO; break;
@@ -1031,11 +1045,16 @@ int main(void)
         if (toast_end && SDL_TICKS_PASSED(SDL_GetTicks(), toast_end)) { toast_end = 0; again = 1; }
         if (localtime(&t)->tm_min != clock_min) again = 1;
         if (screen == WORKS && !asking && usb_poll()) again = 1;
-        if (screen == PHONE) {
-            int r = phone_poll();
+        int r = phone_poll();
+        if (screen == PHONE && r) {
             if (r == 2) { go(WORKS); want_btn = B_TELEFONO; }
-            if (r) { again = 1; last_input = SDL_GetTicks(); }
-        } else phone_reap();
+            again = 1; last_input = SDL_GetTicks();
+        }
+        if (!strcmp(ph.kind, "restart") && !copying && ph.in > 0) {
+            screen = PHONE; asking = 0; again = 1;
+            phone_say("ready\n");                      /* every program is closed and saved */
+            close(ph.in); ph.in = 0;
+        }
         if (SDL_TICKS_PASSED(SDL_GetTicks(), rules_next)) {
             int evening, left;
             rules_next = SDL_GetTicks() + 1000;

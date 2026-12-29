@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#35104f">
-<title>EeeKids</title><link rel="icon" href="data:,">
+<title>EeeKids</title><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="EeeKids"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
 @font-face{font-family:Rubik;font-weight:500;src:url(/medium.ttf);font-display:swap}
 @font-face{font-family:Rubik;font-weight:700;src:url(/bold.ttf);font-display:swap}
@@ -51,6 +51,10 @@ input[type=range]{width:55%;height:44px;accent-color:#59237c}
 #pin h1{font-size:26px;margin:14px 0 4px}#pin p{min-height:46px;margin:0 auto;max-width:300px;color:#e6dcf3}
 #pin p.bad{color:#ffd45c;font-weight:700}
 #dots{display:flex;gap:16px;justify-content:center;margin:10px 0 22px}#dots i{width:24px;height:24px;border-radius:50%;border:3px solid #ffd45c}#dots i.y{background:#ffd45c}
+#pin .big{max-width:330px;margin-left:auto;margin-right:auto}#pin input{width:100%;max-width:330px;height:54px;color:#35104f;text-align:center;margin:8px auto 4px;display:block}
+#who{margin:14px auto 0;color:#ffd45c;font-weight:700;min-height:44px;padding:0 14px}
+#next{background:#ffd45c;border-radius:20px;padding:16px 18px 18px;margin-bottom:20px}#next h2{margin:0 0 6px;font-size:20px}#next p{margin:0 0 4px}#next .big{background:#35104f;color:#fff}#next .big.soft{background:#fff8;color:#35104f}
+ol{padding-left:24px;margin:8px 0}ol li{margin:8px 0}
 #keys{display:grid;grid-template-columns:repeat(3,80px);gap:14px;justify-content:center}
 #keys button{height:68px;border-radius:20px;background:#59237c;font-size:28px;font-weight:700}
 dialog{border:0;border-radius:22px;padding:20px;width:min(92vw,480px);color:inherit;background:#fff;max-height:92vh}
@@ -64,17 +68,18 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 </style>
 <div id="pin" hidden>
 <svg width="76" height="76" viewBox="0 0 100 100" aria-hidden="true"><path d="M28 46V32A22 22 0 0 1 72 32V46" fill="none" stroke="#e6dcf3" stroke-width="10"/><rect x="16" y="44" width="68" height="50" rx="12" fill="#ffd45c"/><circle cx="50" cy="66" r="8" fill="#35104f"/></svg>
-<h1 id="pinT"></h1><p id="pinP" role="status"></p><div id="dots" aria-hidden="true"></div><div id="keys"></div></div>
+<h1 id="pinT"></h1><p id="pinP" role="status"></p><div id="ask" hidden></div><div id="pad"><div id="dots" aria-hidden="true"></div><div id="keys"></div></div><button id="who" hidden></button></div>
 <div id="app" hidden>
 <header><div><h1>EeeKids</h1><nav role="tablist"><button role="tab" id="tA" aria-controls="A">Lavori</button><button role="tab" id="tB" aria-controls="B">Impostazioni</button></nav></div></header>
-<main><section id="A" role="tabpanel" aria-labelledby="tA"><p class="hint" id="count"></p><div id="grid"></div>
+<main><section id="A" role="tabpanel" aria-labelledby="tA"><div id="next" hidden></div><p class="hint" id="count"></p><div id="grid"></div>
 <button class="big" id="down" hidden></button><button class="big bad" id="del" hidden></button><button class="big sun" id="photo">Manda una foto all’Eee PC</button><input type="file" id="file" accept="image/*" hidden></section>
 <section id="B" role="tabpanel" aria-labelledby="tB" hidden>
 <h2 style="margin-top:0">Wi-Fi di casa</h2><div class="rows" id="home"></div>
 <h2>Tempo</h2><div class="rows"><label class="row">Tempo al giorno<select id="limit"></select></label><label class="row">Si ferma alla sera<select id="night"></select></label><div class="row">Usato oggi<b id="used"></b></div></div>
 <button class="big soft" id="more">Dai altri 30 minuti</button><p class="hint" id="until"></p>
 <h2>Programmi</h2><div class="rows" id="apps"></div>
-<h2>Computer</h2><div class="rows"><label class="row">Volume<input type="range" id="volume" min="0" max="100" step="5"></label><div class="row">Data e ora<b id="now"></b></div><div class="row">Spazio libero<b id="free"></b></div><button class="row" id="newpin">Cambia il PIN<b aria-hidden="true">›</b></button></div>
+<h2>Computer</h2><div class="rows"><label class="row">Volume<input type="range" id="volume" min="0" max="100" step="5"></label><div class="row">Data e ora<b id="now"></b></div><div class="row">Spazio libero<b id="free"></b></div></div>
+<h2>Chi può entrare</h2><div class="rows" id="people"></div>
 <h2>Aggiornamenti</h2><div class="rows"><label class="row">Cercali da solo, una volta al giorno<input type="checkbox" class="sw" role="switch" id="auto"></label><div class="row">Versione<b id="ver"></b></div></div>
 <p class="hint" id="upd" role="status"></p><button class="big soft" id="look">Cerca adesso</button><button class="big soft" id="rep">Scarica il rapporto per l’assistenza</button>
 <p class="hint">Il rapporto dice come sta il computer. Non contiene password né lavori.</p>
@@ -94,7 +99,7 @@ async function api(u,d,raw){
   try{r=await fetch(u,d===undefined&&!raw?{}:{method:'POST',headers:{'X-Eee':'1'},body:raw||JSON.stringify(d)})}
   catch{throw Error('L’Eee PC non risponde. Il telefono è ancora nella sua rete Wi-Fi?')}
   const j=await r.json().catch(()=>({}))
-  if(r.status==401){askPin();throw Error('Scrivi di nuovo il PIN')}
+  if(r.status==401){askPin();throw Error('Scrivi di nuovo il codice')}
   if(!r.ok)throw Error(j.error||'Non ci sono riuscito')
   return j
 }
@@ -102,29 +107,51 @@ const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message)}}
 /* ---- PIN */
 function dots(){$('dots').replaceChildren(...Array.from({length:N},(_,i)=>el('i',{className:i<digits.length?'y':''})))}
 function pinText(t,p,bad){if(t)$('pinT').textContent=t;$('pinP').textContent=p;$('pinP').className=bad?'bad':'';digits='';dots()}
-function newPin(){choosing=true;first='';N=6;pinText('Scegli un PIN','Sono 6 numeri. Servono per aprire questa pagina, tienili per te.')}
-async function askPin(){dlg.open&&dlg.close();$('upq').open&&$('upq').close();$('app').hidden=true;$('pin').hidden=false;const s=await api('/api/state');if(s.inside)return enter();if(s.pin){choosing=false;N=s.digits;pinText('PIN dei genitori','')}else newPin()}
+/* what: 'in' a known parent, 'first' nobody yet, 'mine' a new code for me, 'add' another parent */
+let what='in',person='',names={},old=''
+function form(title,text,...k){$('pad').hidden=true;$('who').hidden=true;$('ask').hidden=false;pinText(title,text);$('ask').replaceChildren(...k);$('app').hidden=true;$('pin').hidden=false}
+function pad(title,text){$('ask').hidden=true;$('pad').hidden=false;$('who').hidden=true;$('app').hidden=true;$('pin').hidden=false;pinText(title,text)}
+function choosePin(w){what=w;choosing=true;first='';N=6;pad('Scegli 6 numeri','Li scrivi ogni volta che apri questa pagina. Non farli vedere ai bambini.');if(w=='mine'||w=='add')other('Annulla',enter)}
+function oldPin(){what='old';choosing=false;N=S.digits;pad('Il codice di adesso','Prima scrivi quello che usi ora.');other('Annulla',enter)}
+function other(t,f){$('who').textContent=t;$('who').hidden=false;$('who').onclick=run(f)}
+function askName(w){
+  const i=el('input',{type:'text',maxLength:20,autocomplete:'given-name','aria-label':'Nome'})
+  form(w=='first'?'Benvenuto!':'Un’altra persona',w=='first'?'Come ti chiami? Il telefono si ricorda di te.':'Come si chiama?',el('form',{onsubmit:run(async e=>{e.preventDefault();person=i.value.trim();if(person.length<2)throw Error('Scrivi il nome');i.blur();choosePin(w)})},i,el('button',{className:'big sun',textContent:'Avanti'})))
+  if(w=='add')other('Annulla',enter);else i.focus()
+}
+function code(n){what='in';person=n;choosing=false;N=names[n];pad('Ciao '+n+'!','Scrivi il tuo codice.');if(Object.keys(names).length>1)other('Non sei '+n+'?',whoIs)}
+function whoIs(){form('Chi sei?','Dopo, questo telefono si ricorda di te.',...Object.keys(names).map(n=>el('button',{className:'big sun',textContent:n,onclick:()=>code(n)})))}
+async function askPin(){
+  dlg.open&&dlg.close();$('upq').open&&$('upq').close();const s=await api('/api/state');if(s.inside)return enter()
+  names=s.names;const l=Object.keys(names)
+  if(s.me)code(s.me);else if(s.new&&s.door)askName('first');else if(l.length==1)code(l[0]);else if(l.length)whoIs()
+  else form('Collega questo telefono','L’Eee PC non lo conosce ancora. Sull’Eee PC apri “I miei lavori”, poi “Collega un telefono”, e inquadra il codice.',el('button',{className:'big sun',textContent:'Riprova',onclick:run(askPin)}))
+}
 let busy=false
 async function digit(k){
   if(busy)return
   if(k=='←')digits=digits.slice(0,-1);else if(digits.length<N)digits+=k
   dots();if(digits.length<N)return
   const p=digits
-  if(choosing&&!first){first=p;return setTimeout(()=>pinText('Ancora una volta','Scrivi di nuovo lo stesso PIN.'),150)}
-  if(choosing&&first!=p){first='';return pinText('Scegli un PIN','I due PIN erano diversi. Riprova.',true)}
+  if(choosing&&!first){first=p;return setTimeout(()=>pinText('Ancora una volta','Scrivi di nuovo gli stessi 6 numeri.'),150)}
+  if(choosing&&first!=p){first='';return pinText('Scegli 6 numeri','Erano diversi. Riprova.',true)}
   busy=true
   try{
-    if(S&&choosing){await api('/api/pin',{pin:p});say('PIN cambiato')}
-    else await api('/api/login',{pin:p,now:Math.floor(Date.now()/1000),zone:Intl.DateTimeFormat().resolvedOptions().timeZone})
+    const t={now:Math.floor(Date.now()/1000),zone:Intl.DateTimeFormat().resolvedOptions().timeZone}
+    if(what=='old'){old=p;return choosePin('mine')}
+    if(what=='mine'){await api('/api/pin',{old,pin:p});say('Codice cambiato')}
+    else if(what=='add'){await api('/api/user',{name:person,pin:p});say(person+' può entrare con il suo telefono')}
+    else await api(what=='first'?'/api/first':'/api/login',{name:person,pin:p,...t})
     await enter()
-  }catch(e){first='';pinText('',e.message,true)}
+  }catch(e){if(what=='mine'&&e.message=='Codice sbagliato'){what='old';choosing=false;N=S.digits;pinText('Il codice di adesso',e.message,true)}else if(choosing){first='';pinText('Scegli 6 numeri',e.message,true)}else pinText('',e.message,true)}
   finally{busy=false}
 }
 '123456789 0←'.split('').forEach(k=>$('keys').append(k==' '?el('span'):el('button',{textContent:k,'aria-label':k=='←'?'Cancella':k,onclick:()=>digit(k)})))
-addEventListener('keydown',e=>{if($('pin').hidden)return;if(/^\d$/.test(e.key))digit(e.key);else if(e.key=='Backspace')digit('←')})
+addEventListener('keydown',e=>{if($('pin').hidden||$('pad').hidden)return;if(/^\d$/.test(e.key))digit(e.key);else if(e.key=='Backspace')digit('←')})
 async function enter(){
   await load();digits='';$('pin').hidden=true;$('app').hidden=false
   const u=S.update;if(u.text=='Aggiornamento installato.'&&u.kind=='ok')say('Aggiornamento installato'+(u.name?': versione '+u.name:''))
+  if(location.hash=='#icona'){history.replaceState(null,'',location.pathname);tab(false);return icon()}
   askUpdate();if(u.looking)run(follow)();else if(u.able&&u.can&&u.kind!='ready')run(lookNow)()          // every time a phone connects
 }
 /* ---- works */
@@ -180,6 +207,8 @@ function drawSettings(){
   $('now').textContent=new Date(S.now*1e3).toLocaleString('it',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
   $('until').textContent=S.until>S.now?'Può usarlo almeno fino alle '+new Date(S.until*1e3).toLocaleTimeString('it',{hour:'2-digit',minute:'2-digit'})+'.':''
   $('apps').replaceChildren(...S.apps.map(a=>el('label',{className:'row'},a.name,el('input',{type:'checkbox',className:'sw',role:'switch',checked:!S.hide.includes(a.id),onchange:e=>set({hide:S.apps.map(x=>x.id).filter(x=>x==a.id?!e.target.checked:S.hide.includes(x))})}))))
+  drawNext();$('people').replaceChildren(...S.users.map(n=>el('div',{className:'row'},n,n==S.who?el('b',{textContent:'tu'}):el('button',{textContent:'Togli',style:'color:#a3152c;font-weight:700;min-height:44px',onclick:()=>unuser(n)}))),
+    ...[['Cambia il tuo codice',oldPin],['Cambia il tuo nome',rename],['Aggiungi un’altra persona',()=>askName('add')],['Metti EeeKids sul telefono',icon],['Scollega gli altri telefoni ('+Math.max(0,S.phones-1)+')',others]].map(([t,f])=>el('button',{className:'row',onclick:run(f)},t,el('b',{'aria-hidden':'true',textContent:'›'}))))
   const h=[]
   if(S.home)h.push(el('div',{className:'row'},el('span',{},S.mode=='home'?'Collegato a ':'Rete salvata: ',el('b',{textContent:S.home}))),el('button',{className:'row',onclick:forget},'Dimentica questa rete'))
   if(S.note)h.unshift(el('div',{className:'row',textContent:S.note}))
@@ -195,7 +224,7 @@ function drawUpdate(){
 let answered=false,following=false,restarting=false
 function askUpdate(){
   const u=S.update;if(answered||u.asked||!(u.kind=='found'&&u.looking||u.kind=='ready')||dlg.open||$('upq').open||$('app').hidden)return
-  $('upq').replaceChildren(el('h2',{textContent:u.new?'È arrivata la versione '+u.new:'È arrivato un aggiornamento'}),el('p',{textContent:'Quando la installo? Se scegli adesso, l’Eee PC si riavvia da solo e torna pronto in circa 2 minuti. I lavori salvati restano al loro posto.'}),
+  $('upq').replaceChildren(el('h2',{textContent:u.new?'È arrivata la versione '+u.new:'È arrivato un aggiornamento'}),el('p',{textContent:'Quando la installo? Se scegli adesso, l’Eee PC si riavvia da solo e torna pronto in circa 2 minuti. Se c’è un programma aperto, prima salva e si chiude.'}),
     el('button',{className:'big',textContent:'Adesso',onclick:run(installNow)}),el('button',{className:'big soft',textContent:'Alla prossima accensione',onclick:()=>$('upq').close()}))
   $('upq').showModal()
 }
@@ -217,7 +246,6 @@ $('look').onclick=run(()=>S.update.kind=='ready'?installNow():lookNow())
 $('rep').onclick=()=>get('/report')
 $('limit').onchange=e=>set({limit:+e.target.value});$('night').onchange=e=>set({night:e.target.value});$('volume').onchange=e=>set({volume:+e.target.value})
 $('more').onclick=run(async()=>{S.until=(await api('/api/more',{minutes:30})).until;drawSettings();say('Altri 30 minuti')})
-$('newpin').onclick=()=>{$('app').hidden=true;$('pin').hidden=false;newPin()}
 const close=()=>el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()})
 function forget(){dlg.replaceChildren(el('h2',{textContent:'Dimenticare '+S.home+'?'}),el('p',{className:'hint',textContent:'La prossima volta l’Eee PC userà la sua rete EeeKids.'}),el('button',{className:'big',textContent:'Dimentica',onclick:run(async()=>{await api('/api/home',{forget:true});dlg.close();await load();say('Rete dimenticata')})}),close());dlg.showModal()}
 function choose(){
@@ -234,24 +262,52 @@ function password(n){
 }
 function joining(s){
   moving=true
-  dlg.replaceChildren(el('h2',{textContent:'Guarda l’Eee PC'}),el('p',{textContent:'Si sta collegando a '+s+'. Ci vuole circa mezzo minuto.'}),el('p',{textContent:'1. Rimetti il telefono nella rete '+s+'.'}),el('p',{textContent:'2. Inquadra il nuovo codice sullo schermo dell’Eee PC.'}),el('p',{className:'hint',textContent:'Se la password è sbagliata, l’Eee PC torna alla sua rete EeeKids.'}),el('button',{className:'big',textContent:'Ricarica la pagina',onclick:()=>location.reload()}))
+  dlg.replaceChildren(el('h2',{textContent:'Guarda l’Eee PC'}),el('p',{textContent:'Si sta collegando a '+s+'. Ci vuole circa mezzo minuto, e questa pagina si chiude.'}),el('ol',{},el('li',{textContent:'Il telefono deve tornare nel Wi-Fi '+s+'. Di solito lo fa da solo.'}),el('li',{textContent:'Inquadra il codice che compare sull’Eee PC. È l’ultima volta.'})),el('p',{className:'hint',textContent:'Se la password è sbagliata, l’Eee PC torna alla sua rete EeeKids.'}))
+}
+/* ---- people and phones */
+const ask2=(t,p,b,f,bad)=>{dlg.replaceChildren(el('h2',{textContent:t}),el('p',{textContent:p}),close(),el('button',{className:'big'+(bad?' bad':''),textContent:b,onclick:run(async()=>{await f();dlg.close();await load()})}));dlg.showModal()}
+const unuser=n=>ask2('Togliere '+n+'?','Non potrà più aprire questa pagina, e i suoi telefoni vengono dimenticati.','Togli',()=>api('/api/unuser',{name:n}),1)
+const others=()=>ask2('Scollegare gli altri telefoni?','Resta collegato solo questo. Gli altri devono inquadrare di nuovo il codice sull’Eee PC.','Scollega',()=>api('/api/forget',{others:true}))
+function rename(){
+  const i=el('input',{type:'text',maxLength:20,value:S.who,'aria-label':'Nome'}),f=el('form',{onsubmit:run(async e=>{e.preventDefault();await api('/api/rename',{name:i.value});dlg.close();await load();say('Salvato')})},i,el('button',{className:'big',textContent:'Salva'}),close())
+  f.lastChild.type='button';dlg.replaceChildren(el('h2',{textContent:'Il tuo nome'}),f);dlg.showModal();i.focus()
+}
+/* ---- one thing at a time: first the home Wi-Fi, then the icon */
+const ua=navigator.userAgent,apple=/iPhone|iPad|iPod/.test(ua)||/Macintosh/.test(ua)&&navigator.maxTouchPoints>1,app=navigator.standalone||matchMedia('(display-mode: standalone)').matches
+const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}}
+function drawNext(){
+  const n=$('next'),own=S.mode=='own';let k=[]
+  if(own&&!S.kept)k=[el('h2',{textContent:S.home?'Il Wi-Fi di casa non risponde':'Prima collega il Wi-Fi di casa'}),el('p',{textContent:S.home?'Controlla la rete, oppure sceglila di nuovo.':'È più veloce, arrivano gli aggiornamenti, e la prossima volta non serve inquadrare niente.'}),el('button',{className:'big',textContent:'Scegli la rete di casa',onclick:choose}),el('button',{className:'big soft',textContent:'Continua senza',onclick:run(async()=>{await api('/api/keep',{});await load();stay()})})]
+  else if(S.mode=='home'&&!app&&!store('icon'))k=[el('h2',{textContent:'Metti EeeKids sul telefono'}),el('p',{textContent:'Così la prossima volta tocchi l’icona e scrivi solo il tuo codice.'}),el('button',{className:'big',textContent:'Fammi vedere come',onclick:run(icon)}),el('button',{className:'big soft',textContent:'Non adesso',onclick:()=>{store('icon','no');drawNext()}})]
+  n.hidden=!k.length;n.replaceChildren(...k)
+}
+function stay(){dlg.replaceChildren(el('h2',{textContent:'Va bene così'}),el('p',{textContent:'Per scaricare i lavori è meglio il browser del telefono: aprilo e scrivi 10.7.7.1'}),el('button',{className:'big',textContent:'Ho capito',onclick:()=>dlg.close()}));dlg.showModal()}
+const reach=u=>new Promise(r=>{const i=new Image,t=setTimeout(()=>r(false),4000);i.onload=()=>{clearTimeout(t);r(true)};i.onerror=()=>{clearTimeout(t);r(false)};i.src=u+'/icon.png?'+Date.now()})
+async function icon(){
+  const a=await api('/api/icon',{})
+  // the name works even when the router gives the Eee PC another address, but old Android phones don't know it
+  if(!S.local&&S.mode=='home'&&location.hostname!='localhost'&&await reach('http://'+a.name)){location.href='http://'+a.name+a.path+'#icona';return}
+  history.replaceState(null,'',a.path)
+  const B=t=>el('b',{textContent:t}),L=(...k)=>el('li',{},...k)
+  dlg.replaceChildren(el('h2',{textContent:'EeeKids sul telefono'}),apple?el('ol',{},L('Tocca ',B('Condividi'),', il quadrato con la freccia in su.'),L('Scorri e tocca ',B('Aggiungi alla schermata Home'),'.'),L('Tocca ',B('Aggiungi'),'.')):el('ol',{},L('Tocca i ',B('tre puntini'),' del browser.'),L('Tocca ',B('Aggiungi a schermata Home'),'.'),L('Conferma con ',B('Aggiungi'),'.')),
+    el('p',{className:'hint',textContent:'Funziona quando il telefono è nel Wi-Fi di casa e l’Eee PC è acceso.'}),el('button',{className:'big',textContent:'Fatto',onclick:()=>{store('icon','si');dlg.close();drawNext()}}));dlg.showModal()
 }
 /* ---- is the Eee PC still there? */
 let moving=false
 const gone=closed=>{
-  if(restarting&&closed!='scan')closed='restart'
-  $('goneT').textContent=closed=='restart'?'L’Eee PC si riavvia':closed=='scan'?'Inquadra di nuovo il codice':closed?'Collegamento chiuso':'Collegamento perso'
-  $('goneP').textContent=closed=='restart'?'Installa la versione nuova e torna pronto in circa 2 minuti. Poi apri di nuovo “Collega un telefono” e inquadra i nuovi codici.':closed=='scan'?'La schermata “Collega un telefono” è stata riaperta, e ogni volta il codice cambia. Inquadra quello nuovo.':closed?'Sull’Eee PC è stata chiusa la schermata “Collega un telefono”. Riaprila e inquadra di nuovo i codici.':'Il telefono non trova più l’Eee PC. Controlla che sia acceso, con la schermata “Collega un telefono” aperta, e che il telefono sia nella sua stessa rete.'
+  if(restarting)closed='restart'
+  $('goneT').textContent=closed=='restart'?'L’Eee PC si riavvia':closed?'Collegamento chiuso':'Collegamento perso'
+  $('goneP').textContent=closed=='restart'?'Installa la versione nuova e torna pronto in circa 2 minuti. La pagina si riapre da sola.':closed?'L’Eee PC si è spento, oppure ha chiuso la sua rete. Se è acceso, rimetti il telefono nel Wi-Fi di casa e riprova.':'Controlla che l’Eee PC sia acceso e che il telefono sia nel Wi-Fi di casa.'
   dlg.open&&dlg.close();$('upq').open&&$('upq').close();$('gone').hidden=false;$('again').focus()
 }
-async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(r.status==403)return{scan:true};if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
-async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed)return false;if(s.scan){gone('scan');return true}$('gone').hidden=true;run(askPin)();return true}
+async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(r.status==401)return{login:true};if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
+async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed||s.restart)return false;restarting=false;answered=false;$('gone').hidden=true;run(askPin)();return true}
 const nap=ms=>new Promise(r=>setTimeout(r,ms))
 async function watch(){
   for(let bad=0;;){
     if(document.hidden||moving){bad=0;await nap(500);continue}
     if(!$('gone').hidden){await nap(3000);if(!$('gone').hidden)await back();continue}
-    try{const s=await ask('/api/alive',10000);if(s.restart)restarting=true;if(s.scan)gone('scan');else if(s.closed)moving||gone(true);bad=0}
+    try{const s=await ask('/api/alive',10000);if(s.restart)restarting=true;if(s.login){if($('pin').hidden)await askPin();await nap(3000)}else if(s.closed)moving||gone(true);bad=0}
     catch{if(++bad>1&&!moving&&!document.hidden)gone(false);else await nap(1500)}
   }
 }

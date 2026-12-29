@@ -13,7 +13,7 @@ apt-get install -y -q --no-install-recommends sudo kbd locales dbus libpam-syste
     python3 hostapd dnsmasq-base wpasupplicant isc-dhcp-client iw rfkill iproute2 wireless-regdb tzdata \
     openssh-client ca-certificates nftables
 apt-get install -y -q --no-install-recommends util-linux-extra || true      # hwclock, to keep the time set from the phone
-# our own program (eee-parents) starts these only while "Collega un telefono" is open
+# our own program (eee-parents) starts these itself
 systemctl disable --now hostapd wpa_supplicant 2>/dev/null || true
 systemctl mask hostapd wpa_supplicant 2>/dev/null || true
 

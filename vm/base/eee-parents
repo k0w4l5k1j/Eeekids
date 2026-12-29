@@ -1,14 +1,16 @@
 #!/usr/bin/python3 -I
-"""The parents' page: makes the Eee PC reachable from a phone and serves the page.
+"""The parents' page: keeps the Eee PC on the home Wi-Fi and serves the page to the parents' phones.
 
-Started by the launcher (through sudo) while "Collega un telefono" is open. It ends, and turns the
-Wi-Fi off, when the launcher closes the pipe. Lines written for the launcher:
-  busy TEXT | own SSID<tab>PASSWORD<tab>URL<tab>NOTE | home SSID<tab>URL | phone | stop | error TEXT
-Lines read from it: own (use our own network) | quit
-Other uses, as root: eee-parents check (can the card make a network?), eee-parents reset-pin
+Started by the launcher (through sudo) a little after the start, and runs as long as the launcher keeps the pipe open.
+  - home Wi-Fi saved: stays connected to it; the page is there all the time, behind a code of 6 numbers, only for known phones
+  - "Collega un telefono" open: without a home Wi-Fi the Eee PC is a network itself, and a phone that joins gets the page at once
+Only who sees that screen (or its network's password) can introduce a phone. Lines written for the launcher:
+  busy TEXT | own SSID<tab>PASSWORD<tab>ADDRESS<tab>NOTE | home SSID<tab>URL<tab>ADDRESS | phone | stop | error TEXT | restart
+Lines read from it: show, hide (that screen) | own (use our own network) | ready (nothing is open: restart now) | quit
+Other uses, as root: eee-parents check (can the card make a network?), eee-parents reset-pin (forget every access)
 """
-import fcntl, hashlib, hmac, http.server, importlib.machinery, importlib.util, json, os, pwd, re, secrets, shutil, signal, subprocess
-import sys, tempfile, threading, time, urllib.parse, zipfile
+import fcntl, hashlib, hmac, http.server, importlib.machinery, importlib.util, ipaddress, json, os, pwd, re, secrets, shutil, signal, socket
+import struct, subprocess, sys, tempfile, threading, time, urllib.parse, zipfile
 
 FAKE = os.environ.get('EEE_FAKE') == '1'            # tests on a computer without root
 KID = os.environ.get('EEE_KID', '/home/kid') if FAKE else '/home/kid'
@@ -17,7 +19,7 @@ CODE = os.environ.get('EEE_DIR', '/usr/local/lib/eee') if FAKE else '/usr/local/
 RUN = DATA + '/run' if FAKE else '/run/eee-parents'
 PORT = 8099 if FAKE else 80
 WORKS = KID + '/I miei lavori'
-IP, IDLE = '10.7.7.1', 600
+IP, IDLE, NAME = '10.7.7.1', 600, 'eeekids.local'
 os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
 os.environ['LC_ALL'] = 'C.UTF-8'
 lock = threading.RLock()
@@ -47,7 +49,7 @@ def write(path, text, mode):
 # ---------------------------------------------------------------- settings
 class Settings:
     """settings.json is only for root (PIN, Wi-Fi). "public" is the part that the launcher reads."""
-    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True, digits=4, tries=0)
+    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True, digits=4, tries=0, users=[], phones={})
     def __init__(self):
         self.v = dict(self.BASE)
         try:
@@ -58,14 +60,41 @@ class Settings:
             # 12 letters and numbers without look-alikes: far too many to try them all
             w = ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(12)); self.v['key'] = f'{w[:4]}-{w[4:8]}-{w[8:]}'
             self.save()
+        if self.v['pin'] and not self.v['users']:               # the one PIN of the first versions becomes the first parent
+            self.v['users'] = [dict(name='Genitori', salt=self.v['salt'], hash=self.v['pin'], digits=self.v['digits'])]; self.save()
     def save(self):
-        v = self.v
+        v = self.v; u = v['users'][:1]
+        if u: v.update(pin=u[0]['hash'], salt=u[0]['salt'], digits=u[0]['digits'])      # if eee-guard goes back to a version with one PIN, that one is not open to everybody
         write(DATA + '/settings.json', json.dumps(v), 0o600)
         write(DATA + '/public', f"limit={v['limit']}\nnight={v['night']}\nuntil={v['until']}\nhide={','.join(v['hide'])}\n", 0o644)
-    def pin_hash(self, pin): return hashlib.scrypt(pin.encode(), salt=bytes.fromhex(self.v['salt']), n=2048, r=8, p=1).hex()
-    def set_pin(self, pin):
-        self.v['salt'] = secrets.token_hex(16); self.v['pin'] = self.pin_hash(pin); self.v['digits'] = len(pin); self.save()
-    def pin_ok(self, pin): return bool(self.v['pin']) and hmac.compare_digest(self.pin_hash(pin), self.v['pin'])
+    def user(self, name): return next((u for u in self.v['users'] if u['name'].casefold() == name.casefold()), None)
+    @staticmethod
+    def hash(pin, salt): return hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=2048, r=8, p=1).hex()
+    def set_user(self, name, pin):
+        """A new parent, or a new code for one who is there."""
+        with lock:
+            u = self.user(name)
+            if not u: u = dict(name=name); self.v['users'].append(u)
+            u['salt'] = secrets.token_hex(16); u['hash'] = self.hash(pin, u['salt']); u['digits'] = len(pin); self.save()
+    def pin_ok(self, u, pin): return hmac.compare_digest(self.hash(pin, u['salt']), u['hash'])
+    # A phone that was once in front of the screen keeps a long random number; only its hash is here.
+    # It says who is asking, and only such a phone may try a code at all.
+    def new_phone(self, name):
+        t = secrets.token_urlsafe(32); day = int(time.time() // 86400)
+        with lock:
+            p = self.v['phones']; p[hashlib.sha256(t.encode()).hexdigest()] = dict(user=name, day=day)
+            for k in sorted(p, key=lambda k: p[k]['day'])[:-20]: del p[k]
+            self.save()
+        return t
+    def phone(self, t):
+        """The parent of this phone, or None. Not used for a year = forgotten."""
+        k = hashlib.sha256(t.encode()).hexdigest(); day = int(time.time() // 86400)
+        with lock:
+            p = self.v['phones'].get(k); u = p and self.user(p['user'])
+            if not u: return None
+            if day - p['day'] > 365: del self.v['phones'][k]; self.save(); return None
+            if day > p['day']: p['day'] = day; self.save()
+            return u
 
 # ---------------------------------------------------------------- Wi-Fi
 def unescape(s):                                    # iw writes unusual letters of a name as \xNN
@@ -84,6 +113,15 @@ class Radio:
         self.channels = {}
     def url(self): return 'http://' + self.address if self.address != IP else 'http://' + IP
     address = IP
+    prefix = 24
+    def alive(self):
+        """Still in the home network? The address may have changed."""
+        try:
+            with open(f'/sys/class/net/{self.card}/operstate') as f: up = f.read().strip() == 'up'
+        except OSError: up = False
+        m = re.search(r'inet ([\d.]+)/(\d+)', sh('ip', '-4', '-o', 'addr', 'show', 'dev', self.card, 'scope', 'global')[1])
+        if not up or not m or any(p.poll() is not None for p in self.procs): return False
+        self.address, self.prefix = m[1], int(m[2]); return True
     def off(self):
         for p in reversed(self.procs):
             p.terminate()
@@ -133,7 +171,7 @@ class Radio:
                 sh('ip', 'addr', 'replace', IP + '/24', 'dev', self.card)
                 self.start('dnsmasq', 'dnsmasq', '-k', '--conf-file=/dev/null', '--interface=' + self.card, '--bind-interfaces', '--except-interface=lo',
                            '--dhcp-range=10.7.7.10,10.7.7.50,1h', '--address=/#/' + IP, '--local=/#/', '--no-resolv', '--no-hosts', '--dhcp-leasefile=' + RUN + '/leases', '--log-facility=-')
-                self.address = IP; doors((80,), (53, 67))
+                self.address, self.prefix = IP, 24; doors((80,), (53, 67))
                 log('own network on channel', ch); return True
             log('own network failed on channel', ch, '|', ' / '.join(said.split('\n')[-6:]))
             if stop.is_set(): break
@@ -155,8 +193,8 @@ class Radio:
                 self.start('dhcp', 'dhclient', '-d', '-1', '-pf', '/run/dhclient-eee.pid', '-lf', '/var/lib/dhcp/dhclient-eee.leases', self.card)
                 for _ in range(50):
                     time.sleep(.5)
-                    m = re.search(r'inet ([\d.]+)/', sh('ip', '-4', '-o', 'addr', 'show', 'dev', self.card, 'scope', 'global')[1])
-                    if m: self.address = m[1]; log('joined the home network'); return ''
+                    m = re.search(r'inet ([\d.]+)/(\d+)', sh('ip', '-4', '-o', 'addr', 'show', 'dev', self.card, 'scope', 'global')[1])
+                    if m: self.address, self.prefix = m[1], int(m[2]); log('joined the home network'); return ''
                     if stop.is_set(): break
                 break
         log('home network failed:', why)
@@ -166,6 +204,7 @@ class FakeRadio(Radio):
     def __init__(self): self.procs, self.nets, self.card = [], [], 'prova'
     def url(self): return 'http://localhost:8099' if FAKE else 'http://localhost:8701'
     def off(self): pass
+    def alive(self): return True
     def scan(self):
         time.sleep(.5)
         self.nets = [dict(name='Casa di prova', kind='psk', bars=3), dict(name='Vicini "2.4"', kind='psk', bars=1), dict(name='Bar aperto', kind='open', bars=1)]
@@ -175,42 +214,129 @@ class FakeRadio(Radio):
 def psk_of(name, password): return hashlib.pbkdf2_hmac('sha1', password.encode(), name.encode(), 4096, 32).hex()
 
 # ---------------------------------------------------------------- the network that is on now
+WHY = {'key': 'La password di casa non va bene.', 'far': 'Non trovo la rete di casa.', 'open': 'La rete di casa è senza password: non è sicura.'}
 class Net:
-    def __init__(self, radio): self.radio, self.mode, self.note, self.moving = radio, '', '', False
-    def go(self, way, new=None):
-        """way: auto (home if saved, else own) or own; new: a home network to try and then save"""
+    """One thread decides which network is on. shown = the screen "Collega un telefono" is open."""
+    def __init__(self, radio):
+        self.radio, self.mode, self.note, self.moving, self.shown, self.force = radio, '', '', False, False, False
+        self.new, self.fresh, self.nap, self.fails, self.next, self.lost = None, False, 15, 0, 0.0, 0
+        self.wake = threading.Event(); threading.Thread(target=self.work, daemon=True).start()
+    def show(self):
+        global code
+        code = new_code(); self.shown = self.fresh = True; self.force = False; self.wake.set()
+    def hide(self):
+        global code
+        code = ''; self.shown = self.force = False; self.next = 0.0; kept.clear(); self.wake.set()
+    def own(self): self.force = self.fresh = True; self.wake.set()
+    def try_home(self, new):
         with lock:
-            if self.moving: return False
-            self.moving = True
-        threading.Thread(target=self.work, args=(way, new), daemon=True).start(); return True
-    def work(self, way, new):
-        try:
-            r, v = self.radio, settings.v
-            self.note = ''
-            if new: time.sleep(2)                   # the phone must get the answer before the network goes away
-            if not r.card: tell('error', 'Non trovo il Wi-Fi'); return
-            home = new or v['home']
-            if not r.nets or way == 'auto':
-                tell('busy', 'Accendo il Wi-Fi...'); r.scan()
-            if way == 'auto' and home:
-                tell('busy', f"Mi collego a {home['name']}...")
-                why = r.join(home)
-                if not why:
-                    if new: v['home'] = new; settings.save()
-                    self.mode = 'home'; doors((80,)); tell('home', home['name'], r.url() + '/' + code); return
-                self.note = {'key': 'La password di casa non va bene.', 'far': 'Non trovo la rete di casa.', 'open': 'La rete di casa è senza password: non è sicura.'}.get(why, 'La rete di casa non risponde.')
-            if stop.is_set(): return
+            if self.moving or self.new: return False
+            self.new = new
+        self.force = False; self.wake.set(); return True
+    def work(self):
+        while not stop.is_set():
+            self.wake.wait(self.nap); self.wake.clear()
+            if stop.is_set(): break
+            try: self.step()
+            except Exception as e:
+                log('network:', repr(e)); self.mode = ''
+                if self.shown: tell('error', 'Il Wi-Fi non parte')
+            finally: self.moving = False
+    def say_home(self):
+        self.fresh = False; url = self.radio.url()
+        tell('home', settings.v['home']['name'], url + '/' + code, url[7:] + '/' + code)       # the code proves that the owner of the phone sees the screen
+    def say_own(self): self.fresh = False; tell('own', 'EeeKids', settings.v['key'], self.radio.url()[7:], self.note)
+    def step(self):
+        r, v = self.radio, settings.v
+        with lock: new, self.new = self.new, None
+        home = new or v['home']; self.nap = 15
+        if not r.card:
+            if self.shown and self.fresh: self.fresh = False; tell('error', 'Non trovo il Wi-Fi')
+            return
+        if self.mode == 'home' and not new and not self.force and home:
+            self.lost = 0 if r.alive() else self.lost + 1
+            if self.lost < 3:
+                if self.shown and self.fresh: self.say_home()
+                return
+            log('the home network is lost'); self.mode = ''; self.next = 0.0
+        if self.mode == 'own' and self.shown and not new:
+            if self.fresh: self.say_own()
+            return
+        self.moving = True
+        if new: time.sleep(2)                       # the phone must get the answer before the network goes away
+        elif self.mode == 'own': self.bye()
+        if home and not self.force and (new or self.shown or time.monotonic() >= self.next):
+            self.mode = ''; self.note = ''
+            if self.shown: tell('busy', f"Mi collego a {home['name']}...")
+            if self.shown or not r.nets: r.scan()
+            why = r.join(home)
+            if not why:
+                if new: v['home'] = new; settings.save()
+                self.mode, self.fails, self.lost = 'home', 0, 0
+                doors((80,), (5353,)); touch()
+                if self.shown: self.say_home()
+                if not VM: threading.Thread(target=up.set_clock, daemon=True).start()
+                return
+            self.note = WHY.get(why, 'La rete di casa non risponde.')
+            self.fails += 1; self.next = time.monotonic() + min(600, 30 * 2 ** min(self.fails, 5))
+        if stop.is_set(): return
+        if self.shown:
             tell('busy', 'Accendo la rete Wi-Fi...')
-            if r.own(v['key']): self.mode = 'own'; tell('own', 'EeeKids', v['key'], r.url() + '/' + code, self.note)
+            if not r.nets: r.scan()
+            if r.own(v['key']): self.mode = 'own'; touch(); self.say_own()
             elif not stop.is_set(): self.mode = ''; tell('error', 'Il Wi-Fi non parte')
-        except Exception as e:
-            log('network:', repr(e)); tell('error', 'Il Wi-Fi non parte')
-        finally: self.moving = False; touch()
+        elif self.mode or r.procs: r.off(); self.mode = ''; self.nap = 1 if home else 15
+    def bye(self): bye.set(); time.sleep(.7); bye.clear()        # the open pages hear that this network ends
+class Name(threading.Thread):
+    """Answers the phones that ask the home network "who is eeekids.local?" (multicast DNS), so the address never changes."""
+    daemon = True
+    LABEL = b'\x07eeekids\x05local\0'
+    def run(self):
+        while not stop.is_set():
+            if net.mode != 'home' or VM: stop.wait(3); continue
+            try: self.serve(net.radio.address)
+            except OSError as e: log('name:', repr(e)); stop.wait(10)
+    def answer(self, a, qid=0, asked=b''):
+        return struct.pack('!6H', qid, 0x8400, 1 if asked else 0, 1, 0, 0) + asked + self.LABEL + struct.pack('!HHIH', 1, 1 if asked else 0x8001, 120, 4) + socket.inet_aton(a)
+    def asks(self, d):
+        """Is one of the questions for our address? Names that use compression are not ours to read."""
+        if len(d) < 12: return False
+        flags, n = struct.unpack('!HH', d[2:6]); p = 12
+        if flags & 0x8000: return False
+        for _ in range(min(n, 20)):
+            q = p
+            while p < len(d) and d[p]:
+                if d[p] > 63: p += 1; break
+                p += d[p] + 1
+            p += 1
+            if p + 4 > len(d): return False
+            if d[q:p].lower() == self.LABEL and struct.unpack('!H', d[p:p + 2])[0] in (1, 255): return True
+            p += 4
+        return False
+    def serve(self, a):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('', 5353)); s.settimeout(5)
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton('224.0.0.251') + socket.inet_aton(a))
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(a)); s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+            for _ in range(2): s.sendto(self.answer(a), ('224.0.0.251', 5353)); time.sleep(1)
+            while net.mode == 'home' and net.radio.address == a and not stop.is_set():
+                try: d, who = s.recvfrom(1500)
+                except TimeoutError: continue
+                if not near(who[0]) or not self.asks(d): continue
+                if who[1] == 5353: s.sendto(self.answer(a), ('224.0.0.251', 5353)); 
+                else: s.sendto(self.answer(a, struct.unpack('!H', d[:2])[0], self.LABEL + b'\0\1\0\1'), who)       # a simple asker wants its question back
 
 # ---------------------------------------------------------------- the page
-sessions, wrong, last = set(), dict(n=0, until=0.0), [0.0]
-# new every time the screen is opened, only in the QR code and the address on the screen: who can't see the screen can't even try a PIN
-code = ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(8))
+sessions, waits, last = {}, {}, [0.0]            # waits: who typed wrong codes, and until when nothing more is tried
+kept, OPEN = set(), 600             # phones that want to stay in our own network; the code is asked again after so many quiet seconds
+# new every time the screen is opened and gone when it closes: a phone that is not known gets nowhere without it
+def new_code(): return ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(8))
+code = ''
+def near(ip):
+    """In the same network as we are?"""
+    if VM: return True
+    try: return ipaddress.ip_address(ip) in ipaddress.ip_network(f'{net.radio.address}/{net.radio.prefix}', strict=False)
+    except ValueError: return False
 def wait_after(n): return 60 * 2 ** min(n // 5 - 1, 6) if n >= 5 else 0
 def touch(): last[0] = time.monotonic()
 def kid_file(name):
@@ -250,10 +376,11 @@ def look_for_update():
     except Exception as e: log('update:', repr(e)); up.say('error', 'Non ci sono riuscito.')
     finally: looking.clear(); touch(); restart_if_asked()
 def restart_if_asked():
-    """The parents chose "now". No program of the kid is open: this screen belongs to the launcher itself."""
+    """The parents chose "now"."""
     if not asked.is_set() or looking.is_set(): return
-    if up.read('next'): log('restart for the update'); tell('restart'); restart.set(); stop.set()
-    else: asked.clear()
+    if not up.read('next'): asked.clear(); return
+    log('restart for the update'); restart.set(); bye.set(); tell('restart')
+    ready.wait(40); stop.set()                  # the launcher closes the open program first, and it saves
 def can_look(): return net.mode == 'home' or VM
 def update_now(): return dict(up.status(), looking=looking.is_set(), can=can_look(), asked=asked.is_set())
 def private(s):
@@ -281,21 +408,31 @@ def set_clock(now, zone):
 
 class Bad(Exception): pass
 class Page(http.server.BaseHTTPRequestHandler):
-    server_version, sys_version, timeout = 'EeeKids', '', 30
+    server_version, sys_version, timeout = 'EeeKids', '', 10
     def log_message(self, *a): pass
-    def send(self, code, body=b'', kind='application/json', **head):
+    def send(self, code, body=b'', kind='application/json', more=(), **head):
         if not isinstance(body, bytes): body = json.dumps(body).encode()
         self.send_response(code)
         head.setdefault('Cache_Control', 'no-store')
         for k, v in dict(Content_Type=kind, Content_Length=str(len(body)), X_Content_Type_Options='nosniff', Referrer_Policy='no-referrer',
                          Content_Security_Policy="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-ancestors 'none'", **head).items():
             self.send_header(k.replace('_', '-'), v)
+        for k, v in more: self.send_header(k, v)
         self.end_headers()
         if self.command != 'HEAD': self.wfile.write(body)
-    def inside(self):
-        m = re.search(r'(?:^|; )eee=([\w-]+)', self.headers.get('Cookie', '')); return bool(m) and m[1] in sessions
+    def cookie(self, k):
+        m = re.search(r'(?:^|; )%s=([\w-]+)' % k, self.headers.get('Cookie', '')); return m[1] if m else ''
+    def phone(self): return settings.phone(self.cookie('tel'))
+    def inside(self, renew=True):
+        """The name of the parent who typed the code, while the page is in use."""
+        k = self.cookie('eee'); now = time.monotonic()
+        with lock:
+            s = sessions.get(k)
+            if not s or now - s[1] > OPEN or not settings.user(s[0]): sessions.pop(k, None); return None
+            if renew: s[1] = now                    # what the page asks by itself does not count as use
+            return s[0]
     def door(self):
-        m = re.search(r'(?:^|; )door=([a-z2-9]+)', self.headers.get('Cookie', '')); return bool(m) and hmac.compare_digest(m[1], code)
+        m = re.search(r'(?:^|; )door=([a-z2-9]+)', self.headers.get('Cookie', '')); return bool(code and m) and hmac.compare_digest(m[1], code)
     def body(self, most):
         try: n = int(self.headers.get('Content-Length', ''))
         except ValueError: raise Bad(411)
@@ -313,31 +450,65 @@ class Page(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self): self.do_GET()
     def do_GET(self): self.handle_one(self.get)
     def do_POST(self): self.handle_one(self.post)
-    def host_ok(self): return self.headers.get('Host', '') == net.radio.url()[7:]
+    def host_ok(self): return self.headers.get('Host', '').lower() in (net.radio.url()[7:], NAME)
+    def let_in(self, name, new):
+        """Answers with the pass for this visit and, for a new phone, with the number that it keeps."""
+        s = secrets.token_urlsafe(32); now = time.monotonic()
+        with lock:
+            for k in [k for k, x in sessions.items() if now - x[1] > OPEN]: del sessions[k]
+            sessions[s] = [name, now]
+        self.send(200, dict(ok=1), more=[('Set-Cookie', f'eee={s}; HttpOnly; SameSite=Lax; Path=/')] + ([('Set-Cookie', self.known(settings.new_phone(name)))] if new else []))
+    @staticmethod
+    def known(t): return f'tel={t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=34000000'
+    def try_code(self, u, pin, known):
+        """Each known phone has its own count of wrong codes, and all visits with only the screen's code share one,
+        so nobody can lock the others out. Restarting does not clear them."""
+        k = hashlib.sha256(self.cookie('tel').encode()).hexdigest() if known else ''
+        with lock:
+            c = settings.v['phones'][k] if k else settings.v
+            wait = waits.get(k, 0) - time.monotonic()
+            if wait > 0: raise Bad(429, f'Troppi tentativi. Aspetta {int(wait) + 1} secondi.')
+            if settings.pin_ok(u, pin):
+                if c.get('tries'): c['tries'] = 0; settings.save()
+                return
+            c['tries'] = c.get('tries', 0) + 1; settings.save()
+            if c['tries'] % 5 == 0: waits[k] = time.monotonic() + wait_after(c['tries'])
+        raise Bad(403, 'Codice sbagliato')
     def get(self):
         u = urllib.parse.urlsplit(self.path); q = urllib.parse.parse_qs(u.query)
         if not self.host_ok():
-            # phones ask a known address if a new network works: a yes keeps them on it, so our page opens
-            if u.path in ('/generate_204', '/gen_204'): return self.send(204)
-            if u.path in ('/hotspot-detect.html', '/library/test/success.html'): return self.send(200, b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>', 'text/html')
-            if u.path == '/connecttest.txt': return self.send(200, b'Microsoft Connect Test', 'text/plain')
-            return self.send(302, b'', Location=net.radio.url() + '/' + (code if net.mode == 'own' else ''))       # on our own network the password was on the screen too
-        shown = hmac.compare_digest(u.path[1:].encode(), code.encode())
-        if shown or u.path == '/' and self.door():
-            tell('phone'); touch()
-            with open(CODE + '/parents/index.html', 'rb') as f: return self.send(200, f.read(), 'text/html; charset=utf-8', Set_Cookie=f'door={code}; HttpOnly; SameSite=Strict; Path=/')
-        if u.path == '/': return self.send(403, SCAN.encode(), 'text/html; charset=utf-8')
+            if net.mode != 'own': raise Bad(403)
+            # phones ask a known address if a new network works. Being sent to our page makes them open it by themselves;
+            # once the parents want to stay in this network the phones hear "yes, it works" and keep it.
+            if self.client_address[0] in kept:
+                if u.path in ('/generate_204', '/gen_204'): return self.send(204)
+                if u.path in ('/hotspot-detect.html', '/library/test/success.html'): return self.send(200, b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>', 'text/html')
+                if u.path == '/connecttest.txt': return self.send(200, b'Microsoft Connect Test', 'text/plain')
+            return self.send(302, b'', Location=net.radio.url() + '/')
+        shown = bool(code) and (net.mode == 'own' or hmac.compare_digest(u.path[1:].encode(), code.encode()))      # our own network's password is on the screen too
+        icon = u.path[5:] if u.path[:5] == '/app/' else ''            # the icon on the phone's home screen: some phones give it no cookies
+        if u.path == '/' or icon or re.fullmatch('/[a-z2-9]{8}', u.path):
+            if net.shown and (shown or self.door() or self.phone()): tell('phone'); touch()
+            more = [('Set-Cookie', f'door={code}; HttpOnly; SameSite=Lax; Path=/')] if shown else []
+            if re.fullmatch(r'[\w-]{43}', icon) and settings.phone(icon): more.append(('Set-Cookie', self.known(icon)))
+            with open(CODE + '/parents/index.html', 'rb') as f: return self.send(200, f.read(), 'text/html; charset=utf-8', more)
+        if u.path in ('/icon.png', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'):
+            with open(CODE + '/parents/icon.png', 'rb') as f: return self.send(200, f.read(), 'image/png', Cache_Control='max-age=86400', Cross_Origin_Resource_Policy='cross-origin')
         if u.path in ('/bold.ttf', '/medium.ttf'):
             with open(f'{CODE}/art/Rubik-{"Bold" if "bold" in u.path else "Medium"}.ttf', 'rb') as f: return self.send(200, f.read(), 'font/ttf', Cache_Control='max-age=86400')
-        if not self.door(): raise Bad(403, 'Inquadra il codice sullo schermo dell’Eee PC')
-        if u.path == '/api/state': return self.send(200, dict(restart=restart.is_set(), pin=bool(settings.v['pin']), digits=settings.v['digits'] if settings.v['pin'] else 6, inside=self.inside(), closed=stop.is_set()))
+        who = self.inside(u.path not in ('/api/state', '/api/alive', '/api/update')); v = settings.v
+        if u.path == '/api/state':
+            me, door = self.phone(), self.door(); names = {x['name']: x['digits'] for x in v['users']}
+            return self.send(200, dict(restart=restart.is_set(), closed=bye.is_set() or stop.is_set(), inside=who, door=door, new=not names, mode=net.mode,
+                                       me=me and me['name'], names=names if door else {me['name']: me['digits']} if me else {}))
         if u.path == '/api/alive':                          # the open page asks again and again, so it can say when we are gone
-            stop.wait(6); return self.send(200, dict(closed=stop.is_set(), restart=restart.is_set()))
-        if not self.inside(): raise Bad(401, 'PIN')
+            if not who and not self.door(): raise Bad(401, 'PIN')
+            bye.wait(6); return self.send(200, dict(closed=bye.is_set() or stop.is_set(), restart=restart.is_set()))
+        if not who: raise Bad(401, 'PIN')
         touch()
         if u.path == '/api/all':
-            v = settings.v; d = shutil.disk_usage(KID)
-            return self.send(200, dict(works=works(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode,
+            d = shutil.disk_usage(KID)
+            return self.send(200, dict(works=works(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode, who=who, digits=settings.user(who)['digits'], users=[u['name'] for u in v['users']], phones=len(v['phones']), local=self.headers.get('Host', '').lower() == NAME, kept=self.client_address[0] in kept,
                                        note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto')}, update=update_now()))
         if u.path == '/api/update': return self.send(200, update_now())
         if u.path == '/report': return self.send(200, report().encode(), 'text/plain; charset=utf-8', Content_Disposition=f'attachment; filename="EeeKids-{time.strftime("%Y%m%d-%H%M")}.txt"')
@@ -365,27 +536,27 @@ class Page(http.server.BaseHTTPRequestHandler):
             return
         raise FileNotFoundError
     def post(self):
-        if not self.host_ok() or self.headers.get('Origin', net.radio.url()) != net.radio.url() or self.headers.get('X-Eee') != '1': raise Bad(403)
-        if not self.door(): raise Bad(403, 'Inquadra il codice sullo schermo dell’Eee PC')
-        u = self.path; v = settings.v
-        if u == '/api/login':
-            d = json.loads(self.body(1000)); pin = d['pin']
-            n = v['digits'] if v['pin'] else 6
-            if not isinstance(pin, str) or not re.fullmatch(r'[0-9]{%d}' % n, pin): raise Bad(400, f'Servono {n} numeri')
-            with lock:
-                wait = wrong['until'] - time.monotonic()
-                if wait > 0: raise Bad(429, f'Troppi tentativi. Aspetta {int(wait) + 1} secondi.')
-                if not v['pin']: settings.set_pin(pin); log('PIN chosen')
-                elif not settings.pin_ok(pin):
-                    v['tries'] = wrong['n'] = wrong['n'] + 1; settings.save()     # closing the screen does not start the count again
-                    if wrong['n'] % 5 == 0: wrong['until'] = time.monotonic() + wait_after(wrong['n'])
-                    raise Bad(403, 'PIN sbagliato')
-                wrong['n'] = 0
-                if v['tries']: v['tries'] = 0; settings.save()
-                s = secrets.token_urlsafe(24); sessions.add(s)
+        if not self.host_ok() or self.headers.get('Origin', 'http://' + self.headers['Host']) != 'http://' + self.headers['Host'] or self.headers.get('X-Eee') != '1': raise Bad(403)
+        u = self.path; v = settings.v; who = self.inside()
+        if u in ('/api/login', '/api/first'):
+            d = json.loads(self.body(2000)); pin, me = d['pin'], self.phone()
+            if u == '/api/first':                           # nobody is there yet: who sees the screen is the first parent
+                if not self.door(): raise Bad(403, NEED)
+                name = good_name(d['name']); good_pin(pin)
+                with lock:
+                    if v['users']: raise Bad(409, 'Qualcuno ha già creato il suo profilo')
+                    settings.set_user(name, pin)
+                log('first parent'); me = None
+            else:
+                if not me and not self.door(): raise Bad(403, NEED)
+                x = settings.user(d['name']) if self.door() and 'name' in d else me
+                if not x: raise Bad(400)
+                if not isinstance(pin, str) or not re.fullmatch(r'[0-9]{%d}' % x['digits'], pin): raise Bad(400, f"Servono {x['digits']} numeri")
+                self.try_code(x, pin, me is x)
+                name = x['name']
             touch(); set_clock(d.get('now'), d.get('zone'))
-            return self.send(200, dict(ok=1), Set_Cookie=f'eee={s}; HttpOnly; SameSite=Strict; Path=/')
-        if not self.inside(): raise Bad(401, 'PIN')
+            return self.let_in(name, not me or me['name'] != name)
+        if not who: raise Bad(401, 'PIN')
         touch()
         if u == '/foto':
             b = self.body(12_000_000)
@@ -424,19 +595,69 @@ class Page(http.server.BaseHTTPRequestHandler):
             with lock: v['until'] = int(max(time.time(), v['until'])) + d['minutes'] * 60 if d['minutes'] else 0; settings.save()
             return self.send(200, dict(until=v['until']))
         if u == '/api/pin':
-            if not isinstance(d['pin'], str) or not re.fullmatch(r'[0-9]{6}', d['pin']): raise Bad(400, 'Servono 6 numeri')
-            with lock: settings.set_pin(d['pin']); sessions.clear(); s = secrets.token_urlsafe(24); sessions.add(s)
-            return self.send(200, dict(ok=1), Set_Cookie=f'eee={s}; HttpOnly; SameSite=Strict; Path=/')
+            good_pin(d['pin']); x = settings.user(who); mine = self.cookie('eee')
+            if not isinstance(d['old'], str) or len(d['old']) > 12: raise Bad(400)
+            self.try_code(x, d['old'], self.phone() is x)
+            with lock:
+                settings.set_user(who, d['pin'])
+                for k in [k for k, s in sessions.items() if s[0] == who and k != mine]: del sessions[k]        # the other open visits end
+            return self.send(200, dict(ok=1))
+        if u == '/api/user':                                # another parent, who then uses a phone of their own
+            name = good_name(d['name']); good_pin(d['pin'])
+            with lock:
+                if settings.user(name): raise Bad(409, 'Questo nome c’è già')
+                if len(v['users']) >= 6: raise Bad(409, 'Ci sono già 6 persone')
+                settings.set_user(name, d['pin'])
+            return self.send(200, dict(ok=1))
+        if u == '/api/rename':
+            name = good_name(d['name'])
+            with lock:
+                x, y = settings.user(who), settings.user(name)
+                if y and y is not x: raise Bad(409, 'Questo nome c’è già')
+                for p in [*v['phones'].values()]:
+                    if p['user'] == who: p['user'] = name
+                for s in sessions.values():
+                    if s[0] == who: s[0] = name
+                x['name'] = name; settings.save()
+            return self.send(200, dict(ok=1))
+        if u == '/api/unuser':
+            with lock:
+                x = settings.user(d['name'])
+                if not x or x['name'] == who: raise Bad(400)
+                v['users'].remove(x); v['phones'] = {k: p for k, p in v['phones'].items() if p['user'] != x['name']}; settings.save()
+                for k in [k for k, s in sessions.items() if s[0] == x['name']]: del sessions[k]
+            return self.send(200, dict(ok=1))
+        if u == '/api/forget':                              # this phone, or all the others
+            k = hashlib.sha256(self.cookie('tel').encode()).hexdigest()
+            with lock:
+                if d.get('others'): v['phones'] = {a: p for a, p in v['phones'].items() if a == k}; mine = self.cookie('eee'); [sessions.pop(a) for a in [*sessions] if a != mine]
+                else: v['phones'].pop(k, None); sessions.pop(self.cookie('eee'), None)
+                settings.save()
+            return self.send(200, dict(ok=1))
+        if u == '/api/icon':                                # the address that the icon on the home screen will open
+            t = self.cookie('tel')
+            if not settings.phone(t): raise Bad(400)
+            return self.send(200, dict(path='/app/' + t, name=NAME))
+        if u == '/api/keep': kept.add(self.client_address[0]); return self.send(200, dict(ok=1))
         if u == '/api/home':
             if d.get('forget'):
                 with lock: v['home'] = None; settings.save()
+                threading.Timer(1.5, net.wake.set).start()
                 return self.send(200, dict(ok=1))
             n, p = d['name'], d['password']
             if not isinstance(n, str) or not isinstance(p, str) or not 1 <= len(n.encode()) <= 32: raise Bad(400, 'Il nome della rete non va bene')
             if not 8 <= len(p.encode()) <= 63: raise Bad(400, 'La password ha almeno 8 caratteri')
-            if not net.go('auto', dict(name=n, psk=psk_of(n, p))): raise Bad(409, 'Aspetta un momento')
+            if not net.try_home(dict(name=n, psk=psk_of(n, p))): raise Bad(409, 'Aspetta un momento')
             return self.send(200, dict(ok=1))
         raise FileNotFoundError
+NEED = 'Apri “Collega un telefono” sull’Eee PC e inquadra il codice'
+def good_name(n):
+    n = ' '.join(n.split())
+    if not re.fullmatch(r'[^\x00-\x1f\x7f]{2,20}', n): raise Bad(400, 'Il nome ha da 2 a 20 caratteri')
+    return n
+def good_pin(p):
+    if not isinstance(p, str) or not re.fullmatch('[0-9]{6}', p): raise Bad(400, 'Servono 6 numeri')
+    if len(set(p)) < 3 or p in '01234567890' or p in '09876543210' or p[:3] == p[3:]: raise Bad(400, 'Questo codice si indovina subito: scegline un altro')
 def delete_work(name):
     """Only a normal file directly inside the works folder. Returns 1 when it is gone."""
     if not isinstance(name, str): raise Bad(400)
@@ -467,26 +688,39 @@ def used_today():
         with open((DATA if FAKE else '/var/lib/eee') + '/usage') as f: day, n = f.read(60).split()
         return int(n) if day == time.strftime('%F') else 0
     except (OSError, ValueError): return 0
-SCAN = """<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EeeKids</title>
-<body style="margin:0;background:#35104f;color:#fff;font:500 18px/1.4 system-ui,sans-serif;min-height:100vh;display:grid;place-content:center;text-align:center;padding:20px;box-sizing:border-box">
-<h1 style="font-size:26px">Inquadra il codice</h1><p style="max-width:320px">Per aprire la pagina inquadra il codice “Apri la pagina” sullo schermo dell’Eee PC.</p></body></html>"""
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads, allow_reuse_address = True, True
-    slots = threading.BoundedSemaphore(12)                  # a small computer: never too many visitors at once
+    slots, each = threading.BoundedSemaphore(18), {}        # a small computer: never too many visitors at once, and 6 from one phone (as many as a browser opens)
     def process_request(self, r, a):
-        if self.slots.acquire(timeout=3): super().process_request(r, a)
-        else: self.shutdown_request(r)
+        if not near(a[0]): self.shutdown_request(r); return             # only phones of the same network, whatever the router does
+        if self.each.get(a[0], 0) >= 6 or not self.slots.acquire(timeout=3): self.shutdown_request(r); return
+        with lock: self.each[a[0]] = self.each.get(a[0], 0) + 1
+        super().process_request(r, a)
     def process_request_thread(self, r, a):
         try: super().process_request_thread(r, a)
-        finally: self.slots.release()
+        finally:
+            with lock:
+                self.each[a[0]] -= 1
+                if not self.each[a[0]]: del self.each[a[0]]
+            self.slots.release()
     def handle_error(self, r, a): log('visitor:', repr(sys.exc_info()[1]))
 
 # ---------------------------------------------------------------- start
 def listen():
     for line in sys.stdin:
-        if line.strip() == 'own': net.go('own')
-        elif line.strip() == 'quit': break
-    stop.set()
+        w = line.strip()
+        if w == 'show': touch(); net.show()
+        elif w == 'hide': net.hide()
+        elif w == 'own': net.own()
+        elif w == 'ready': ready.set()
+        elif w == 'quit': break
+    ready.set(); bye.set(); stop.set()
+def daily():
+    """Once a day, and again some hours after an error. eee-update does the same when this program is not running."""
+    if looking.is_set() or net.mode != 'home' or not settings.v['auto'] or not up.address(): return
+    seen = int(up.read('checked') or 0); now = time.time()
+    if 0 <= now - seen < 20 * 3600 or time.monotonic() - tried_at[0] < 5 * 3600: return
+    tried_at[0] = time.monotonic(); looking.set(); threading.Thread(target=look_for_update, daemon=True).start()
 if __name__ == '__main__':
     stop = threading.Event()
     sys.stdout.reconfigure(encoding='utf-8')
@@ -494,14 +728,22 @@ if __name__ == '__main__':
     os.umask(0o022); os.makedirs(DATA, exist_ok=True); os.makedirs(RUN, 0o700, exist_ok=True)
     if what == '' and not FAKE:                             # messages go to a file: the launcher reads only our lines
         l = os.open(DATA + '/log', os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if os.path.exists(DATA + '/log') and os.path.getsize(DATA + '/log') > 200000 else os.O_APPEND), 0o600); os.dup2(l, 2)
-    up, looking, asked, restart = updater(), threading.Event(), threading.Event(), threading.Event()
+    up, looking, asked, restart, ready, bye = updater(), *(threading.Event() for _ in range(5)); tried_at = [-1e6]; born = time.monotonic()
     if what == 'selftest':                                  # eee-guard asks this after an update
-        VM = True; settings = Settings(); radio = Radio(); net = Net(radio)
-        json.dumps(dict(works=works(), apps=apps(), update=up.status()))
+        VM = True; settings = Settings(); radio = Radio()
+        json.dumps(dict(works=works(), apps=apps(), update=up.status())); assert os.path.getsize(CODE + '/parents/icon.png')
         with open(CODE + '/parents/index.html') as f: assert '</html>' in f.read()
         print('eee-parents answers'); sys.exit()
     if what == 'reset-pin':
-        settings = Settings(); settings.v.update(pin='', salt=''); settings.save(); print('PIN removed: the next phone chooses a new one.'); sys.exit()
+        try:                                                # the running one would write the old settings back; the launcher starts it again
+            with open(RUN + '/helper') as f: pid = int(f.read())
+            with open(f'/proc/{pid}/cmdline') as f:
+                if 'eee-parents' in f.read(): os.kill(pid, signal.SIGTERM)
+            for _ in range(100):
+                if not os.path.exists(f'/proc/{pid}'): break
+                time.sleep(.2)
+        except (OSError, ValueError): pass
+        settings = Settings(); settings.v.update(pin='', salt='', users=[], phones={}, tries=0); settings.save(); print('Every access is removed. Restart, open "Collega un telefono" and make a new one.'); sys.exit()
     signal.signal(signal.SIGTERM, lambda *a: stop.set()); signal.signal(signal.SIGINT, lambda *a: stop.set()); signal.signal(signal.SIGHUP, lambda *a: stop.set())
     VM = FAKE or sh('systemd-detect-virt', '--vm')[0] == 0
     one = open(RUN + '/lock', 'w')
@@ -514,24 +756,26 @@ if __name__ == '__main__':
     while True:                                             # one at a time: the hardware report may be trying the card
         try: fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB); break
         except OSError:
-            if time.monotonic() > end: tell('error', 'Il Wi-Fi è occupato'); sys.exit(1)
+            if time.monotonic() > end and what == 'check': print('the card is in use'); sys.exit(1)
             time.sleep(.5)
+    if what == '': write(RUN + '/helper', str(os.getpid()), 0o600)
     settings = Settings(); radio = Radio()
-    wrong.update(n=settings.v['tries'], until=time.monotonic() + wait_after(settings.v['tries']))
+    for k, n in [('', settings.v['tries'])] + [(k, p.get('tries', 0)) for k, p in settings.v['phones'].items()]:
+        if n >= 5: waits[k] = time.monotonic() + wait_after(n)              # restarting does not help
     if not radio.card and VM: radio = FakeRadio()
     try:
         if what == 'check':
             if not radio.card: print('no wireless card'); sys.exit()
             radio.scan(); print('WORKS' if radio.own(settings.v['key']) else 'does NOT work'); sys.exit()
-        net = Net(radio); touch()
+        touch(); net = Net(radio); net.wake.set(); Name().start()
         server = Server(('', PORT), Page)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         threading.Thread(target=listen, daemon=True).start()
-        net.go('auto')
         while not stop.wait(1):
-            if looking.is_set(): touch()
-            if time.monotonic() - last[0] > IDLE and not net.moving: tell('stop'); break
-        stop.set()
+            if looking.is_set() or not net.shown: touch()
+            if time.monotonic() - last[0] > IDLE and not net.moving: tell('stop'); touch()
+            if time.monotonic() - born > 180: daily()             # not while the computer is still starting
+        stop.set(); bye.set(); net.wake.set()
         while net.moving: time.sleep(.1)
         time.sleep(.5)                                      # the phones get their goodbye before the Wi-Fi goes off
         server.server_close()

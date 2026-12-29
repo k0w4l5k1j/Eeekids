@@ -27,7 +27,7 @@ sleep 25        # let the desktop page finish starting, so the speed test is fai
 s=$(date +%s%N); i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; e=$(date +%s%N)
 speed=$(( (e - s) / 1000000 ))
 
-mkdir -p -m 700 /run/eee-parents; exec 9>/run/eee-parents/lock; flock -w 60 9      # not while a phone is connected
+mkdir -p -m 700 /run/eee-parents; exec 9>/run/eee-parents/lock; flock -n 9 && free=yes      # the parents' page may be using the card
 nets=0; scan='no wireless card found'
 for d in /sys/class/net/*/wireless; do
     [ -e "$d" ] || continue
@@ -39,7 +39,7 @@ for d in /sys/class/net/*/wireless; do
     scan="$n: $nets networks found; $(grep -v -e SSID -e '^BSS' <<<"$scan" | head -2 | tr '\n' ' ')"
 done
 exec 9>&-
-own=$(timeout 100 /usr/local/lib/eee/eee-parents check 2>/run/eee-parents/check.log)       # can the card make its own network?
+own="not tried, the card is in use"; [ -z "$free" ] || own=$(timeout 100 /usr/local/lib/eee/eee-parents check 2>/run/eee-parents/check.log)       # can the card make its own network?
 
 read_speed=$(dd if="/dev/$disk" of=/dev/null bs=1M count=64 iflag=direct 2>&1 | tail -1)
 

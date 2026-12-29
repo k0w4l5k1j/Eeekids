@@ -1,0 +1,204 @@
+# code|name|capital|languages|money|did you know         (people come from CLDR; the order inside a continent does not matter)
+## EU
+ALB|Albania|Tirana|albanese|lek|Gli albanesi chiamano il loro Paese Shqipëria.
+AND|Andorra|Andorra la Vella|catalano|euro|È un piccolo Paese sui monti Pirenei, tra Francia e Spagna.
+AUT|Austria|Vienna|tedesco|euro|Qui, a Salisburgo, nacque il musicista Mozart.
+BEL|Belgio|Bruxelles|olandese, francese, tedesco|euro|È la patria dei Puffi e di Tintin, famosi personaggi dei fumetti.
+BLR|Bielorussia|Minsk|bielorusso e russo|rublo bielorusso|Nella foresta di Białowieża vivono i bisonti europei.
+BIH|Bosnia ed Erzegovina|Sarajevo|bosniaco, serbo, croato|marco convertibile|A Mostar c’è un famoso ponte antico, distrutto e poi ricostruito.
+BGR|Bulgaria|Sofia|bulgaro|euro|È famosa per le rose: con i petali si fa un olio profumato.
+CZE|Cechia|Praga|ceco|corona ceca|A Praga c’è un orologio astronomico di più di 600 anni.
+HRV|Croazia|Zagabria|croato|euro|Ha più di mille isole nel Mare Adriatico.
+DNK|Danimarca|Copenaghen|danese|corona danese|Qui sono nati i mattoncini LEGO.
+EST|Estonia|Tallinn|estone|euro|Ha più di duemila isole nel Mar Baltico.
+FIN|Finlandia|Helsinki|finlandese e svedese|euro|È chiamata il Paese dei mille laghi, ma ne ha molti di più!
+FRA|Francia|Parigi|francese|euro|Quando fa caldo, la cima della Torre Eiffel può spostarsi fino a 18 centimetri.
+DEU|Germania|Berlino|tedesco|euro|È il Paese con più abitanti dell’Unione Europea.
+GRC|Grecia|Atene|greco|euro|Le Olimpiadi sono nate qui, a Olimpia, quasi 2800 anni fa.
+IRL|Irlanda|Dublino|inglese e irlandese|euro|Il suo simbolo è il trifoglio, e la festa più famosa è San Patrizio.
+ISL|Islanda|Reykjavík|islandese|corona islandese|Ha tanti vulcani e i geyser, getti di acqua bollente dal terreno.
+ITA|Italia|Roma|italiano|euro|Dentro i suoi confini ci sono altri due Paesi: San Marino e il Vaticano.
+KOS|Kosovo|Pristina|albanese e serbo|euro|Ha dichiarato l’indipendenza nel 2008. Non tutti i Paesi la riconoscono.
+LVA|Lettonia|Riga|lettone|euro|Le foreste coprono circa metà del Paese.
+LIE|Liechtenstein|Vaduz|tedesco|franco svizzero|È lungo solo circa 25 chilometri, tra Svizzera e Austria.
+LTU|Lituania|Vilnius|lituano|euro|Vicino a Šiauliai c’è una collina coperta da migliaia di croci.
+LUX|Lussemburgo|Lussemburgo|lussemburghese, francese, tedesco|euro|Autobus, tram e treni sono gratis per tutti.
+MLT|Malta|La Valletta|maltese e inglese|euro|I suoi templi di pietra sono più antichi delle piramidi d’Egitto.
+MDA|Moldavia|Chișinău|rumeno|leu moldavo|Ha enormi cantine sotto terra, con 200 chilometri di gallerie.
+MCO|Monaco|Monaco|francese|euro|È il secondo Paese più piccolo del mondo. La Formula 1 corre per le sue strade.
+MNE|Montenegro|Podgorica|montenegrino|euro|Il canyon del fiume Tara è uno dei più profondi d’Europa.
+MKD|Macedonia del Nord|Skopje|macedone e albanese|denar|Il lago di Ocrida è uno dei più antichi d’Europa.
+NOR|Norvegia|Oslo|norvegese|corona norvegese|La sua costa è piena di fiordi: il mare entra tra le montagne.
+NLD|Paesi Bassi|Amsterdam|olandese|euro|Circa un quarto del Paese è più basso del livello del mare.
+POL|Polonia|Varsavia|polacco|zloty|Qui nacque Copernico: capì che la Terra gira intorno al Sole.
+PRT|Portogallo|Lisbona|portoghese|euro|A Cabo da Roca c’è il punto più a ovest dell’Europa continentale.
+GBR|Regno Unito|Londra|inglese|sterlina|È formato da Inghilterra, Scozia, Galles e Irlanda del Nord.
+ROU|Romania|Bucarest|rumeno|leu|Nei Carpazi vivono migliaia di orsi. Qui c’è la Transilvania di Dracula.
+RUS|Russia|Mosca|russo|rublo|È il Paese più grande del mondo: sta in Europa e in Asia.
+SMR|San Marino|San Marino|italiano|euro|È considerata la repubblica più antica del mondo.
+SRB|Serbia|Belgrado|serbo|dinaro serbo|Secondo gli storici, qui nacquero più di dieci imperatori romani.
+SVK|Slovacchia|Bratislava|slovacco|euro|Bratislava è vicinissima ad altri due Paesi: Austria e Ungheria.
+SVN|Slovenia|Lubiana|sloveno|euro|Nelle sue grotte vive il proteo, un animale rosa e cieco.
+ESP|Spagna|Madrid|spagnolo|euro|A Barcellona c’è la Sagrada Família, una chiesa iniziata nel 1882.
+SWE|Svezia|Stoccolma|svedese|corona svedese|Da qui viene Pippi Calzelunghe, e qui si danno i Premi Nobel.
+CHE|Svizzera|Berna|tedesco, francese, italiano, romancio|franco svizzero|La sua bandiera è quadrata, una cosa molto rara.
+UKR|Ucraina|Kiev|ucraino|grivnia|È il Paese più grande tutto dentro l’Europa. Coltiva moltissimi girasoli.
+HUN|Ungheria|Budapest|ungherese|fiorino|Il cubo di Rubik è stato inventato qui.
+VAT|Città del Vaticano|Città del Vaticano|italiano e latino|euro|È il Paese più piccolo del mondo. Qui vive il papa.
+CYP|Cipro|Nicosia|greco e turco|euro|Sulla sua bandiera c’è la forma dell’isola.
+## AS
+AFG|Afghanistan|Kabul|dari e pashto|afghani|Far volare gli aquiloni è un passatempo molto amato.
+ARE|Emirati Arabi Uniti|Abu Dhabi|arabo|dirham|A Dubai c’è il Burj Khalifa, un grattacielo alto 828 metri.
+ARM|Armenia|Erevan|armeno|dram|Ha un alfabeto tutto suo, inventato circa 1600 anni fa.
+AZE|Azerbaigian|Baku|azero|manat|È chiamato la Terra del fuoco, per le fiamme che escono dal terreno.
+BGD|Bangladesh|Dacca|bengalese|taka|Nelle foreste delle Sundarbans vive la tigre del Bengala.
+BHR|Bahrein|Manama|arabo|dinaro|È fatto di isole, ma un lungo ponte lo unisce all’Arabia Saudita.
+BRN|Brunei|Bandar Seri Begawan|malese|dollaro del Brunei|È un piccolo Paese sull’isola del Borneo, governato da un sultano.
+BTN|Bhutan|Thimphu|dzongkha|ngultrum|Sulla sua bandiera c’è un drago bianco.
+CHN|Cina|Pechino|cinese|yuan|La Grande Muraglia è lunga più di 20 mila chilometri.
+GEO|Georgia|Tbilisi|georgiano|lari|Qui il vino si faceva già 8000 anni fa.
+IDN|Indonesia|Giacarta|indonesiano|rupia indonesiana|Ha più di 13 mila isole. Qui vive il drago di Komodo.
+IND|India|Nuova Delhi|hindi, inglese e altre|rupia|È il Paese con più abitanti del mondo.
+IRN|Iran|Teheran|persiano|rial|Un tempo si chiamava Persia. È famoso per i suoi tappeti.
+IRQ|Iraq|Baghdad|arabo e curdo|dinaro iracheno|Qui, tra due fiumi, nacque una delle prime scritture del mondo.
+ISR|Israele|Gerusalemme (contesa)|ebraico|shekel|Nel Mar Morto si galleggia senza nuotare, perché è salatissimo.
+JOR|Giordania|Amman|arabo|dinaro giordano|A Petra ci sono palazzi scavati nella roccia rosa.
+JPN|Giappone|Tokyo|giapponese|yen|I treni Shinkansen viaggiano a più di 300 chilometri all’ora.
+KAZ|Kazakistan|Astana|kazako e russo|tenge|Da Bajkonur partì Jurij Gagarin, il primo uomo nello spazio.
+KGZ|Kirghizistan|Biškek|kirghiso e russo|som|Sulla bandiera c’è il tetto della iurta, la tenda dei nomadi.
+KHM|Cambogia|Phnom Penh|khmer|riel|Sulla bandiera c’è Angkor Wat, un tempio enorme nella giungla.
+KOR|Corea del Sud|Seul|coreano|won|Qui sono nati il taekwondo e la musica K-pop.
+KWT|Kuwait|Città del Kuwait|arabo|dinaro kuwaitiano|È uno dei Paesi più caldi del mondo: d’estate supera i 50 gradi.
+LAO|Laos|Vientiane|lao|kip|È l’unico Paese del Sud-est asiatico senza il mare.
+LBN|Libano|Beirut|arabo|lira libanese|Sulla sua bandiera c’è un cedro, il suo albero simbolo.
+LKA|Sri Lanka|Kotte|singalese e tamil|rupia|È un’isola famosa per il suo tè, chiamato tè di Ceylon.
+MMR|Birmania|Naypyidaw|birmano|kyat|Si chiama anche Myanmar. A Bagan ci sono più di duemila templi.
+MNG|Mongolia|Ulan Bator|mongolo|tugrik|Circa tre persone su dieci sono nomadi. La loro tenda rotonda si chiama ger.
+MYS|Malaysia|Kuala Lumpur|malese|ringgit|Le Torri Petronas sono le torri gemelle più alte del mondo.
+NPL|Nepal|Katmandu|nepalese|rupia nepalese|La sua bandiera non è un rettangolo: ha due punte, come due triangoli.
+OMN|Oman|Mascate|arabo|rial|Sulla spiaggia di Ras al-Jinz le tartarughe marine depongono le uova.
+PAK|Pakistan|Islamabad|urdu e inglese|rupia pakistana|Qui c’è il K2, la seconda montagna più alta del mondo.
+PHL|Filippine|Manila|filippino e inglese|peso filippino|Ha più di 7000 isole. Qui vive il tarsio, con occhi enormi.
+PRK|Corea del Nord|Pyongyang|coreano|won|È divisa dalla Corea del Sud da un confine molto sorvegliato.
+PSX|Palestina|Ramallah (provvisoria)|arabo|shekel|A Betlemme, secondo la tradizione cristiana, nacque Gesù.
+QAT|Qatar|Doha|arabo|riyal|Nel 2022 ha ospitato i Mondiali di calcio in inverno.
+SAU|Arabia Saudita|Riad|arabo|riyal|È il Paese più grande del mondo senza fiumi permanenti.
+SGP|Singapore|Singapore|inglese, malese, cinese, tamil|dollaro di Singapore|È una città e anche un Paese. Il suo simbolo è metà leone e metà pesce.
+SYR|Siria|Damasco|arabo|lira siriana|Damasco è una delle città più antiche del mondo.
+THA|Thailandia|Bangkok|thailandese|baht|L’elefante è il suo animale simbolo.
+TJK|Tagikistan|Dušanbe|tagico|somoni|Più di nove decimi del Paese sono montagne.
+TKM|Turkmenistan|Aşgabat|turkmeno|manat|Il deserto del Karakum copre gran parte del Paese.
+TLS|Timor Est|Dili|tetum e portoghese|dollaro americano|È un Paese giovane: è indipendente dal 2002.
+TUR|Turchia|Ankara|turco|lira turca|La città di Istanbul sta su due continenti: Europa e Asia.
+TWN|Taiwan|Taipei|cinese|nuovo dollaro di Taiwan|È un’isola con più di 200 montagne sopra i 3000 metri.
+UZB|Uzbekistan|Tashkent|uzbeco|sum|Samarcanda era una tappa famosa della Via della Seta.
+VNM|Vietnam|Hanoi|vietnamita|dong|La grotta di Son Doong è così grande che ci starebbe un grattacielo.
+YEM|Yemen|Sana’a|arabo|rial yemenita|Sull’isola di Socotra crescono alberi a forma di ombrello.
+MDV|Maldive|Malé|divehi|rufiyaa|È il Paese più piatto del mondo: in media è alto solo due metri sul mare.
+## AF
+AGO|Angola|Luanda|portoghese|kwanza|Le cascate di Kalandula sono tra le più grandi dell’Africa.
+BDI|Burundi|Gitega|kirundi e francese|franco del Burundi|È famoso per i suoi tamburi, suonati da tanti musicisti insieme.
+BEN|Benin|Porto-Novo|francese|franco CFA|A Ganvié le case stanno su pali in mezzo a un lago.
+BFA|Burkina Faso|Ouagadougou|mooré e francese|franco CFA|Il nome vuol dire Paese degli uomini onesti.
+BWA|Botswana|Gaborone|inglese e tswana|pula|È il Paese con più elefanti di tutta l’Africa.
+CAF|Repubblica Centrafricana|Bangui|sango e francese|franco CFA|Nella foresta di Dzanga-Sangha vivono gorilla ed elefanti.
+CIV|Costa d’Avorio|Yamoussoukro|francese|franco CFA|È il Paese che produce più cacao al mondo.
+CMR|Camerun|Yaoundé|francese e inglese|franco CFA|Il Monte Camerun è un vulcano attivo alto circa 4000 metri.
+COD|Rep. Dem. del Congo|Kinshasa|francese e lingala|franco congolese|Nelle sue foreste vive l’okapi, parente della giraffa.
+COG|Congo|Brazzaville|francese|franco CFA|La capitale è proprio di fronte a Kinshasa, al di là del fiume.
+COM|Comore|Moroni|comoriano, arabo, francese|franco comoriano|Nel suo mare vive il celacanto, un pesce che si credeva estinto.
+CPV|Capo Verde|Praia|portoghese e creolo|escudo|È un gruppo di dieci isole nate dai vulcani.
+DJI|Gibuti|Gibuti|francese e arabo|franco di Gibuti|Il lago Assal è il punto più basso di tutta l’Africa.
+DZA|Algeria|Algeri|arabo e berbero|dinaro algerino|È il Paese più grande dell’Africa. Il deserto ne copre la maggior parte.
+EGY|Egitto|Il Cairo|arabo|sterlina egiziana|La Grande Piramide di Giza ha più di 4500 anni.
+ERI|Eritrea|Asmara|tigrino e arabo|nakfa|Ad Asmara c’è un vecchio distributore di benzina a forma di aereo.
+ETH|Etiopia|Addis Abeba|amarico e altre|birr|Qui trovarono Lucy, una parente antichissima di 3 milioni di anni fa.
+GAB|Gabon|Libreville|francese|franco CFA|Quasi nove decimi del Paese sono foresta.
+GHA|Ghana|Accra|inglese|cedi|Il lago Volta è uno dei laghi artificiali più grandi del mondo.
+GIN|Guinea|Conakry|francese|franco guineano|Da qui nasce il Niger, uno dei fiumi più lunghi d’Africa.
+GMB|Gambia|Banjul|inglese|dalasi|È il Paese più piccolo dell’Africa continentale e segue un fiume.
+GNB|Guinea-Bissau|Bissau|portoghese e creolo|franco CFA|Alle isole Bijagós gli ippopotami vivono anche vicino al mare.
+GNQ|Guinea Equatoriale|Ciudad de la Paz|spagnolo e francese|franco CFA|È l’unico Paese dell’Africa con lo spagnolo come lingua ufficiale.
+KEN|Kenya|Nairobi|swahili e inglese|scellino keniota|Ogni anno enormi branchi di gnu attraversano il fiume Mara.
+LBR|Liberia|Monrovia|inglese|dollaro liberiano|La capitale ha il nome di un presidente americano, James Monroe.
+LBY|Libia|Tripoli|arabo|dinaro libico|A Leptis Magna c’è una grande città romana in riva al mare.
+LSO|Lesotho|Maseru|sotho e inglese|loti|È tutto circondato dal Sudafrica ed è tutto sopra i 1000 metri.
+MAR|Marocco|Rabat|arabo e berbero|dirham|È a soli 14 chilometri dalla Spagna, al di là dello stretto di Gibilterra.
+MDG|Madagascar|Antananarivo|malgascio e francese|ariary|I lemuri, in natura, vivono quasi solo qui.
+MLI|Mali|Bamako|bambara e francese|franco CFA|La grande moschea di Djenné è fatta di mattoni di fango.
+MOZ|Mozambico|Maputo|portoghese|metical|Nel suo mare vivono i dugonghi, grandi mammiferi tranquilli.
+MRT|Mauritania|Nouakchott|arabo|ouguiya|Un treno lungo più di 2 chilometri porta il ferro nel deserto.
+MWI|Malawi|Lilongwe|inglese e chichewa|kwacha|Il lago Malawi ha più specie di pesci di ogni altro lago.
+NAM|Namibia|Windhoek|inglese|dollaro namibiano|Ha dune di sabbia altissime, vicino all’oceano.
+NER|Niger|Niamey|hausa e francese|franco CFA|Nel suo deserto hanno trovato ossa di enormi dinosauri.
+NGA|Nigeria|Abuja|inglese, hausa, yoruba, igbo|naira|È il Paese con più abitanti dell’Africa.
+RWA|Ruanda|Kigali|kinyarwanda e inglese|franco ruandese|È chiamato il Paese delle mille colline. Ci vivono i gorilla di montagna.
+SDN|Sudan|Khartum|arabo e inglese|sterlina sudanese|Ha più piramidi dell’Egitto, ma più piccole.
+SDS|Sud Sudan|Giuba|inglese|sterlina sud-sudanese|È il Paese più giovane: è nato nel 2011.
+SEN|Senegal|Dakar|francese e wolof|franco CFA|Il Lago Rosa può diventare rosa grazie a minuscole alghe.
+SLE|Sierra Leone|Freetown|inglese e krio|leone|Il nome vuol dire Montagna del leone.
+SOM|Somalia|Mogadiscio|somalo e arabo|scellino somalo|Ha una delle coste più lunghe dell’Africa: più di 3000 chilometri.
+STP|São Tomé e Príncipe|São Tomé|portoghese|dobra|Sono due isole vicinissime all’Equatore, famose per il cacao.
+SWZ|Eswatini|Mbabane|swati e inglese|lilangeni|Prima si chiamava Swaziland. Ha ancora un re.
+TCD|Ciad|N’Djamena|francese e arabo|franco CFA|Ha lo stesso nome di un grande lago. La bandiera somiglia a quella rumena.
+TGO|Togo|Lomé|francese|franco CFA|È una striscia di terra lunga e stretta, larga circa 100 chilometri.
+TUN|Tunisia|Tunisi|arabo|dinaro tunisino|A Matmata ci sono case scavate sotto terra, usate nei film di Star Wars.
+TZA|Tanzania|Dodoma|swahili e inglese|scellino|Il Kilimangiaro è la montagna più alta dell’Africa.
+UGA|Uganda|Kampala|inglese e swahili|scellino ugandese|Sulla bandiera c’è la gru coronata, l’uccello simbolo del Paese.
+ZAF|Sudafrica|Pretoria|zulu, afrikaans, inglese e altre|rand|Ha tre capitali: Pretoria, Città del Capo e Bloemfontein.
+ZMB|Zambia|Lusaka|inglese|kwacha|Un nome locale delle Cascate Vittoria vuol dire “il fumo che tuona”.
+ZWE|Zimbabwe|Harare|shona, ndebele, inglese|Zimbabwe Gold|Prende il nome da un’antica città di pietra, Grande Zimbabwe.
+MUS|Mauritius|Port Louis|creolo, francese, inglese|rupia mauriziana|Qui viveva il dodo, un grande uccello che non volava, ora estinto.
+SYC|Seychelles|Victoria|creolo, inglese, francese|rupia|Una sua palma, il coco de mer, ha il seme più grande del mondo.
+## NA
+ATG|Antigua e Barbuda|Saint John’s|inglese|dollaro caraibico|È famosa per le sue 365 spiagge: una per ogni giorno dell’anno.
+BHS|Bahamas|Nassau|inglese|dollaro delle Bahamas|Su una sua spiaggia ci sono dei maialini che nuotano in mare.
+BLZ|Belize|Belmopan|inglese|dollaro del Belize|Il Grande Buco Blu è un pozzo rotondo in mezzo al mare.
+BRB|Barbados|Bridgetown|inglese|dollaro di Barbados|Sulla bandiera c’è la punta di un tridente, come quello di Nettuno.
+CAN|Canada|Ottawa|inglese e francese|dollaro canadese|È il Paese con più laghi del mondo. Sulla bandiera c’è una foglia d’acero.
+CRI|Costa Rica|San José|spagnolo|colón|Non ha un esercito dal 1948. Ci vivono tanti bradipi.
+CUB|Cuba|L’Avana|spagnolo|peso cubano|Qui vive il colibrì più piccolo del mondo, lungo circa 6 centimetri.
+DMA|Dominica|Roseau|inglese|dollaro caraibico|Sulla bandiera c’è un pappagallo che vive solo su quest’isola.
+DOM|Repubblica Dominicana|Santo Domingo|spagnolo|peso dominicano|Condivide la stessa isola con Haiti.
+GRD|Grenada|Saint George’s|inglese|dollaro caraibico|È l’isola delle spezie: sulla bandiera c’è una noce moscata.
+GTM|Guatemala|Città del Guatemala|spagnolo e lingue maya|quetzal|A Tikal le piramidi dei Maya spuntano dalla foresta.
+HND|Honduras|Tegucigalpa|spagnolo|lempira|A Copán c’è una scala maya coperta di antiche scritte.
+HTI|Haiti|Port-au-Prince|creolo haitiano e francese|gourde|Nel 1804 fu il primo Paese libero nato da una rivolta di schiavi.
+JAM|Giamaica|Kingston|inglese|dollaro giamaicano|È la patria della musica reggae e del velocista Usain Bolt.
+KNA|Saint Kitts e Nevis|Basseterre|inglese|dollaro caraibico|È il Paese più piccolo di tutta l’America.
+LCA|Saint Lucia|Castries|inglese|dollaro caraibico|Ha due montagne a punta sul mare, i Pitons.
+MEX|Messico|Città del Messico|spagnolo|peso messicano|Il cioccolato era già una bevanda degli Aztechi e dei Maya.
+NIC|Nicaragua|Managua|spagnolo|córdoba|Nel suo grande lago c’è un’isola con due vulcani.
+PAN|Panama|Panama|spagnolo|balboa|Il suo canale unisce l’Oceano Atlantico al Pacifico.
+SLV|El Salvador|San Salvador|spagnolo|dollaro americano|È il Paese più piccolo della terraferma americana.
+TTO|Trinidad e Tobago|Port of Spain|inglese|dollaro di Trinidad e Tobago|Qui è nato lo steelpan, uno strumento fatto con i bidoni.
+USA|Stati Uniti|Washington|inglese|dollaro americano|Sulla bandiera ci sono 50 stelle: una per ogni Stato.
+VCT|Saint Vincent e Grenadine|Kingstown|inglese|dollaro caraibico|Il vulcano La Soufrière si è svegliato nel 2021.
+## SA
+ARG|Argentina|Buenos Aires|spagnolo|peso argentino|L’Aconcagua, alto quasi 7000 metri, è la montagna più alta delle Americhe.
+BOL|Bolivia|Sucre|spagnolo, quechua, aymara|boliviano|Il governo però sta a La Paz, a più di 3600 metri. C’è un deserto di sale.
+BRA|Brasile|Brasilia|portoghese|real|È il Paese più grande del Sud America e ha gran parte dell’Amazzonia.
+CHL|Cile|Santiago|spagnolo|peso cileno|È lungo più di 4000 chilometri, ma strettissimo.
+COL|Colombia|Bogotá|spagnolo|peso colombiano|È il Paese con più specie di uccelli al mondo.
+ECU|Ecuador|Quito|spagnolo|dollaro americano|Alle Galápagos vivono tartarughe giganti. Il nome viene dall’Equatore.
+GUY|Guyana|Georgetown|inglese|dollaro della Guyana|La cascata Kaieteur fa un salto di più di 220 metri.
+PER|Perù|Lima|spagnolo e quechua|sol|Machu Picchu è una città degli Inca sulle montagne, a più di 2400 metri.
+PRY|Paraguay|Asunción|spagnolo e guaraní|guaraní|La sua bandiera ha due lati diversi!
+SUR|Suriname|Paramaribo|olandese|dollaro del Suriname|È il Paese più piccolo del Sud America.
+URY|Uruguay|Montevideo|spagnolo|peso uruguaiano|Nel 1930 ospitò e vinse il primo Mondiale di calcio.
+VEN|Venezuela|Caracas|spagnolo|bolívar|Il Salto Angel è la cascata più alta del mondo: 979 metri.
+## OC
+AUS|Australia|Canberra|inglese|dollaro australiano|Qui vivono canguri, koala e l’ornitorinco, un mammifero che fa le uova.
+FJI|Figi|Suva|figiano, hindi, inglese|dollaro delle Figi|Ha più di 300 isole. Lo sport più amato è il rugby.
+FSM|Micronesia|Palikir|inglese|dollaro americano|A Nan Madol c’è un’antica città costruita su isolotti nella laguna.
+KIR|Kiribati|Tarawa Sud|inglese e gilbertese|dollaro australiano|È uno dei primi Paesi del mondo a festeggiare il Capodanno.
+MHL|Isole Marshall|Majuro|marshallese e inglese|dollaro americano|I navigatori imparavano a memoria mappe fatte con bastoncini e conchiglie.
+NRU|Naoero|Yaren|naoero e inglese|dollaro australiano|Fino al 2026 si chiamava Nauru. È la repubblica più piccola del mondo.
+NZL|Nuova Zelanda|Wellington|inglese e maori|dollaro neozelandese|Il suo simbolo è il kiwi, un uccello che non vola.
+PLW|Palau|Ngerulmud|palauano e inglese|dollaro americano|C’è un lago pieno di meduse quasi innocue, dove si può nuotare.
+PNG|Papua Nuova Guinea|Port Moresby|tok pisin, inglese e altre|kina|È il Paese con più lingue del mondo: più di 800.
+SLB|Isole Salomone|Honiara|inglese|dollaro delle Salomone|Sono quasi mille isole, coperte di foreste.
+TON|Tonga|Nuku’alofa|tongano e inglese|paʻanga|È l’unico regno del Pacifico: ha ancora un re.
+TUV|Tuvalu|Funafuti|tuvaluano e inglese|dollaro australiano|È uno dei Paesi meno popolati: circa 10 mila abitanti.
+VUT|Vanuatu|Port Vila|bislama, inglese, francese|vatu|Sull’isola di Tanna c’è un vulcano quasi sempre in eruzione.
+WSM|Samoa|Apia|samoano e inglese|tala|Qui visse Robert Louis Stevenson, che scrisse L’isola del tesoro.

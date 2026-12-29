@@ -2,6 +2,8 @@
 
 The Eee PC belongs to a child, sits in a family's home and is looked after from far away. So it should need no attention, open no doors, and keep what is on it private. This page describes the finished image. The virtual machine is more open on purpose, because the PC works on it over SSH.
 
+In 0.3.0, not released yet, the Eee PC stays on the home Wi-Fi and the parents' page is reachable there all the time, but only phones introduced before can try a code. The points below that say "only while the screen is open" are about 0.2.0. See [Coming in 0.3.0](parents-page.md#coming-in-030).
+
 ## No open doors
 
 - **Firewall.** Nothing from outside gets in ([`firewall.nft`](../vm/base/firewall.nft)). The port of the parents' page opens only while *Collega un telefono* is on the screen, and only for the local network. IPv6 is off.
