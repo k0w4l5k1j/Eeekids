@@ -17,7 +17,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 |---|---|
 | `launcher.c` | Home, planets, *I miei lavori*, USB copy, phone screens, time limits |
 | `kit.h` | What all apps share: window, pictures, text, messages, safe saving |
-| `disegno.c`, `architetto.c`, `tastiera.c`, `meteoriti.c`, `italia.c`, `scacchi.c` | The apps |
+| `disegno.c`, `architetto.c`, `tastiera.c`, `meteoriti.c`, `italia.c`, `scacchi.c`, `sistema.c` | The apps |
 | `apps.conf` | Which app is on which planet |
 | `eee-usb` | Finds a USB stick and copies works to it |
 | `eee-parents`, `parents/index.html` | The [parents' page](parents-page.md) |

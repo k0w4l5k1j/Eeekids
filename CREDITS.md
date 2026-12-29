@@ -6,7 +6,7 @@
 |---|---|---|
 | Rubik fonts, in `vm/base/art` and `launcher-design/fonts` | [The Rubik Project Authors](https://github.com/googlefonts/rubik) | [SIL Open Font License 1.1](vm/base/art/OFL.txt) |
 | Borders of the Italian regions, and places of the cities, in the app *Italia* | [ISTAT](https://www.istat.it/), 1 January 2026, through [guglielmo/geojson-italy](https://github.com/guglielmo/geojson-italy) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: simplified and turned into pictures |
-| Neighbouring countries and lakes in the same app | [Natural Earth](https://www.naturalearthdata.com/) | Public domain |
+| Neighbouring countries and lakes in the same app, and the coastlines of the Earth in *Sistema solare* | [Natural Earth](https://www.naturalearthdata.com/) | Public domain |
 
 The population and area figures in *Italia* are ISTAT data of 1 January 2026, read on [tuttitalia.it](https://www.tuttitalia.it/) and rounded.
 

@@ -32,7 +32,7 @@ An Eee PC 701 is too slow for today's desktops and websites, but it is small, st
 |---|---|---|
 | Creare (create) | Disegno, Architetto | Mattoncini, Cartoni animati |
 | Matematica (maths) | Meteoriti | Calcolo veloce, Geometria, Grafici, Indovinelli |
-| Scienze (science) | | Elementi, Fisica |
+| Scienze (science) | Sistema solare | Elementi, Fisica |
 | Geografia (geography) | Italia | Paesi, Bandiere |
 | Musica (music) | Tastiera | Canzoni, Ritmi |
 | Giochi (games) | Scacchi | Sudoku, Memoria, Labirinto, Parole |

@@ -7,6 +7,7 @@ Updated on 29 December 2026. "Virtual screen" means a program running on a 64-bi
 | Base system: start, 800×480, sound, no way out for the child | n/a | yes | yes, from a USB stick |
 | Launcher | yes | first version | not yet |
 | Disegno, Architetto, Tastiera, Meteoriti, Italia | yes | installed, not checked one by one | not yet |
+| Sistema solare | yes | not yet | not yet |
 | Scacchi | yes, also as a 32-bit program; the rules match Stockfish on 3,200 positions | not yet | not yet |
 | Parents' page | with simulated Wi-Fi cards | the screen with the code opens; the page did not load on the PC at first, and the fix is not confirmed yet | not yet |
 | Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi; not a real download from GitHub | not yet | not yet |
