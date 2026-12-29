@@ -4,13 +4,19 @@ What changed in each version, newest first. The packages are on the [releases pa
 
 ## Not released yet
 
-This will be 0.2.0.
+The next version will be 0.2.0.
+
+- **Steadier updates.** If a download is cut off or its files don't match, the Eee PC tries up to four times before it gives up, and comes back a few hours later. The check of the signature is as strict as before.
+- When an update can't be installed, the parents' page says why with a short code, listed in [Updates](docs/updates.md#when-an-update-doesnt-arrive).
+- `publish-update.bat` checks that all three public files are complete and belong together.
+
+## 0.1.1 – 29 December 2026
 
 - **Updates when you want them.** When a phone connects over the home Wi-Fi, the Eee PC looks for an update. The page then asks whether to install it now, with a restart, or at the next start.
 - **"Suona", a new game in *Tastiera*.** Notes come down and must be played in time; each one is rated by how well it was timed. The instruments are now in a menu.
 - **Clearer buttons.** *Home* is now *Esci* ("Leave") on the main screens of an app, and *Indietro* ("Back") on the inner ones.
 - *Spegni la rete* ("Turn off the network") is at the top left of *Collega un telefono*.
-- The parents' page and the reports show a readable version number, such as `0.2.0 · 30/12/2026`.
+- The parents' page and the reports show a readable version number, such as `0.1.1 · 29/12/2026`.
 
 ## 0.1.0 – 29 December 2026
 

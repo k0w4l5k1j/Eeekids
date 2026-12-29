@@ -40,16 +40,24 @@ try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $end = (Get-Date).AddMinutes(20)
     $Seen = ''
+    $Tmp = Join-Path ([IO.Path]::GetTempPath()) 'eeekids-check'
+    $Good = 0
     do {
         Start-Sleep 5
         try {
-            $r = Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/latest.json" -UseBasicParsing -TimeoutSec 20
-            $t = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { "$($r.Content)" }
-            $Seen = "$(($t | ConvertFrom-Json).version)"
-        } catch { }
-    } while ($Seen -ne $V -and (Get-Date) -lt $end)
-    if ($Seen -ne $V) { throw "The Eee PC still sees the old update ($Seen). On the release page check that all 3 files are there and that it is marked 'Latest'." }
-    Write-Host "`nDone. Version $Label is public, and the Eee PC will find it within a day." -ForegroundColor Green
+            # all 3 files, 3 times in a row: right after publishing GitHub can still mix two releases
+            $same = $true
+            foreach ($f in $Files) {
+                Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/$(Split-Path $f -Leaf)" -UseBasicParsing -TimeoutSec 60 -OutFile $Tmp
+                if ($f -eq $Files[0]) { $Seen = "$((Get-Content $Tmp -Raw | ConvertFrom-Json).version)" }
+                if ((Get-FileHash $Tmp -Algorithm SHA256).Hash -ne (Get-FileHash $f -Algorithm SHA256).Hash) { $same = $false; break }
+            }
+            if ($same) { $Good++ } else { $Good = 0 }
+        } catch { $Good = 0 }
+    } while ($Good -lt 3 -and (Get-Date) -lt $end)
+    Remove-Item $Tmp -ErrorAction SilentlyContinue
+    if ($Good -lt 3) { throw "The Eee PC does not see the 3 files of this update yet (it sees $Seen). On the release page check that all 3 files are there and that it is marked 'Latest'." }
+    Write-Host "`nDone. Version $Label is public, and the Eee PC will find it within a day.`nAll 3 files were downloaded again and are the same as here." -ForegroundColor Green
 } catch {
     Write-Host "`nSTOPPED: $($_.Exception.Message)" -ForegroundColor Red
     exit 1

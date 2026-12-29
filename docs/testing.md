@@ -10,9 +10,9 @@ Updated on 29 December 2026. "Virtual screen" means a program running on a 64-bi
 | Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
 | Parents' page | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: version `202612292057` was packed, signed, installed and kept | not yet. The files of 0.1.0 were downloaded from GitHub to a PC, and their checksum is right |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057` and 0.1.1 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet |
 
-The Eee PC ran version `202612291919`, from before 0.1.0. The code here is a little newer. These changes were made after that test and have only been tried on a virtual screen:
+The apps and the phone page were tried on the Eee PC with version `202612291919`, from before 0.1.0. Version 0.1.0 also runs there, but its new parts have not been reported on one by one:
 
 - the newest pictures always show in *I miei lavori*;
 - the phone says when the connection is closed or lost;
@@ -20,9 +20,15 @@ The Eee PC ran version `202612291919`, from before 0.1.0. The code here is a lit
 - stickers in *Disegno* can be made bigger and turned by dragging;
 - the new *Architetto*, with balconies, more roofs and more objects;
 - the parents' page with the code from the screen and a PIN of 6 numbers, and deleting works from it;
-- choosing on the phone when an update is installed, with a stand-in for the restart, and the *Esci* and *Indietro* buttons;
-- the "Suona" game in *Tastiera*;
-- the firewall and the closed image described in [Security](security.md).
+- the firewall and the closed image described in [Security](security.md), which need a new image.
+
+New in 0.1.1, installed in the virtual machine but not reported on one by one:
+
+- choosing on the phone when an update is installed;
+- the *Esci* and *Indietro* buttons;
+- the "Suona" game in *Tastiera*.
+
+Not released yet, tried only in simulations: trying again after a bad download, and the codes for updates that don't arrive.
 
 ## Measured on the real Eee PC
 

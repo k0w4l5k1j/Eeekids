@@ -1,6 +1,6 @@
 # Updates
 
-> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. An update from GitHub to the real Eee PC has not been tried yet.
+> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 runs there, and 0.1.1 was accepted. That 0.1.1 runs there after the restart is not confirmed yet.
 
 The maintainer changes something, tries it in the virtual machine, and publishes it as a release here on GitHub. The Eee PC finds it over the home Wi-Fi.
 
@@ -14,6 +14,21 @@ The maintainer changes something, tries it in the virtual machine, and publishes
 6. If the launcher stays on and the tools answer, the version is kept. If not, the computer goes back to the one before and doesn't try that version again.
 
 At least one older version stays on the disk. An update replaces only the programs: never the child's works, the parents' settings, `eee-guard` itself or Debian.
+
+## When an update doesn't arrive
+
+The Eee PC tries up to four times, then keeps the version it has and tries again by itself later. The parents' page shows a code:
+
+| Code | What happened |
+|---|---|
+| `RETE` | No connection to the internet, or it was cut off. The page says this in words, without the code |
+| `FIRMA` | `latest.json` and its signature don't match. Just after a release this can happen for a minute, while GitHub puts the new files in place |
+| `PACCHETTO` | The package doesn't match its checksum |
+| `FILE` | A file is missing or is not as expected |
+| `SPAZIO` | The card is too full |
+| `PROGRAMMI` | A program doesn't find its libraries on this system |
+
+A code that comes back every time is for the maintainer. The report that parents can download has the details.
 
 ## Version numbers
 

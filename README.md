@@ -29,7 +29,7 @@ More apps are planned. The ones that are not ready yet are already on their plan
 
 ## Status
 
-This is a young project, in active development. The system, several apps and the parents' page have run on a real Eee PC 701; the first version, 0.1.0, is [published](https://github.com/k0w4l5k1j/eeekids/releases), but no update has gone from GitHub to the Eee PC yet. [What has been tested, and where](docs/testing.md) keeps an honest list.
+This is a young project, in active development. The system, several apps and the parents' page have run on a real Eee PC 701; the first [releases](https://github.com/k0w4l5k1j/eeekids/releases) are out, and the Eee PC has installed one over the home Wi-Fi. [What has been tested, and where](docs/testing.md) keeps an honest list.
 
 ## Try it
 
