@@ -35,6 +35,6 @@ An Eee PC 701 is too slow for today's desktops and websites, but it is small, st
 | Scienze (science) | | Elementi, Fisica |
 | Geografia (geography) | Italia | Paesi, Bandiere |
 | Musica (music) | Tastiera | Canzoni, Ritmi |
-| Giochi (games) | | Scacchi, Sudoku, Memoria, Labirinto, Parole |
+| Giochi (games) | Scacchi | Sudoku, Memoria, Labirinto, Parole |
 
 The list lives in [`vm/base/apps.conf`](../vm/base/apps.conf). An app without a command shows "in arrivo" ("coming soon").

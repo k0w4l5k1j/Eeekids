@@ -1,0 +1,1041 @@
+/* Scacchi: chess against one of four robots, or two people at the same computer.
+   The robot thinks in a second thread with the lowest priority, so the window always answers. */
+#include "kit.h"
+#include <stdint.h>
+
+/* ================================================================ the rules
+   The board has 16 squares a row; only the first 8 are real, so "square & 0x88" finds the edge at once.
+   White moves up. Pieces: 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king; black ones have 8 added. */
+enum { P = 1, N, B, R, Q, KING };
+#define MAXMOVES 256
+#define MAXG 1200                               /* half moves in a game */
+#define FROM(m) ((m) & 127)
+#define TO(m) (((m) >> 7) & 127)
+#define PROMO(m) ((m) >> 14)
+#define MOVE(f, t, p) ((f) | (t) << 7 | (p) << 14)
+#define EDGE(s) ((s) & 0x88)
+#define MATE 30000
+#define SURE 29000                              /* above this the score is a forced mate */
+
+typedef struct { uint64_t key; int8_t b[128]; int8_t side, ep, castle, king[2]; short half; } Pos;
+
+static const int KNIGHT[8] = {33, 31, 18, 14, -33, -31, -18, -14}, AROUND[8] = {1, -1, 16, -16, 17, 15, -17, -15};
+static const int WORTH[7] = {0, 100, 320, 330, 500, 950, 20000};
+static uint64_t zob[16][128], zcastle[16], zep[128], zside;
+static int8_t rights[128];
+static short pst[2][16][128];                   /* what a piece is worth on a square, early and late in the game */
+
+static uint64_t next64(uint64_t *s) { uint64_t z = (*s += 0x9e3779b97f4a7c15ULL); z = (z ^ z >> 30) * 0xbf58476d1ce4e5b9ULL; z = (z ^ z >> 27) * 0x94d049bb133111ebULL; return z ^ z >> 31; }
+
+static void chess_start(void)
+{
+    static const int MG[7] = {0, 90, 320, 330, 490, 950, 0}, EG[7] = {0, 110, 300, 320, 530, 960, 0};
+    static const int PAWN_MG[8] = {0, 0, 2, 8, 16, 28, 50, 0}, PAWN_EG[8] = {0, 0, 5, 14, 28, 50, 80, 0};
+    static const int KING_FILE[8] = {18, 26, 14, -8, 0, -10, 28, 18};
+    uint64_t seed = 701;
+    for (int p = 0; p < 16; p++) for (int s = 0; s < 128; s++) zob[p][s] = next64(&seed);
+    for (int i = 0; i < 16; i++) zcastle[i] = next64(&seed);
+    for (int i = 0; i < 128; i++) zep[i] = next64(&seed);
+    zside = next64(&seed);
+    memset(rights, 15, sizeof rights);
+    rights[0x00] = 13; rights[0x07] = 14; rights[0x04] = 12; rights[0x70] = 7; rights[0x77] = 11; rights[0x74] = 3;
+    for (int s = 0; s < 128; s++) for (int c = 0; c < 2 && !EDGE(s); c++) {
+        int f = s & 7, r = c ? 7 - (s >> 4) : s >> 4, cf = SDL_min(f, 7 - f), mid = cf + SDL_min(r, 7 - r);
+        for (int p = P; p <= KING; p++) {
+            int m = MG[p], e = EG[p];
+            if (p == P) { m += PAWN_MG[r] + (cf == 3 ? (r == 3 ? 22 : r == 1 ? -14 : r == 2 ? 6 : 0) : cf == 0 ? -6 : 0); e += PAWN_EG[r]; }
+            if (p == N) { m += 9 * mid - 28 - (r == 0 ? 8 : 0); e += 7 * mid - 22; }
+            if (p == B) { m += 5 * mid - 12 - (r == 0 ? 10 : 0); e += 4 * mid - 10; }
+            if (p == R) { m += 3 * cf + (r == 6 ? 16 : 0) - 4; e += r == 6 ? 12 : 0; }
+            if (p == Q) { m += 2 * mid - 6; e += 6 * mid - 18; }
+            if (p == KING) { m = r == 0 ? KING_FILE[f] : -18 * r - 4 * cf; e = 11 * mid - 32; }
+            pst[0][p | c << 3][s] = m; pst[1][p | c << 3][s] = e;
+        }
+    }
+}
+
+static int attacked(const Pos *p, int s, int by)
+{
+    int c = by << 3, d = by ? 16 : -16;         /* where a pawn of that side would stand */
+    if (!EDGE(s + d - 1) && p->b[s + d - 1] == (P | c)) return 1;
+    if (!EDGE(s + d + 1) && p->b[s + d + 1] == (P | c)) return 1;
+    for (int i = 0; i < 8; i++) { int t = s + KNIGHT[i]; if (!EDGE(t) && p->b[t] == (N | c)) return 1; }
+    for (int i = 0; i < 8; i++) {
+        int t = s + AROUND[i];
+        if (EDGE(t)) continue;
+        if (p->b[t] == (KING | c)) return 1;
+        while (!EDGE(t) && !p->b[t]) t += AROUND[i];
+        if (!EDGE(t) && (p->b[t] == (Q | c) || p->b[t] == ((i < 4 ? R : B) | c))) return 1;
+    }
+    return 0;
+}
+static int in_check(const Pos *p) { return attacked(p, p->king[p->side], !p->side); }
+
+/* all moves of the side to play; some may leave the king in check, make() finds those */
+static int moves(const Pos *p, int *m, int loud)       /* loud = only captures and new queens */
+{
+    int n = 0, me = p->side, up = me ? -16 : 16, last = me ? 0 : 7, second = me ? 6 : 1;
+    for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) {
+        int q = p->b[s];
+        if (!q || q >> 3 != me) continue;
+        switch (q & 7) {
+        case P: {
+            int t = s + up;
+            for (int side = -1; side <= 1; side++) {
+                int to = t + side, can;
+                if (EDGE(to)) continue;
+                if (side) can = (p->b[to] && p->b[to] >> 3 != me) || (to == p->ep); else can = !p->b[to];
+                if (!can) continue;
+                if (to >> 4 == last) { m[n++] = MOVE(s, to, Q); if (!loud) for (int x = R; x >= N; x--) m[n++] = MOVE(s, to, x); }
+                else if (side || !loud) m[n++] = MOVE(s, to, 0);
+            }
+            if (!loud && s >> 4 == second && !p->b[t] && !p->b[t + up]) m[n++] = MOVE(s, t + up, 0);
+            break;
+        }
+        case N: case KING:
+            for (int i = 0; i < 8; i++) {
+                int t = s + ((q & 7) == N ? KNIGHT : AROUND)[i];
+                if (!EDGE(t) && (p->b[t] ? p->b[t] >> 3 != me : !loud)) m[n++] = MOVE(s, t, 0);
+            }
+            if ((q & 7) == KING && !loud) {
+                int home = me ? 0x74 : 4, k = p->castle >> (me * 2);
+                if ((k & 1) && !p->b[home + 1] && !p->b[home + 2] && !attacked(p, home, !me) && !attacked(p, home + 1, !me)) m[n++] = MOVE(home, home + 2, 0);
+                if ((k & 2) && !p->b[home - 1] && !p->b[home - 2] && !p->b[home - 3] && !attacked(p, home, !me) && !attacked(p, home - 1, !me)) m[n++] = MOVE(home, home - 2, 0);
+            }
+            break;
+        default:
+            for (int i = (q & 7) == B ? 4 : 0; i < ((q & 7) == R ? 4 : 8); i++)
+                for (int t = s + AROUND[i]; !EDGE(t); t += AROUND[i]) {
+                    if (!p->b[t]) { if (!loud) m[n++] = MOVE(s, t, 0); continue; }
+                    if (p->b[t] >> 3 != me) m[n++] = MOVE(s, t, 0);
+                    break;
+                }
+        }
+    }
+    return n;
+}
+
+static void lift(Pos *p, int s) { p->key ^= zob[p->b[s]][s]; p->b[s] = 0; }
+static void drop(Pos *p, int s, int q) { p->b[s] = q; p->key ^= zob[q][s]; }
+/* plays a move; 0 = not allowed, the king would be in check (p is then ruined: always work on a copy) */
+static int make(Pos *p, int m)
+{
+    int f = FROM(m), t = TO(m), q = p->b[f], me = p->side, kind = q & 7, up = me ? -16 : 16;
+    p->half++;
+    if (p->b[t]) { lift(p, t); p->half = 0; }
+    lift(p, f);
+    drop(p, t, PROMO(m) ? PROMO(m) | me << 3 : q);
+    if (p->ep >= 0) p->key ^= zep[p->ep];
+    if (kind == P) {
+        p->half = 0;
+        if (t == p->ep) lift(p, t - up);
+    }
+    p->ep = -1;
+    if (kind == P && t - f == 2 * up) {         /* only when a pawn stands ready to take it */
+        int foe = P | !me << 3;
+        if ((!EDGE(t - 1) && p->b[t - 1] == foe) || (!EDGE(t + 1) && p->b[t + 1] == foe)) { p->ep = f + up; p->key ^= zep[p->ep]; }
+    }
+    if (kind == KING) {
+        p->king[me] = t;
+        if (t - f == 2) { lift(p, f + 3); drop(p, f + 1, R | me << 3); }
+        if (t - f == -2) { lift(p, f - 4); drop(p, f - 1, R | me << 3); }
+    }
+    p->key ^= zcastle[p->castle] ^ zside;
+    p->castle &= rights[f] & rights[t];
+    p->key ^= zcastle[p->castle];
+    p->side = !me;
+    return !attacked(p, p->king[me], !me);
+}
+static int legal(const Pos *p, int *out)
+{
+    int m[MAXMOVES], n = moves(p, m, 0), k = 0;
+    for (int i = 0; i < n; i++) { Pos q = *p; if (make(&q, m[i])) out[k++] = m[i]; }
+    return k;
+}
+/* taking in passing may still be forbidden because of the king: then the position counts as the one without it */
+static void settle(Pos *p)
+{
+    int m[MAXMOVES], n;
+    if (p->ep < 0) return;
+    n = legal(p, m);
+    for (int i = 0; i < n; i++) if (TO(m[i]) == p->ep && (p->b[FROM(m[i])] & 7) == P) return;
+    p->key ^= zep[p->ep]; p->ep = -1;
+}
+static void set_key(Pos *p)
+{
+    p->key = zcastle[p->castle] ^ (p->ep >= 0 ? zep[p->ep] : 0) ^ (p->side ? zside : 0);
+    for (int s = 0; s < 128; s++) if (!EDGE(s) && p->b[s]) p->key ^= zob[p->b[s]][s];
+}
+static void first_position(Pos *p)
+{
+    static const int8_t ROW[8] = {R, N, B, Q, KING, B, N, R};
+    memset(p, 0, sizeof *p);
+    for (int f = 0; f < 8; f++) { p->b[f] = ROW[f]; p->b[16 + f] = P; p->b[0x60 + f] = P | 8; p->b[0x70 + f] = ROW[f] | 8; }
+    p->castle = 15; p->ep = -1; p->king[0] = 4; p->king[1] = 0x74;
+    set_key(p);
+}
+/* nobody could ever give mate: bare kings, one knight or bishop, or only bishops on squares of one colour */
+static int too_few(const Pos *p)
+{
+    int knights = 0, bishops[2] = {0, 0};
+    for (int s = 0; s < 128; s++) {
+        int q = EDGE(s) ? 0 : p->b[s] & 7;
+        if (q == P || q == R || q == Q) return 0;
+        if (q == N) knights++;
+        if (q == B) bishops[((s >> 4) + s) & 1]++;
+    }
+    return knights + bishops[0] + bishops[1] <= 1 || (!knights && (!bishops[0] || !bishops[1]));
+}
+
+/* ================================================================ how the robot thinks */
+#define MAXPLY 40
+#define TTSIZE (1 << 16)
+typedef struct { uint64_t key; int move; short score; int8_t depth, kind; } Seen;
+typedef struct { int kind, level, id, opening; Pos pos; int nkeys; uint64_t keys[128]; Uint32 not_before; } Job;       /* kind: 0 a move, 1 a hint */
+
+static Seen *seen;
+static int killer[MAXPLY + 2][2], history[16][128];
+static uint64_t line[128 + MAXPLY + 4];         /* positions already met: in the game, then in this line of thought */
+static int nline;
+static SDL_atomic_t halt;                       /* the window asks the robot to stop */
+static int out_of_time;
+static Uint32 time_up;
+static unsigned nodes;
+
+static int judge(const Pos *p)                  /* for the side to play, in hundredths of a pawn */
+{
+    int mg = 0, eg = 0, phase = 0, bishops[2] = {0, 0}, wood[2] = {0, 0};
+    int8_t low[2][10], high[2][10], many[2][10];        /* pawns on each file, seen from their own side */
+    memset(low, 9, sizeof low); memset(high, 0, sizeof high); memset(many, 0, sizeof many);
+    int list[32], n = 0;
+    for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) {
+        int q = p->b[s];
+        if (!q) continue;
+        int c = q >> 3, k = q & 7, sign = c ? -1 : 1;
+        mg += sign * pst[0][q][s]; eg += sign * pst[1][q][s];
+        if (n < 32) list[n++] = s;
+        if (k == P) {
+            int f = (s & 7) + 1, r = c ? 7 - (s >> 4) : s >> 4;
+            many[c][f]++; low[c][f] = SDL_min(low[c][f], r); high[c][f] = SDL_max(high[c][f], r);
+        } else if (k != KING) { phase += k == Q ? 4 : k == R ? 2 : 1; wood[c] += WORTH[k]; bishops[c] += k == B; }
+    }
+    for (int i = 0; i < n; i++) {
+        static const int PASSED[8] = {0, 5, 8, 18, 38, 68, 110, 0};
+        int s = list[i], q = p->b[s], c = q >> 3, f = (s & 7) + 1, r = c ? 7 - (s >> 4) : s >> 4, sign = c ? -1 : 1;
+        if ((q & 7) == P) {
+            int o = !c, ahead = 7 - r, free_way = 1, bonus = 0;      /* an enemy pawn at its rank x stands at 7 - x for us */
+            for (int g = f - 1; g <= f + 1; g++) if (many[o][g] && low[o][g] < ahead) free_way = 0;
+            if (many[c][f] > 1) bonus -= 10;
+            if (!many[c][f - 1] && !many[c][f + 1]) bonus -= 12;
+            mg += sign * (bonus + (free_way ? PASSED[r] / 2 : 0)); eg += sign * (bonus + (free_way ? PASSED[r] : 0));
+        } else if ((q & 7) == R && !many[c][f]) { mg += sign * (many[!c][f] ? 9 : 18); }
+        else if ((q & 7) == KING && r < 2) {
+            int guard = 0;
+            for (int g = SDL_max(1, f - 1); g <= SDL_min(8, f + 1); g++) guard += many[c][g] && low[c][g] <= 2 ? 9 : many[c][g] ? 2 : -9;
+            if (wood[!c] > 1200) mg += sign * guard;
+        }
+    }
+    for (int c = 0; c < 2; c++) if (bishops[c] > 1) { mg += c ? -28 : 28; eg += c ? -40 : 40; }
+    phase = SDL_min(24, phase);
+    int v = (mg * phase + eg * (24 - phase)) / 24;
+    if (phase < 12 && abs(eg) > 350) {          /* winning: push the lonely king to the edge and come closer */
+        int w = eg < 0, k = p->king[!w], o = p->king[w], kf = k & 7, kr = k >> 4;
+        if (!wood[!w]) {
+            int edge = SDL_max(3 - kf, kf - 4) + SDL_max(3 - kr, kr - 4), far = abs(kf - (o & 7)) + abs(kr - (o >> 4));
+            v += (w ? -1 : 1) * (12 * edge + 5 * (14 - far));
+        }
+    }
+    return p->side ? -v : v;
+}
+
+static int time_check(void)
+{
+    if ((++nodes & 511) == 0 && (SDL_AtomicGet(&halt) || (time_up && SDL_TICKS_PASSED(SDL_GetTicks(), time_up)))) out_of_time = 1;
+    return out_of_time;
+}
+static int take_value(const Pos *p, int m) { int q = p->b[TO(m)] & 7; return (q ? WORTH[q] * 10 - WORTH[p->b[FROM(m)] & 7] / 10 : 0) + (PROMO(m) ? WORTH[PROMO(m)] * 10 : 0); }
+static void best_first(int *m, int *v, int i, int n)
+{
+    int b = i;
+    for (int k = i + 1; k < n; k++) if (v[k] > v[b]) b = k;
+    int t = m[i]; m[i] = m[b]; m[b] = t;
+    t = v[i]; v[i] = v[b]; v[b] = t;
+}
+/* only captures, until nothing is left hanging */
+static int calm(const Pos *p, int a, int b, int ply)
+{
+    int m[MAXMOVES], v[MAXMOVES], best = judge(p);
+    if (time_check() || best >= b || ply >= MAXPLY) return best;
+    int stand = best, n = moves(p, m, 1);
+    a = SDL_max(a, best);
+    for (int i = 0; i < n; i++) v[i] = take_value(p, m[i]);
+    for (int i = 0; i < n; i++) {
+        best_first(m, v, i, n);
+        if (stand + WORTH[p->b[TO(m[i])] & 7] + (PROMO(m[i]) ? 900 : 0) + 200 < a && TO(m[i]) != p->ep) continue;
+        Pos q = *p;
+        if (!make(&q, m[i])) continue;
+        int s = -calm(&q, -b, -a, ply + 1);
+        if (out_of_time) return best;
+        if (s > best) best = s;
+        if (s > a) a = s;
+        if (a >= b) break;
+    }
+    return best;
+}
+static int look(const Pos *p, int depth, int a, int b, int ply, int may_pass)
+{
+    int m[MAXMOVES], v[MAXMOVES], a0 = a, best = -MATE, best_move = 0, played = 0, chk = in_check(p), hint = 0;
+    if (p->half >= 100) { int l[MAXMOVES]; return chk && !legal(p, l) ? ply - MATE : 0; }
+    for (int i = nline - 4, back = 4; i >= 0 && back <= p->half; i -= 2, back += 2) if (line[i] == p->key) return 0;
+    if (chk) depth++;
+    if (depth <= 0 || ply >= MAXPLY) return calm(p, a, b, ply);
+    if (time_check()) return 0;
+    if (too_few(p)) return 0;
+    Seen *e = &seen[p->key & (TTSIZE - 1)];
+    if (e->key == p->key) {
+        int s = e->score;
+        hint = e->move;
+        if (s > SURE) s -= ply; else if (s < -SURE) s += ply;
+        if (e->depth >= depth && (e->kind == 0 || (e->kind == 1 && s >= b) || (e->kind == 2 && s <= a))) return s;
+    }
+    if (may_pass && !chk && depth >= 3 && b < SURE && judge(p) >= b) {      /* even doing nothing is good enough */
+        int big = 0;
+        for (int s = 0; s < 120 && !big; s = (s & 7) == 7 ? s + 9 : s + 1) if (p->b[s] && p->b[s] >> 3 == p->side && (p->b[s] & 7) > P && (p->b[s] & 7) < KING) big = 1;
+        if (big) {
+            Pos q = *p;
+            if (q.ep >= 0) { q.key ^= zep[q.ep]; q.ep = -1; }
+            q.side = !q.side; q.key ^= zside; q.half = 0;
+            line[nline++] = q.key;
+            int s = -look(&q, depth - 3, -b, -b + 1, ply + 1, 0);
+            nline--;
+            if (out_of_time) return 0;
+            if (s >= b) return s > SURE ? b : s;
+        }
+    }
+    int n = moves(p, m, 0);
+    for (int i = 0; i < n; i++) {
+        int t = take_value(p, m[i]);
+        v[i] = m[i] == hint ? 1 << 30 : t ? 1000000 + t : m[i] == killer[ply][0] ? 900000 : m[i] == killer[ply][1] ? 890000 : history[p->b[FROM(m[i])]][TO(m[i])];
+    }
+    for (int i = 0; i < n; i++) {
+        best_first(m, v, i, n);
+        Pos q = *p;
+        if (!make(&q, m[i])) continue;
+        int quiet = !p->b[TO(m[i])] && !PROMO(m[i]), s;
+        line[nline++] = q.key;
+        if (!played) s = -look(&q, depth - 1, -b, -a, ply + 1, 1);
+        else {
+            int less = depth >= 3 && played >= 4 && quiet && !chk && v[i] < 890000;
+            s = -look(&q, depth - 1 - less, -a - 1, -a, ply + 1, 1);
+            if (s > a && (less || s < b)) s = -look(&q, depth - 1, -b, -a, ply + 1, 1);
+        }
+        nline--; played++;
+        if (out_of_time) return 0;
+        if (s > best) { best = s; best_move = m[i]; }
+        if (s > a) a = s;
+        if (a >= b) {
+            if (quiet) {
+                if (killer[ply][0] != m[i]) { killer[ply][1] = killer[ply][0]; killer[ply][0] = m[i]; }
+                int *h = &history[p->b[FROM(m[i])]][TO(m[i])];
+                *h = SDL_min(800000, *h + depth * depth);
+            }
+            break;
+        }
+    }
+    if (!played) return chk ? ply - MATE : 0;
+    int keep = best > SURE ? best + ply : best < -SURE ? best - ply : best;
+    *e = (Seen){p->key, best_move, keep, SDL_min(100, depth), best >= b ? 1 : best <= a0 ? 2 : 0};
+    return best;
+}
+
+typedef struct { int depth, ms, noise, slip; } Level;   /* noise: how badly it judges; slip: how often, in 100, it looks at its own move only */
+static const Level LEVELS[5] = {{1, 1000, 90, 50}, {2, 1500, 60, 25}, {3, 2000, 14, 0}, {30, 2500, 0, 0}, {30, 1300, 0, 0}};      /* the last is for hints */
+
+static unsigned dice;                           /* the robot's own random numbers: rand() belongs to the window */
+static int roll(int n) { dice = dice * 1103515245u + 12345u; return (int)((dice >> 16) % (unsigned)n); }
+
+static int think(const Job *j)
+{
+    static int m[MAXMOVES], s[MAXMOVES];
+    Level l = LEVELS[j->level];
+    int n = legal(&j->pos, m), best = 0;
+    if (n < 2) return n ? m[0] : 0;
+    if (j->kind == 0 && j->opening && j->level > 1) l = (Level){3, l.ms, 25, 0};     /* not always the same opening */
+    out_of_time = 0; nodes = 0;
+    time_up = SDL_GetTicks() + l.ms; if (!time_up) time_up = 1;
+    memset(killer, 0, sizeof killer); memset(history, 0, sizeof history);
+    memset(seen, 0, TTSIZE * sizeof *seen);
+    memcpy(line, j->keys, j->nkeys * sizeof *line); nline = j->nkeys;
+    for (int i = 0; i < n; i++) { int k = roll(n), t = m[i]; m[i] = m[k]; m[k] = t; }
+    int careless = roll(100) < l.slip;
+    if (l.noise) {                              /* gives a mark to every move, then judges a little wrong */
+        for (int d = careless ? 1 : l.depth > 2 ? 2 : l.depth; d <= l.depth && !out_of_time; d++) {
+            int at = -MATE * 2, pick = m[0];
+            for (int i = 0; i < n; i++) {
+                Pos q = j->pos;
+                int r[MAXMOVES], v;
+                make(&q, m[i]);
+                line[nline++] = q.key;
+                if (!legal(&q, r)) v = in_check(&q) ? MATE - 1 : 0;
+                else v = careless ? -judge(&q) : -look(&q, d - 1, -MATE, MATE, 1, 0);
+                nline--;
+                if (out_of_time) break;
+                if (abs(v) < SURE) v += roll(2 * l.noise + 1) - l.noise;
+                if (v > at) { at = v; pick = m[i]; }
+            }
+            if (!out_of_time || !best) best = pick;
+            if (careless) break;
+        }
+        return best;
+    }
+    best = m[0];
+    memset(s, 0, sizeof s);
+    for (int d = 1; d <= l.depth; d++) {
+        int a = -MATE, pick = 0;
+        for (int i = 0; i < n; i++) {
+            Pos q = j->pos;
+            int v;
+            make(&q, m[i]);
+            line[nline++] = q.key;
+            if (!i) v = -look(&q, d - 1, -MATE, -a, 1, 1);
+            else { v = -look(&q, d - 1, -a - 1, -a, 1, 1); if (v > a && !out_of_time) v = -look(&q, d - 1, -MATE, -a, 1, 1); }
+            nline--;
+            if (out_of_time) break;
+            if (v > a) { a = v; pick = i; }
+        }
+        if (pick) { int t = m[pick]; memmove(m + 1, m, pick * sizeof *m); m[0] = t; }     /* the best so far is looked at first */
+        best = m[0];
+        if (out_of_time || abs(a) > SURE) break;
+        if (SDL_GetTicks() - (time_up - l.ms) > (Uint32)l.ms / 2) break;                  /* another round would not end in time */
+    }
+    return best;
+}
+
+/* the thread: takes the newest job, answers with an event */
+static SDL_mutex *lock;
+static SDL_cond *bell;
+static Job waiting;
+static int has_job, quitting, job_id, busy;     /* busy: 0 nothing, 1 the robot's move, 2 a hint */
+static Uint32 answer_event;
+
+static int robot_thread(void *x)
+{
+    static Job j;
+    (void)x;
+    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    for (;;) {
+        SDL_LockMutex(lock);
+        while (!has_job && !quitting) SDL_CondWait(bell, lock);
+        if (quitting) { SDL_UnlockMutex(lock); return 0; }
+        j = waiting; has_job = 0;
+        SDL_AtomicSet(&halt, 0);
+        SDL_UnlockMutex(lock);
+        Uint32 t = SDL_GetTicks();
+        int m = think(&j);
+        if (getenv("EEE_TIMES")) { printf("scacchi: level %d thought %u ms, %u positions\n", j.level, SDL_GetTicks() - t, nodes); fflush(stdout); }
+        while (!SDL_AtomicGet(&halt) && !SDL_TICKS_PASSED(SDL_GetTicks(), j.not_before)) SDL_Delay(15);
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = answer_event; e.user.code = j.id; e.user.data1 = (void *)(intptr_t)m;
+        SDL_PushEvent(&e);
+    }
+}
+static void stop_thinking(void) { SDL_LockMutex(lock); has_job = 0; job_id++; SDL_AtomicSet(&halt, 1); SDL_UnlockMutex(lock); busy = 0; }
+
+/* ================================================================ the game */
+enum { B_HOME, B_NUOVA, B_AIUTO, B_ANNULLA, B_GIOCA, B_CONTINUA, B_ANCORA, NBTN };
+enum { MENU, PLAY };
+enum { K_BTN, K_WHO, K_COLOUR, K_PROMO };
+enum { GOING, WON_WHITE, WON_BLACK, STALE, THREE, FIFTY, FEW, LONG };
+#define BX 20
+#define BY 68
+#define SQ 50
+#define PX 440                                  /* the panel */
+#define FRIEND 4
+
+typedef struct { SDL_Rect r; int kind, arg; } Item;
+static const char *BTN[NBTN] = {"b_home", "scacchi_b_nuova", "scacchi_b_aiuto", "scacchi_b_annulla", "scacchi_b_gioca", "scacchi_b_continua", "scacchi_b_ancora"};
+static const char *WHO[5] = {"Bip", "Zeta", "Orion", "Nova", "In due"};
+static const char *HOW[5] = {"facilissimo", "facile", "medio", "difficile", "con un amico"};
+static const char *NAME[7] = {"", "Pedone", "Cavallo", "Alfiere", "Torre", "Regina", "Re"};
+static const char *THE[7] = {"", "il pedone", "il cavallo", "l’alfiere", "la torre", "la regina", "il re"};
+static const char *YOUR[7] = {"", "il tuo pedone", "il tuo cavallo", "il tuo alfiere", "la tua torre", "la tua regina", "il tuo re"};
+static const char *TELL[7] = {"",
+    "Va avanti di una casella, la prima volta anche di due. Mangia in diagonale.",
+    "Si muove a L: due caselle e poi una di lato. Salta gli altri pezzi.",
+    "Si muove in diagonale quanto vuole.",
+    "Si muove in linea retta quanto vuole.",
+    "Va in tutte le direzioni quanto vuole. È il pezzo più forte.",
+    "Si muove di una casella. Proteggilo: senza re la partita è persa!"};
+
+static SDL_Surface *btn[NBTN][2], *piece[16], *small[16], *face[4][4], *two, *card[3], *strip[3], *panel, *dot, *ring, *cursor_pic, *frame_pic, *bg_plain;
+static TTF_Font *f11;
+static Item items[16];
+static int nitems, hover = -1, mode = MENU;
+static int who = 0, colour = 0;                 /* choices in the menu; colour: 0 white, 1 black, 2 by chance */
+static int foe = -1, mine;                      /* the game on the table: robot or FRIEND (-1 = none), my colour */
+static Pos past[MAXG + 2];                      /* every position of the game; now = past[n] */
+static int played[MAXG + 2], taken[MAXG + 2], n, state, counted, wins[4];
+static int can[MAXMOVES], ncan;                 /* what the side to play may do */
+static int from = -1, want = -1, cur = -1;      /* chosen square, pawn waiting for its new piece, keyboard square */
+static int hint, mood, trace;
+static int dragging, again_on;                  /* 1 button down on a piece, 2 the piece follows the mouse; again_on: it was already chosen */
+static SDL_Point grab;
+static char speech[200];
+static struct { int on, q, from, to; Uint32 t; } fly;    /* the piece that is travelling */
+static SDL_Rect fly_was;
+
+#define NOW (&past[n])
+static int human(void) { return state == GOING && (foe == FRIEND || NOW->side == mine); }
+static int turned(void) { return foe != FRIEND && mine == 1; }
+static void spot(int s, int *x, int *y) { int f = s & 7, r = s >> 4; *x = BX + SQ * (turned() ? 7 - f : f); *y = BY + SQ * (turned() ? r : 7 - r); }
+static int square_at(int x, int y)
+{
+    int f = (x - BX) / SQ, r = (y - BY) / SQ;
+    if (x < BX || y < BY || f > 7 || r > 7) return -1;
+    return turned() ? r << 4 | (7 - f) : (7 - r) << 4 | f;
+}
+static void talk(const char *s) { snprintf(speech, sizeof speech, "%s", s); }
+static void square_name(char *s, int q) { s[0] = 'a' + (q & 7); s[1] = '1' + (q >> 4); s[2] = 0; }
+
+/* the smallest piece of that colour that could take on s: its worth, 0 = none */
+static int smallest(const Pos *p, int s, int by)
+{
+    int m[MAXMOVES], best = 0;
+    Pos q = *p;
+    if (q.side != by) q.side = by;
+    q.ep = -1; q.castle = 0;
+    if (!q.b[s] || q.b[s] >> 3 == by) q.b[s] = P | !by << 3;       /* so that every way of taking there counts */
+    int k = moves(&q, m, 1);
+    for (int i = 0; i < k; i++) if (TO(m[i]) == s) {
+        Pos t = q;
+        int w = WORTH[q.b[FROM(m[i])] & 7];
+        if (make(&t, m[i]) && (!best || w < best)) best = w;
+    }
+    return best;
+}
+/* my most precious piece that the other side can win now; -1 = none */
+static int danger(const Pos *p, int side)
+{
+    int worst = -1, loss = 0;
+    for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) {
+        int q = p->b[s], k = q & 7;
+        if (!q || q >> 3 != side || k == KING || k == P) continue;
+        int a = smallest(p, s, !side);
+        if (!a) continue;
+        int guard = smallest(p, s, side), l = guard ? WORTH[k] - a : WORTH[k];
+        if (l > 50 && l > loss) { loss = l; worst = s; }
+    }
+    return worst;
+}
+
+static void file_path(char *p, size_t len, const char *x) { const char *h = getenv("HOME"); snprintf(p, len, "%s/.scacchi%s", h ? h : "/tmp", x); }
+static void save(int sure)                      /* sure = also wait until it is on the card */
+{
+    char p[600], t[600];
+    file_path(p, sizeof p, ""); file_path(t, sizeof t, ".tmp");
+    FILE *f = fopen(t, "w");
+    if (!f) { fprintf(stderr, "game not saved\n"); return; }
+    fprintf(f, "SCACCHI1 %d %d %d %d %d %d %d %d %d %d\n", who, colour, wins[0], wins[1], wins[2], wins[3], foe, mine, counted, n);
+    for (int i = 1; i <= n; i++) fprintf(f, "%d ", played[i]);
+    fprintf(f, "\n");
+    int ok = !fflush(f) && (!sure || !fsync(fileno(f)));
+    ok = !fclose(f) && ok;
+    if (!ok || rename(t, p)) { fprintf(stderr, "game not saved\n"); unlink(t); }
+}
+
+static void judge_state(void)
+{
+    int same = 0;
+    ncan = legal(NOW, can);
+    for (int i = n; i >= 0; i -= 2) same += past[i].key == NOW->key;
+    if (!ncan) state = !in_check(NOW) ? STALE : NOW->side ? WON_WHITE : WON_BLACK;
+    else if (too_few(NOW)) state = FEW;
+    else if (same >= 3) state = THREE;
+    else if (NOW->half >= 100) state = FIFTY;
+    else state = n >= MAXG ? LONG : GOING;
+}
+static int is_allowed(int m) { for (int i = 0; i < ncan; i++) if (can[i] == m) return 1; return 0; }
+static void push_move(int m)
+{
+    int t = TO(m), q = NOW->b[t];
+    if (!q && t == NOW->ep && (NOW->b[FROM(m)] & 7) == P) q = P | !NOW->side << 3;
+    past[n + 1] = past[n]; n++;
+    make(NOW, m); settle(NOW);
+    played[n] = m; taken[n] = q;
+    judge_state();
+}
+static void ask(int kind)
+{
+    SDL_LockMutex(lock);
+    waiting.kind = kind; waiting.level = kind ? 4 : foe; waiting.id = ++job_id; waiting.pos = *NOW;
+    waiting.nkeys = 0;
+    for (int i = SDL_max(0, n - SDL_min(NOW->half, 127)); i <= n; i++) waiting.keys[waiting.nkeys++] = past[i].key;
+    waiting.opening = n < 8;
+    waiting.not_before = SDL_GetTicks() + (kind ? 0 : 600);
+    has_job = 1; busy = kind ? 2 : 1;
+    SDL_AtomicSet(&halt, 1);                    /* whatever it was doing is of no use now */
+    SDL_CondSignal(bell);
+    SDL_UnlockMutex(lock);
+}
+static void end_words(void)
+{
+    static const char *DRAW[8] = {"", "", "", "Stallo: chi deve muovere non può, ma il re non è sotto scacco. È patta!", "Patta: la stessa posizione è tornata tre volte.",
+        "Patta: 50 mosse senza mangiare e senza muovere un pedone.", "Patta: con così pochi pezzi nessuno può dare matto.", "Che partita lunga! Finiamo in parità."};
+    if (state >= STALE) { talk(DRAW[state]); mood = 0; return; }
+    if (foe == FRIEND) { talk(state == WON_WHITE ? "Scacco matto! Vince il bianco." : "Scacco matto! Vince il nero."); return; }
+    if ((state == WON_WHITE) == (mine == 0)) { talk("Scacco matto! Hai vinto tu, che bella partita!"); mood = 3; if (!counted) { wins[foe]++; counted = 1; } }
+    else { talk("Scacco matto! Questa volta ho vinto io. Riproviamo?"); mood = 2; }
+}
+static void say_turn(void)                      /* what is said when the human is to play */
+{
+    int m = n ? played[n] : 0, k = m ? NOW->b[TO(m)] & 7 : 0, d;
+    char s[200];
+    mood = 0;
+    if (foe == FRIEND) { talk(in_check(NOW) ? "Scacco! Il re è in pericolo." : NOW->side ? "Tocca al nero." : "Tocca al bianco."); return; }
+    if (!m) talk(mine ? "Ciao! Comincio io, sono il bianco." : "Ciao! Comincia tu, sei il bianco.");
+    else if (in_check(NOW)) talk("Scacco! Metti al sicuro il tuo re.");
+    else if (taken[n]) { snprintf(s, sizeof s, "Ho mangiato %s!", YOUR[taken[n] & 7]); talk(s); mood = 2; }
+    else if (foe < 2 && (d = danger(NOW, mine)) >= 0) { snprintf(s, sizeof s, "Attenzione, posso mangiare %s!", YOUR[NOW->b[d] & 7]); talk(s); }
+    else if (PROMO(m)) talk("Il mio pedone è diventato un altro pezzo!");
+    else if (k == KING && abs(TO(m) - FROM(m)) == 2) talk("Ho fatto l’arrocco: il mio re è al sicuro.");
+    else { snprintf(s, sizeof s, "Ho mosso %s. Tocca a te!", THE[k]); talk(s); }
+}
+static void next_turn(void)
+{
+    from = want = -1; hint = 0; dragging = 0;
+    if (state != GOING) end_words();
+    else if (human()) say_turn();
+    else { mood = 1; talk(n ? "Fammi pensare…" : "Ciao! Comincio io, sono il bianco."); ask(0); }
+}
+static void play(int m, int travel)
+{
+    int q = NOW->b[FROM(m)];
+    push_move(m);
+    if (trace) { char a[3], b[3]; square_name(a, FROM(m)); square_name(b, TO(m)); printf("move %s%s%c state %d\n", a, b, " .nbrq"[PROMO(m)], state); fflush(stdout); }
+    if (travel) { fly.on = 1; fly.q = q; fly.from = FROM(m); fly.to = TO(m); fly.t = SDL_GetTicks(); fly_was.w = 0; }
+    next_turn();
+    save(state != GOING);
+}
+static void begin(void)
+{
+    stop_thinking();
+    foe = who; mine = foe == FRIEND ? 0 : colour == 2 ? rand() % 2 : colour;
+    n = counted = 0; fly.on = 0; cur = -1; mode = PLAY; hover = -1;
+    first_position(&past[0]); taken[0] = played[0] = 0;
+    judge_state();
+    next_turn();
+}
+static int can_undo(void)
+{
+    if (foe == FRIEND || !n) return n > 0;
+    return n > (mine ? 1 : 0);
+}
+static void undo(void)
+{
+    if (!can_undo()) return;
+    stop_thinking();
+    fly.on = 0;
+    do n--; while (foe != FRIEND && n && NOW->side != mine);
+    judge_state();
+    next_turn();
+    if (foe != FRIEND) talk(n && in_check(NOW) ? "Torniamo indietro. Attenzione: il tuo re è sotto scacco!" : "Va bene, torniamo indietro. Prova un’altra mossa!");
+    save(0);
+}
+static void load(void)
+{
+    char p[600];
+    int v[10], k = 0, m;
+    file_path(p, sizeof p, "");
+    first_position(&past[0]);
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    if (fscanf(f, "SCACCHI1 %d %d %d %d %d %d %d %d %d %d", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9) == 10
+        && v[0] >= 0 && v[0] < 5 && v[1] >= 0 && v[1] < 3 && v[6] >= -1 && v[6] < 5 && (v[7] | 1) == 1 && v[9] >= 0 && v[9] <= MAXG) {
+        who = v[0]; colour = v[1];
+        for (int i = 0; i < 4; i++) wins[i] = SDL_max(0, v[2 + i]);
+        foe = v[6]; mine = v[7]; counted = v[8] != 0;
+        judge_state();
+        while (k < v[9] && state == GOING && fscanf(f, "%d", &m) == 1 && is_allowed(m)) { push_move(m); k++; }
+        if (k < v[9]) { foe = -1; n = 0; }      /* a damaged file: keep the wins only */
+    }
+    fclose(f);
+}
+
+/* why the move is good, in words for a child */
+static void explain(int m)
+{
+    char a[3], b[3], why[100] = "così i tuoi pezzi stanno meglio.";
+    int q = NOW->b[FROM(m)] & 7, t = TO(m), hit = NOW->b[t] & 7, me = NOW->side, x, r[MAXMOVES];
+    Pos p = *NOW;
+    square_name(a, FROM(m)); square_name(b, t);
+    make(&p, m);
+    int left = legal(&p, r), chk = in_check(&p), risk = danger(NOW, me), threat = danger(&p, !me);
+    if (!left && chk) strcpy(why, "è scacco matto!");
+    else if (PROMO(m)) strcpy(why, "diventa una regina!");
+    else if (t == NOW->ep && q == P) strcpy(why, "mangi il pedone al passaggio.");
+    else if (hit) snprintf(why, sizeof why, "mangi %s.", THE[hit]);
+    else if (in_check(NOW)) strcpy(why, "così pari lo scacco.");
+    else if (q == KING && abs(t - FROM(m)) == 2) strcpy(why, "è l’arrocco, il re va al sicuro.");
+    else if (chk) strcpy(why, "così dai scacco.");
+    else if (risk == FROM(m) && smallest(NOW, risk, !me) && danger(&p, me) != t) strcpy(why, "lì dov’è può essere mangiato.");
+    else if (risk >= 0 && (x = danger(&p, me)) < 0) snprintf(why, sizeof why, "così difendi %s.", THE[NOW->b[risk] & 7]);
+    else if (threat >= 0 && danger(NOW, !me) != threat) snprintf(why, sizeof why, "così minacci %s.", THE[p.b[threat] & 7]);
+    else if ((q == N || q == B) && FROM(m) >> 4 == (me ? 7 : 0)) strcpy(why, "così entra in gioco.");
+    else if (q == P && ((t & 7) == 3 || (t & 7) == 4) && (t >> 4 == 3 || t >> 4 == 4)) strcpy(why, "così occupi il centro.");
+    snprintf(speech, sizeof speech, "Muovi %s da %s a %s: %s", THE[q], a, b, why);
+    mood = 0;
+}
+
+/* ================================================================ drawing */
+static void add(int kind, int arg, SDL_Rect r) { if (nitems < (int)SDL_arraysize(items)) items[nitems++] = (Item){r, kind, arg}; }
+static void button(int id, int x, int y)
+{
+    put(btn[id][hover == nitems], scr, x - 8, y - 8);
+    add(K_BTN, id, (SDL_Rect){x, y, btn[id][0]->w - 16, 44});
+}
+static void wrapped(TTF_Font *f, const char *s, int x, int y, int w, int step, SDL_Color c)
+{
+    char l[200] = "", t[200];
+    while (*s) {
+        int k = (int)strcspn(s, " "), wide = 0;
+        snprintf(t, sizeof t, "%s%s%.*s", l, *l ? " " : "", k, s);
+        TTF_SizeUTF8(f, t, &wide, NULL);
+        if (wide > w && *l) { text(f, l, x, y, c, 0, 0); y += step; snprintf(l, sizeof l, "%.*s", k, s); }
+        else strcpy(l, t);
+        s += k; while (*s == ' ') s++;
+    }
+    text(f, l, x, y, c, 0, 0);
+}
+static void draw_board(void)
+{
+    static const Uint32 PLAIN[2] = {0x9a76c2, 0xe6daf5}, LAST[2] = {0xf0bd3c, 0xffd45c}, HINT[2] = {0x3f9be8, 0x74c0ff};
+    int bad = state != STALE && in_check(NOW) ? NOW->king[NOW->side] : -1, m = n ? played[n] : 0;
+    for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) {
+        int x, y, light = ((s >> 4) + s) & 1, q = NOW->b[s];
+        Uint32 c = PLAIN[light];
+        spot(s, &x, &y);
+        if (m && (s == FROM(m) || s == TO(m))) c = LAST[light];
+        if (hint && (s == FROM(hint) || s == TO(hint))) c = HINT[light];
+        if (s == bad) c = 0xff7a8c;
+        if (s == from) c = 0x6fd38b;
+        box(scr, (SDL_Rect){x, y, SQ, SQ}, c);
+        char t[2] = {0, 0};
+        if (y == BY + 7 * SQ) { t[0] = 'a' + (s & 7); text(f11, t, x + SQ - 3, y + SQ - 15, DARK, 2, 0); }
+        if (x == BX) { t[0] = '1' + (s >> 4); text(f11, t, x + 3, y + 1, DARK, 0, 0); }
+        if (q && !(fly.on && s == fly.to) && !(dragging == 2 && s == from) && !(want >= 0 && (s == FROM(want) || s == TO(want)))) put(piece[q], scr, x, y);
+        if (want >= 0 && s == TO(want)) put(piece[P | NOW->side << 3], scr, x, y);
+        if (s == cur) put(cursor_pic, scr, x, y);
+    }
+    if (from >= 0 && want < 0) for (int i = 0; i < ncan; i++) if (FROM(can[i]) == from && (!PROMO(can[i]) || PROMO(can[i]) == Q)) {
+        int x, y, t = TO(can[i]);
+        spot(t, &x, &y);
+        if (NOW->b[t] || (t == NOW->ep && (NOW->b[from] & 7) == P)) put(ring, scr, x, y); else put(dot, scr, x + 15, y + 15);
+    }
+}
+static void draw_taken(int colour_of, int x)    /* pawns first, then the others */
+{
+    int list[32], k = 0;
+    for (int kind = P; kind <= Q; kind++) for (int i = 1; i <= n; i++) if (k < 32 && taken[i] == (kind | colour_of << 3)) list[k++] = taken[i];
+    int step = k > 1 ? SDL_min(24, 118 * 256 / (k - 1) / 256) : 0;
+    for (int i = 0; i < k; i++) put(small[list[i]], scr, x + i * step, 245);
+}
+static void draw_play(void)
+{
+    char s[200];
+    put(bg_plain, scr, 0, 0);
+    nitems = 0;
+    button(B_HOME, 20, 10);
+    button(B_NUOVA, 150, 10);
+    text(f20, state != GOING ? "Partita finita" : foe == FRIEND ? NOW->side ? "Tocca al nero" : "Tocca al bianco" : human() ? "Tocca a te" : "Tocca al robot", 786, 20, WHITE, 2, 0);
+    put(frame_pic, scr, BX - 6, BY - 6);
+    draw_board();
+    put(panel, scr, PX, 68);
+    put(foe == FRIEND ? two : face[foe][mood], scr, 454, 82);
+    text(f18, foe == FRIEND ? "In due" : WHO[foe], 498, 174, WHITE, 1, 0);
+    wrapped(f16, speech, 575, 88, 188, 22, DARK);
+    text(f15, foe == FRIEND ? "Presi dal bianco" : "Hai preso", 456, 222, LILAC, 0, 0);
+    text(f15, foe == FRIEND ? "Presi dal nero" : "Ha preso", 620, 222, LILAC, 0, 0);
+    draw_taken(foe == FRIEND ? 1 : !mine, 454);
+    draw_taken(foe == FRIEND ? 0 : mine, 618);
+    if (want >= 0) {
+        text(f18, "In che cosa si trasforma?", 613, 290, (SDL_Color){255, 212, 92, 255}, 1, 0);
+        for (int i = 0; i < 4; i++) {
+            SDL_Rect r = {482 + i * 68, 322, 58, 58};
+            box(scr, r, hover == nitems ? SUN : MAUVE);
+            put(piece[(Q - i) | NOW->side << 3], scr, r.x + 4, r.y + 4);
+            add(K_PROMO, Q - i, r);
+        }
+    } else {
+        const char *t = "Che cosa faccio?", *b = "Scegli un pezzo: ti mostro dove può andare. Se non sai che cosa fare, premi Aiuto.";
+        if (state != GOING) {
+            t = state >= STALE ? "Patta" : foe == FRIEND ? "Scacco matto!" : (state == WON_WHITE) == !mine ? "Hai vinto!" : "Hai perso";
+            if (state < STALE && foe != FRIEND && (state == WON_WHITE) == !mine) { snprintf(s, sizeof s, wins[foe] == 1 ? "È la tua prima vittoria contro %s." : "Hai battuto %s %d volte.", WHO[foe], wins[foe]); b = s; }
+            else b = "Premi Annulla per provare un’altra mossa, o Ancora per ricominciare.";
+        } else if (from >= 0) {
+            int k = NOW->b[from] & 7, any = 0;
+            t = NAME[k]; b = TELL[k];
+            for (int i = 0; i < ncan; i++) if (FROM(can[i]) == from) {
+                any = 1;
+                if (k == KING && abs(TO(can[i]) - from) == 2) b = "Può fare l’arrocco: va di due caselle verso la torre, e la torre gli passa accanto.";
+                if (k == P && TO(can[i]) == NOW->ep) b = "Può mangiare al passaggio il pedone che ha appena fatto due passi.";
+            }
+            if (!any) b = in_check(NOW) ? "Non può aiutare il re, che è sotto scacco. Scegli un altro pezzo." : "Adesso non si può muovere. Scegli un altro pezzo.";
+        } else if (human() && in_check(NOW)) { t = "Scacco!"; b = "Sposta il re, metti un pezzo in mezzo, o mangia chi lo minaccia."; }
+        text(f20, t, 472, 291, (SDL_Color){255, 212, 92, 255}, 0, 0);
+        wrapped(f16, b, 472, 318, 284, 21, WHITE);
+    }
+    button(state == GOING ? B_AIUTO : B_ANCORA, 456, 406);
+    button(B_ANNULLA, 620, 406);
+}
+static void draw_menu(void)
+{
+    static const char *COL[3] = {"Bianchi", "Neri", "A caso"};
+    char s[100];
+    put(bg_plain, scr, 0, 0);
+    nitems = 0;
+    button(B_HOME, 20, 10);
+    text(f28, "Scacchi", 154, 14, WHITE, 0, 0);
+    text(f18, "Con chi vuoi giocare?", W / 2, 74, WHITE, 1, 0);
+    for (int i = 0; i < 5; i++) {
+        int x = 28 + i * 152, y = 108;
+        put(card[i == who ? 2 : hover == nitems], scr, x, y);
+        put(i == FRIEND ? two : face[i][i == who ? 2 : 0], scr, x + 24, y + 8);
+        text(f20, WHO[i], x + 68, y + 97, WHITE, 1, 0);
+        text(f15, HOW[i], x + 68, y + 121, i == who ? WHITE : LILAC, 1, 0);
+        add(K_WHO, i, (SDL_Rect){x, y, 136, 150});
+    }
+    if (who != FRIEND) {
+        for (int i = 0; i < 3; i++) {
+            int x = 78 + i * 222, y = 282, on = i == colour;
+            put(strip[on ? 2 : hover == nitems], scr, x, y);
+            if (i != 1) put(piece[KING], scr, x + (i ? 6 : 16), y + 5);
+            if (i) put(piece[KING | 8], scr, x + (i == 1 ? 16 : 36), y + 5);
+            text(f20, COL[i], x + (i == 2 ? 138 : 122), y + 18, on ? DARK : WHITE, 1, 0);
+            add(K_COLOUR, i, (SDL_Rect){x, y, 200, 60});
+        }
+        if (!wins[who]) snprintf(s, sizeof s, "Non hai ancora battuto %s", WHO[who]);
+        else snprintf(s, sizeof s, wins[who] == 1 ? "Hai battuto %s una volta" : "Hai battuto %s %d volte", WHO[who], wins[who]);
+        text(f18, s, W / 2, 360, WHITE, 1, 0);
+    } else text(f18, "Si gioca in due su questo computer, una mossa a testa.", W / 2, 300, WHITE, 1, 0);
+    if (foe >= 0 && state == GOING && n) { button(B_NUOVA, 235, 406); button(B_CONTINUA, 401, 406); }
+    else button(B_GIOCA, 315, 406);
+}
+static void draw(void)
+{
+    if (!(scr = SDL_GetWindowSurface(win))) return;
+    if (mode == MENU) draw_menu(); else draw_play();
+    fly_was.w = 0;
+    SDL_UpdateWindowSurface(win);
+}
+/* moves one piece over the board: only the squares under it are drawn again */
+static void float_piece(int q, int x, int y)
+{
+    SDL_Rect now = {x, y, SQ, SQ}, all;
+    if (!(scr = SDL_GetWindowSurface(win))) return;
+    if (fly_was.w) SDL_UnionRect(&now, &fly_was, &all); else all = now;
+    SDL_IntersectRect(&all, &(SDL_Rect){BX, BY, 8 * SQ, 8 * SQ}, &all);
+    SDL_SetClipRect(scr, &all);
+    draw_board();
+    if (q) put(piece[q], scr, x, y);
+    SDL_SetClipRect(scr, NULL);
+    SDL_UpdateWindowSurfaceRects(win, &all, 1);
+    fly_was = now;
+}
+
+/* ================================================================ input */
+static int at(int x, int y)
+{
+    for (int i = nitems - 1; i >= 0; i--) if (SDL_PointInRect(&(SDL_Point){x, y}, &items[i].r)) return i;
+    return -1;
+}
+static void go_menu(void) { stop_thinking(); fly.on = 0; from = want = -1; dragging = 0; hint = 0; mode = MENU; hover = -1; save(0); }
+static int press_btn(int b)                     /* returns 0 to leave the app */
+{
+    switch (b) {
+    case B_HOME: return 0;
+    case B_NUOVA: if (mode == PLAY) go_menu(); else begin(); break;
+    case B_GIOCA: begin(); break;
+    case B_ANCORA: who = foe; begin(); break;
+    case B_CONTINUA: mode = PLAY; hover = -1; next_turn(); break;
+    case B_ANNULLA: undo(); break;
+    case B_AIUTO:
+        if (!human() || busy) break;
+        from = want = -1; hint = 0;
+        talk("Fammi pensare…"); mood = 1; ask(1);
+        break;
+    }
+    draw();
+    return 1;
+}
+static int press(int i)
+{
+    if (i < 0) return 1;
+    int a = items[i].arg;
+    switch (items[i].kind) {
+    case K_BTN: return press_btn(a);
+    case K_WHO: who = a; break;
+    case K_COLOUR: colour = a; break;
+    case K_PROMO: { int m = MOVE(FROM(want), TO(want), a); want = -1; if (is_allowed(m)) play(m, 0); hover = -1; break; }
+    }
+    draw();
+    return 1;
+}
+/* tries to go from the chosen square to t */
+static int try_move(int t, int travel)
+{
+    if (from < 0 || !human()) return 0;
+    for (int i = 0; i < ncan; i++) if (FROM(can[i]) == from && TO(can[i]) == t) {
+        if (busy) stop_thinking();
+        if (PROMO(can[i])) { want = MOVE(from, t, 0); from = -1; hint = 0; }
+        else play(can[i], travel);
+        return 1;
+    }
+    return 0;
+}
+static void touch(int s)                        /* a click, or Enter, on a square */
+{
+    if (s < 0 || !human()) return;
+    if (want >= 0) want = -1;
+    if (from >= 0 && s != from && try_move(s, 1)) return;
+    int q = NOW->b[s];
+    from = q && q >> 3 == NOW->side && s != from ? s : -1;
+}
+static int key(SDL_KeyboardEvent *k)
+{
+    SDL_Keycode s = k->keysym.sym;
+    if (kit_key(k)) return 1;
+    int enter = s == SDLK_RETURN || s == SDLK_KP_ENTER || s == SDLK_SPACE;
+    int dx = (s == SDLK_RIGHT) - (s == SDLK_LEFT), dy = (s == SDLK_UP) - (s == SDLK_DOWN);
+    if (mode == MENU) {
+        if (k->repeat) return 1;
+        if (s == SDLK_ESCAPE) return press_btn(B_HOME);
+        if (enter) return press_btn(foe >= 0 && state == GOING && n ? B_CONTINUA : B_GIOCA);
+        if (dx) who = (who + dx + 5) % 5;
+        else if (dy && who != FRIEND) colour = (colour - dy + 3) % 3;
+        else return 1;
+        draw();
+        return 1;
+    }
+    if (dx || dy) {
+        if (dragging) return 1;
+        if (cur < 0) cur = from >= 0 ? from : turned() ? 0x64 : 0x14;
+        else { if (turned()) dx = -dx, dy = -dy; int t = cur + dx + 16 * dy; if (!EDGE(t)) cur = t; }
+        draw();
+        return 1;
+    }
+    if (k->repeat) return 1;
+    if (want >= 0) {
+        int p = s == SDLK_r || enter ? Q : s == SDLK_t ? R : s == SDLK_a ? B : s == SDLK_c ? N : 0;
+        if (s == SDLK_ESCAPE) want = -1;
+        else if (p) { int m = MOVE(FROM(want), TO(want), p); want = -1; if (is_allowed(m)) play(m, 0); }
+        draw();
+        return 1;
+    }
+    if (enter) { if (cur >= 0) { touch(cur); draw(); } return 1; }
+    if (s == SDLK_BACKSPACE || s == SDLK_z) return press_btn(B_ANNULLA);
+    if (s == SDLK_a || s == SDLK_h) return press_btn(B_AIUTO);
+    if (s == SDLK_ESCAPE) { if (from >= 0) { from = -1; dragging = 0; draw(); return 1; } return press_btn(B_NUOVA); }
+    return 1;
+}
+static void answered(int id, int m)
+{
+    if (id != job_id || !busy) return;
+    int was = busy;
+    busy = 0;
+    if (!m || !is_allowed(m)) { fprintf(stderr, "the robot found no move\n"); if (was == 1 && ncan) m = can[0]; else return; }
+    if (was == 1) { play(m, 1); return; }
+    if (mode != PLAY || !human() || want >= 0) return;
+    hint = m; from = -1; explain(m);
+    if (trace) { printf("hint %s\n", speech); fflush(stdout); }
+}
+
+int main(void)
+{
+    char s[60];
+    kit_start("Scacchi");
+    srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
+    dice = (unsigned)rand();
+    trace = getenv("EEE_TRACE") != NULL;
+    chess_start();
+    f11 = font("Rubik-Medium", 11);
+    for (int i = 0; i < NBTN; i++) { btn[i][0] = pic(BTN[i]); snprintf(s, sizeof s, "%s_f", BTN[i]); btn[i][1] = pic(s); }
+    for (int c = 0; c < 2; c++) for (int p = P; p <= KING; p++) {
+        snprintf(s, sizeof s, "scacchi_%c%c", "wb"[c], " pnbrqk"[p]); piece[p | c << 3] = pic(s);
+        strcat(s, "_s"); small[p | c << 3] = pic(s);
+    }
+    for (int i = 0; i < 4; i++) for (int m = 0; m < 4; m++) { snprintf(s, sizeof s, "scacchi_robot%d_%d", i, m); face[i][m] = pic(s); }
+    static const char *ST[3] = {"", "_h", "_on"};
+    for (int i = 0; i < 3; i++) { snprintf(s, sizeof s, "scacchi_carta%s", ST[i]); card[i] = pic(s); snprintf(s, sizeof s, "scacchi_colore%s", ST[i]); strip[i] = pic(s); }
+    two = pic("scacchi_due"); panel = pic("scacchi_pannello"); dot = pic("scacchi_punto"); ring = pic("scacchi_presa");
+    cursor_pic = pic("scacchi_cursore"); frame_pic = pic("scacchi_cornice"); bg_plain = pic("bg_plain");
+    SDL_Surface *b = SDL_ConvertSurface(bg_plain, scr->format, 0);
+    if (b) { SDL_FreeSurface(bg_plain); bg_plain = b; SDL_SetSurfaceBlendMode(b, SDL_BLENDMODE_NONE); }
+    seen = malloc(TTSIZE * sizeof *seen);
+    lock = SDL_CreateMutex(); bell = SDL_CreateCond(); answer_event = SDL_RegisterEvents(1);
+    SDL_Thread *robot = seen && lock && bell ? SDL_CreateThread(robot_thread, "robot", NULL) : NULL;
+    if (!robot) { fprintf(stderr, "no memory\n"); return 1; }
+    load();
+    printf("scacchi ready after %u ms\n", SDL_GetTicks()); fflush(stdout);
+    draw();
+    for (int on = 1; on; ) {
+        SDL_Event ev;
+        int again = 0;
+        if (SDL_WaitEventTimeout(&ev, fly.on ? 15 : 500)) do {
+            if (ev.type == answer_event) { answered(ev.user.code, (int)(intptr_t)ev.user.data1); again = 1; continue; }
+            switch (ev.type) {
+            case SDL_QUIT: on = 0; break;
+            case SDL_WINDOWEVENT: again = 1; break;
+            case SDL_KEYDOWN: on = key(&ev.key) && on; break;
+            case SDL_MOUSEMOTION: {
+                int x = ev.motion.x, y = ev.motion.y, h = at(x, y);
+                if (dragging && !(ev.motion.state & SDL_BUTTON_LMASK)) { dragging = 0; again = 1; }
+                if (dragging == 1 && abs(x - grab.x) + abs(y - grab.y) > 8) { dragging = 2; again = 1; }
+                if (h != hover && !dragging) { hover = h; again = 1; }
+                break;
+            }
+            case SDL_MOUSEBUTTONDOWN: {
+                if (ev.button.button != SDL_BUTTON_LEFT) break;
+                int q = mode == PLAY ? square_at(ev.button.x, ev.button.y) : -1;
+                if (q >= 0) {
+                    int same = q == from;
+                    cur = -1;
+                    if (!same) touch(q);
+                    if (from == q) { dragging = 1; again_on = same; grab = (SDL_Point){ev.button.x, ev.button.y}; }
+                    again = 1;
+                    break;
+                }
+                on = press(at(ev.button.x, ev.button.y)) && on;
+                again = on;
+                hover = at(ev.button.x, ev.button.y);
+                break;
+            }
+            case SDL_MOUSEBUTTONUP:
+                if (ev.button.button != SDL_BUTTON_LEFT || !dragging) break;
+                if (dragging == 2) { int q = square_at(ev.button.x, ev.button.y); if (q != from && !try_move(q, 0)) from = -1; }
+                else if (again_on) from = -1;            /* a second click on the same piece puts it down */
+                dragging = 0; hover = at(ev.button.x, ev.button.y);
+                again = 1;
+                break;
+            }
+        } while (on && SDL_PollEvent(&ev));
+        if (!on) break;
+        if (again) draw();
+        if (mode == PLAY && fly.on) {
+            int x0, y0, x1, y1;
+            Uint32 t = SDL_GetTicks() - fly.t;
+            spot(fly.from, &x0, &y0); spot(fly.to, &x1, &y1);
+            if (t >= 260) { fly.on = 0; draw(); }
+            else { double k = t / 260.0; k = k * k * (3 - 2 * k); float_piece(fly.q, (int)lround(x0 + (x1 - x0) * k), (int)lround(y0 + (y1 - y0) * k)); }
+        } else if (mode == PLAY && dragging == 2 && from >= 0) {
+            int x, y;
+            SDL_GetMouseState(&x, &y);
+            float_piece(NOW->b[from], SDL_max(BX, SDL_min(BX + 7 * SQ, x - 25)), SDL_max(BY, SDL_min(BY + 7 * SQ, y - 25)));
+        }
+    }
+    stop_thinking();
+    save(1);
+    SDL_LockMutex(lock); quitting = 1; SDL_CondSignal(bell); SDL_UnlockMutex(lock);
+    SDL_WaitThread(robot, NULL);
+    return 0;
+}

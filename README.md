@@ -14,7 +14,9 @@ There is no desktop. The computer starts straight into a launcher where every pl
 |---|---|
 | ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes and stickers | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model |
 | ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them |
-| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording and a music staff | ![A planet](docs/images/planet-creare.png) **More to come**: apps that are not ready yet show "in arrivo" |
+| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording and a music staff | ![Scacchi](docs/images/scacchi.png) **Scacchi**: chess against four robots, with hints that explain why, or for two players |
+
+More apps are planned. The ones that are not ready yet are already on their planet, marked "in arrivo" ("coming soon").
 
 ## What makes it different
 
