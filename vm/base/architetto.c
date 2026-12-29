@@ -1,4 +1,4 @@
-/* Architetto: draw the plan of a house on a grid, then see it as a model from a fixed angle.
+/* Architetto: draw the plan of a house or a castle on a grid, then see it as a model from a fixed angle.
    Nothing moves by itself: the picture is made again only after a change, so a slow computer is enough. */
 #include "kit.h"
 #include <stddef.h>
@@ -19,13 +19,14 @@
 
 typedef struct { Uint8 type, level, x, y, rot; } Piece;     /* x,y in half metres; level 2 is on the roof */
 typedef struct {
-    Uint8 bal[GY][GX], shape[2], dir[2], rail, spare[11], tag[8];   /* balconies and roof shapes; TAG says that this part is there */
+    Uint8 bal[GY][GX], shape[2], dir[2], rail, ctop, cstone, croof, cflag, moat, spare[6], tag[8];   /* balconies and roof shapes; TAG says that this part is there */
     Uint8 cell[2][GY][GX], paint[2][GY][GX];                /* floor (0 = no room) and wall colour */
     Uint8 h[2][GY + 1][GX], v[2][GY][GX + 1];               /* on the grid lines: 0, WALL, DOOR, WINDOW */
     Uint8 ext[2], roof[2], n;
     Piece it[MAXIT];
 } House;                                                    /* only bytes: saved exactly as it is, so new things go in front: old houses start at "cell" */
 #define TAG "CASA-02"
+#define CTAG "CAST-01"                         /* the same block, but it holds a castle */
 #define OLDPART offsetof(House, cell)
 enum { NONE, WALL, DOOR, WINDOW };
 
@@ -36,21 +37,22 @@ typedef struct {                                            /* the house as seen
     Piece it[MAXIT];
 } View;
 
-enum { STANZA, MURO, PORTA, FINESTRA, MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA, NTOOL };
+enum { STANZA, MURO, PORTA, FINESTRA, MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA, CMURA, CTORRI, CPORTE, CFOSSATO, NTOOL };
 enum { B_HOME, B_ANNULLA, B_RIFAI, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, NBTN };
-enum { K_NONE, K_BTN, K_TOOL, K_MODE, K_LEVEL, K_TURN, K_MORE, K_FLOOR, K_COLOR, K_ROOF, K_PICK, K_WORK, K_NEW, K_SPIN, K_TAB, K_SHAPE, K_RAIL, K_WHICH, K_ONROOF };
-enum { ID_CELL = 1, ID_ITEM, ID_H, ID_V, ID_EXT, ID_ROOF };
+enum { K_NONE, K_BTN, K_TOOL, K_MODE, K_LEVEL, K_TURN, K_MORE, K_FLOOR, K_COLOR, K_ROOF, K_PICK, K_WORK, K_NEW, K_SPIN, K_TAB, K_SHAPE, K_RAIL, K_WHICH, K_ONROOF, K_TOP, K_ALLTOP, K_GATEK, K_MOAT, K_PAIR, K_PART, K_CCOL };
+enum { ID_CELL = 1, ID_ITEM, ID_H, ID_V, ID_EXT, ID_ROOF, ID_NODE };
 #define ID(k, l, i) ((Uint32)(k) << 24 | (Uint32)(l) << 16 | (Uint32)(i))
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 
-static const char *TOOL[NTOOL] = {"Stanza", "Muro", "Porta", "Finestra", "Mobili", "Giardino", "Pavimento", "Colore", "Tetto", "Balcone", "Sposta", "Gomma"};
+static const char *TOOL[NTOOL] = {"Stanza", "Muro", "Porta", "Finestra", "Mobili", "Giardino", "Pavimento", "Colore", "Tetto", "Balcone", "Sposta", "Gomma", "Mura", "Torri", "Porte", "Fossato"};
 static const char *ICON[NTOOL] = {"a_stanza", "a_muro", "a_porta", "a_finestra", "a_mobili", "a_giardino", "a_pavimento", "a_colore", "a_tetto", "a_balcone", "a_sposta", "a_gomma"};
 static const char *HELP[NTOOL] = {"Trascina sul foglio per fare una stanza.", "Trascina lungo le righe per fare un muro.", "Clicca su un muro per mettere una porta.",
     "Clicca su un muro per mettere una finestra.", "", "", "Clicca su una stanza.", "Clicca su una stanza o sui muri fuori.", "", "Scegli la ringhiera.",
     "Clicca una cosa per girarla, trascinala per spostarla.", "Clicca su una cosa per toglierla."};
 static const int INPLAN[] = {STANZA, MURO, PORTA, FINESTRA, BALCONE, MOBILI, GIARDINO, SPOSTA, GOMMA};
 static const int INMODEL[] = {MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA};
+static const int CPLAN[] = {CMURA, CTORRI, CPORTE, CFOSSATO, MOBILI, GIARDINO, COLORE, SPOSTA, GOMMA};      /* the same for a castle; in the model without the first */
 static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
 
 #define NCOL 16
@@ -184,10 +186,67 @@ static void parabola(void) { B(.2, .2, 0, .28, .28, .5, IRON); O(.25, .25, .66, 
 static void bandiera(void) { B(.1, .23, 0, .15, .28, 1.5, SNOW); B(.15, .24, 1.1, .3, .27, 1.45, 0x34b257); B(.3, .24, 1.1, .45, .27, 1.45, SNOW); B(.45, .24, 1.1, .6, .27, 1.45, 0xe23c36); O(.125, .255, 1.54, .04, SUN); }
 static void nido(void) { B(.15, .15, 0, .85, .85, .2, 0xa8742f); B(.27, .27, .2, .73, .73, .21, 0x6b4320); O(.4, .6, .3, .1, SNOW); O(.6, .5, .3, .1, SNOW); B(.44, .4, .2, .48, .44, .5, 0xff7a3d); O(.46, .42, .62, .16, SNOW); B(.5, .5, .6, .56, .56, .95, SNOW); O(.53, .53, 1, .08, SNOW); B(.52, .58, .96, .56, .78, 1, 0xff7a3d); }
 
+/* ---- for the castles. CS, CT and CF are "the colour of the stones, roofs and flags of this castle" */
+#define CS 0x1000000
+#define CT 0x2000000
+#define CF 0x3000000
+enum { TUBE = POINT + 1, CONE, BRICK, MERLI, WIN, GATE_, HOLE, FLAG_ };      /* round wall, pointed roof, stone block, block with battlements, then flat things on a wall: window, door, dark opening; flag */
+#define SKIN 0xffd2a6
+static void person(float x, float y, Uint32 c, Uint32 legs_)
+{
+    B(x - .09, y - .06, 0, x + .09, y + .06, .26, legs_); B(x - .12, y - .08, .26, x + .12, y + .08, .56, c);
+    B(x - .17, y - .05, .3, x - .12, y + .05, .54, c); B(x + .12, y - .05, .3, x + .17, y + .05, .54, c); O(x, y, .67, .11, SKIN);
+}
+static void palazzo(void) { P(BRICK, .1, .1, 0, 2.9, 1.9, 1.7, CS); P(RIDGEX, 0, 0, 1.7, 3, 2, 2.65, CT); P(GATE_, 1.22, 1.9, 0, 1.78, 1.91, .82, WOOD); for (int i = 0; i < 4; i++) P(WIN, .3 + i * .67, 1.9, 1.05, .59 + i * .67, 1.91, 1.52, 0); P(WIN, .45, 1.9, .3, .74, 1.91, .75, 0); P(WIN, 2.26, 1.9, .3, 2.55, 1.91, .75, 0);
+    for (int i = 0; i < 2; i++) { P(WIN, 2.9, .45 + i * .8, 1.05, 2.91, .75 + i * .8, 1.52, 0); P(WIN, 2.9, .45 + i * .8, .3, 2.91, .75 + i * .8, .75, 0); } P(FLAG_, .47, .97, 2.6, .53, 1.03, 3.2, CF); }
+static void mastio(void) { P(BRICK, .15, .15, 0, 1.85, 1.85, 2.3, CS); P(MERLI, .06, .06, 2.3, 1.94, 1.94, 2.45, CS); P(GATE_, .75, 1.85, 0, 1.25, 1.86, .8, WOOD); for (int i = 0; i < 2; i++) { P(WIN, .42 + i * .86, 1.85, 1.4, .72 + i * .86, 1.86, 1.88, 0); P(WIN, 1.85, .42 + i * .86, 1.4, 1.86, .72 + i * .86, 1.88, 0); P(HOLE, 1.85, .5 + i * .86, .6, 1.86, .62 + i * .86, .95, 0); } P(FLAG_, .97, .97, 2.45, 1.03, 1.03, 3.2, CF); }
+static void torrione(void) { P(TUBE, .15, .15, 0, 1.35, 1.35, 2.4, CS); P(TUBE, .06, .06, 2.4, 1.44, 1.44, 2.56, CS); P(CONE, 0, 0, 2.56, 1.5, 1.5, 3.9, CT); P(GATE_, .55, 1.35, 0, .95, 1.36, .7, WOOD); P(HOLE, .69, 1.35, 1.1, .81, 1.36, 1.5, 0); P(HOLE, 1.35, .69, 1.6, 1.36, .81, 2, 0); P(HOLE, .69, 1.35, 1.8, .81, 1.36, 2.2, 0); }
+static void cappella(void) { P(BRICK, .5, .15, 0, 1.95, 1.35, 1.05, CS); P(RIDGEX, .45, .05, 1.05, 2, 1.45, 1.7, CT); P(BRICK, .05, .42, 0, .6, 1.08, 1.75, CS); P(POINT, 0, .37, 1.75, .65, 1.13, 2.6, CT); O(.325, .75, 2.64, .06, SUN); for (int i = 0; i < 3; i++) P(WIN, .7 + i * .42, 1.35, .35, .92 + i * .42, 1.36, .82, 0); P(GATE_, .19, 1.08, 0, .46, 1.09, .6, WOOD); P(HOLE, .25, 1.08, 1.2, .4, 1.09, 1.55, 0); P(WIN, 1.95, .55, .3, 1.96, .95, .9, 0); }
+static void casaborgo(void) { B(.15, .15, 0, 1.35, 1.35, .95, 0xfff1d6); for (int i = 0; i < 3; i++) { B(.15 + i * .56, 1.35, 0, .23 + i * .56, 1.37, .95, DWOOD); B(1.35, .15 + i * .56, 0, 1.37, .23 + i * .56, .95, DWOOD); } B(.15, 1.35, .47, 1.35, 1.37, .54, DWOOD); B(1.35, .15, .47, 1.37, 1.35, .54, DWOOD); P(GATE_, .33, 1.37, 0, .63, 1.38, .66, WOOD); P(WIN, .92, 1.37, .56, 1.16, 1.38, .88, 0); P(WIN, 1.37, .35, .56, 1.38, .6, .88, 0); P(RIDGEX, .02, .02, .95, 1.48, 1.48, 1.75, 0xe0ac4c); B(.3, .5, 1.3, .5, .7, 1.9, STONE); }
+static void stalla(void) { B(.1, .15, 0, 1.9, 1.35, .9, 0xb8763a); B(.12, 1.35, .42, .7, 1.36, .48, DWOOD); P(HOLE, .8, 1.35, 0, 1.5, 1.36, .78, 0); B(.86, 1.36, 0, 1.44, 1.37, .3, 0xffd45c); B(1.9, .4, .3, 1.91, 1.1, .36, DWOOD); P(RIDGEX, 0, 0, .9, 2, 1.5, 1.6, 0x8a5a2b); O(.35, 1.4, .1, .1, 0xffd45c); }
+static void mulino(void) { P(TUBE, .3, .2, 0, 1.2, 1.1, 1.6, 0xfff1d6); P(CONE, .2, .1, 1.6, 1.3, 1.2, 2.3, CT); P(GATE_, .6, 1.1, 0, .9, 1.11, .6, WOOD); B(.72, 1.25, .75, .78, 1.28, 2.35, DWOOD); B(0, 1.25, 1.52, 1.5, 1.28, 1.58, DWOOD); B(.78, 1.26, 1.78, .98, 1.28, 2.33, SNOW); B(.52, 1.26, .78, .72, 1.28, 1.33, SNOW); B(.92, 1.26, 1.32, 1.47, 1.28, 1.52, SNOW); B(.03, 1.26, 1.58, .58, 1.28, 1.78, SNOW); B(.69, 1.1, 1.49, .81, 1.32, 1.61, IRON); }
+static void vedetta(void) { for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) B(.12 + i * .66, .12 + j * .66, 0, .22 + i * .66, .22 + j * .66, 2.1, DWOOD); B(.05, .05, 1.3, .95, .95, 1.38, WOOD); B(.05, .05, 1.38, .95, .1, 1.62, WOOD); B(.05, .1, 1.38, .1, .95, 1.62, WOOD); B(.9, .1, 1.38, .95, .95, 1.62, WOOD); B(.1, .9, 1.38, .9, .95, 1.62, WOOD); P(POINT, 0, 0, 2.1, 1, 1, 2.6, CT); for (int i = 0; i < 5; i++) B(.32, .96, .12 + i * .25, .68, 1, .18 + i * .25, WOOD); P(FLAG_, .48, .48, 2.55, .52, .52, 3.1, CF); }
+static void pozzo(void) { P(TUBE, .2, .2, 0, .8, .8, .34, STONE); P(TUBE, .28, .28, .34, .72, .72, .345, 0x2f6d9e); B(.16, .47, 0, .22, .53, .95, DWOOD); B(.78, .47, 0, .84, .53, .95, DWOOD); B(.22, .48, .78, .78, .52, .82, WOOD); B(.44, .44, .5, .56, .56, .62, WOOD); P(RIDGEX, .06, .16, .95, .94, .84, 1.25, 0xc4623e); }
+static void mercato(void) { B(.1, .3, 0, 1.4, .85, .42, WOOD); B(.06, .26, .42, 1.44, .9, .48, 0xdba35a); static const Uint32 C[4] = {0xe23c36, 0xff8a2b, 0x9be05a, 0xffd45c}; for (int i = 0; i < 4; i++) O(.24 + i * .34, .6, .55, .09, C[i]); B(.08, .1, 0, .14, .16, 1.25, DWOOD); B(1.36, .1, 0, 1.42, .16, 1.25, DWOOD); B(.08, .84, .48, .14, .9, 1.1, DWOOD); B(1.36, .84, .48, 1.42, .9, 1.1, DWOOD); for (int i = 0; i < 5; i++) B(.02 + i * .292, .02, 1.2, .312 + i * .292, .98, 1.26, i & 1 ? SNOW : CF); }
+static void statua(void) { B(.1, .1, 0, .9, .9, .14, STONE); B(.22, .22, .14, .78, .78, .5, 0xd8d3e2); B(.4, .42, .5, .6, .58, .8, STONE); B(.36, .4, .8, .64, .6, 1.14, STONE); O(.5, .5, 1.26, .13, STONE); B(.64, .46, .55, .69, .54, 1.5, 0xd8d3e2); B(.4, .78, .24, .6, .79, .4, SUN); }
+static void trono(void) { B(.02, .02, 0, .48, .48, .1, STONE); B(.08, .06, .1, .42, .14, .95, SUN); B(.08, .14, .1, .42, .42, .36, SUN); B(.12, .14, .36, .38, .4, .42, 0xe23c36); B(.13, .14, .45, .37, .15, .85, 0xe23c36); O(.11, .1, .98, .045, 0xe23c36); O(.39, .1, .98, .045, 0xe23c36); }
+static void falo(void) { B(.05, .2, 0, .45, .28, .1, DWOOD); B(.2, .05, .02, .28, .45, .12, 0x6b4320); P(CONE, .1, .1, .1, .4, .4, .62, 0xff7a2b); P(CONE, .16, .2, .1, .38, .42, .42, SUN); }
+static void barili(void) { P(TUBE, .06, .06, 0, .46, .46, .5, WOOD); P(TUBE, .05, .05, .16, .47, .47, .2, DWOOD); P(TUBE, .54, .06, 0, .94, .46, .5, WOOD); P(TUBE, .53, .05, .16, .95, .47, .2, DWOOD); P(TUBE, .3, .06, .5, .7, .46, .95, 0xdba35a); }
+static void carro(void) { B(.1, .2, .28, 1.2, .8, .36, WOOD); B(.1, .2, .36, 1.2, .25, .58, 0xdba35a); B(.1, .25, .36, .15, .8, .58, 0xdba35a); O(.45, .5, .55, .2, 0xffd45c); O(.8, .5, .52, .18, 0xf0bc48); B(.1, .75, .36, 1.2, .8, .52, 0xdba35a); B(1.2, .4, .3, 1.95, .45, .35, DWOOD); B(1.2, .58, .3, 1.95, .63, .35, DWOOD); O(.42, .88, .22, .2, DWOOD); O(.42, .9, .22, .13, WOOD); O(.95, .88, .22, .2, DWOOD); O(.95, .9, .22, .13, WOOD); }
+static void torcia(void) { P(TUBE, .17, .17, 0, .33, .33, .85, IRON); P(TUBE, .1, .1, .85, .4, .4, .95, IRON); P(CONE, .12, .12, .95, .38, .38, 1.4, 0xff7a2b); }
+static void fucina(void) { P(BRICK, .1, .1, 0, 1.4, .7, .5, 0x8f95ad); P(BRICK, .1, .1, .5, .7, .6, 1.5, 0x8f95ad); P(HOLE, .22, .7, .1, .58, .71, .44, 0); B(.8, .2, .5, 1.3, .6, .54, 0xff7a2b); P(TUBE, .85, .85, 0, 1.2, 1.2, .28, DWOOD); B(.8, .92, .28, 1.3, 1.12, .42, IRON); B(.2, 1, 0, .4, 1.2, .3, WOOD); }
+static void cavaliere(void) { person(.25, .22, CF, IRON); O(.25, .22, .67, .125, 0xc3cbe2); B(.18, .32, .62, .32, .35, .68, NIGHT); B(.23, .2, .78, .27, .24, .92, CT); B(.4, .24, 0, .43, .27, 1.05, WOOD); P(CONE, .375, .215, 1.02, .455, .295, 1.2, 0xc3cbe2); B(.06, .3, .22, .24, .33, .5, 0xc3cbe2); }
+static void arciere(void) { person(.25, .22, 0x34b257, 0x8a5a2b); P(CONE, .13, .1, .7, .37, .34, .92, 0x25834a); B(.42, .28, .2, .45, .31, .8, DWOOD); B(.38, .3, .2, .42, .32, .25, DWOOD); B(.38, .3, .75, .42, .32, .8, DWOOD); }
+static void re(void) { person(.25, .22, 0xe23c36, 0x4b2e63); B(.11, .08, .05, .39, .14, .58, 0x8b5cf0); O(.25, .25, .6, .07, SNOW); P(MERLI, .15, .12, .76, .35, .32, .82, SUN); B(.41, .26, 0, .44, .29, .8, SUN); O(.425, .275, .84, .045, 0xe23c36); }
+static void regina(void) { P(CONE, .05, .03, 0, .45, .43, .75, 0xf078b4); O(.25, .22, .67, .11, SKIN); B(.15, .08, .42, .35, .15, .78, 0x8a5a2b); P(CONE, .16, .12, .78, .34, .3, .98, SUN); }
+static void mago(void) { P(CONE, .05, .03, 0, .45, .43, .85, 0x2f6df4); O(.25, .22, .67, .11, SKIN); O(.25, .3, .56, .08, SNOW); P(CONE, .08, .05, .72, .42, .39, 1.25, 0x2f6df4); B(.43, .3, 0, .46, .33, .95, DWOOD); O(.445, .315, .99, .05, SUN); }
+static void giullare(void) { person(.25, .22, 0xffc52b, 0xe23c36); B(.25, .3, .26, .37, .305, .56, 0x34b257); P(CONE, .08, .12, .72, .26, .3, .98, 0xe23c36); P(CONE, .24, .12, .72, .42, .3, .98, 0x34b257); O(.12, .4, .72, .045, 0x2f9df4); O(.38, .4, .8, .045, 0xe23c36); }
+static void horse(Uint32 c) { for (int i = 0; i < 4; i++) B(.2 + i / 2 * .42, .14 + i % 2 * .14, 0, .28 + i / 2 * .42, .22 + i % 2 * .14, .32, c == 0xf4f1fa ? 0xd8d0e6 : 0x9c6334); B(.16, .13, .3, .74, .37, .56, c); B(.66, .17, .5, .82, .33, .84, c); B(.76, .18, .7, .98, .32, .86, c); B(.6, .22, .56, .68, .28, .92, 0x4b2e1a); B(.08, .22, .2, .16, .28, .54, 0x4b2e1a); }
+static void cavallo(void) { horse(0xb8763a); }
+static void acavallo(void) { horse(0xf4f1fa); B(.3, .11, .34, .56, .39, .58, CF); B(.34, .15, .58, .52, .35, .92, CF); O(.43, .25, 1.03, .12, 0xc3cbe2); B(.41, .23, 1.13, .45, .27, 1.28, CT); B(.1, .4, .68, 1.2, .44, .72, SNOW); }
+static void fantasma(void) { P(CONE, .03, .03, .06, .47, .47, .75, SNOW); O(.25, .25, .6, .15, SNOW); B(.02, .3, .32, .12, .38, .4, SNOW); B(.38, .3, .32, .48, .38, .4, SNOW); O(.2, .39, .64, .032, NIGHT); O(.31, .39, .64, .032, NIGHT); }
+static void drago(void) { O(.25, .75, .12, .1, 0x34a05c); O(.42, .75, .18, .15, 0x34a05c); O(.62, .75, .28, .21, 0x34a05c); O(.95, .75, .42, .33, 0x3cb868); O(1.02, .86, .32, .22, 0xffe07a); O(1.3, .75, .72, .2, 0x3cb868); O(1.42, .75, 1, .17, 0x3cb868); O(1.62, .75, 1.08, .19, 0x3cb868); O(1.82, .78, 1.03, .12, 0x4cd07c); O(1.66, .92, 1.16, .045, NIGHT); P(CONE, 1.42, .62, 1.2, 1.54, .74, 1.42, SUN); P(CONE, 1.42, .8, 1.2, 1.54, .92, 1.42, SUN);
+    B(.7, .02, .62, 1.05, .5, .68, 0xff8a2b); B(.6, .02, .68, .78, .4, 1.05, 0xffb36b); B(.7, 1, .62, 1.05, 1.48, .68, 0xff8a2b); B(.6, 1.1, .68, .78, 1.48, 1.05, 0xffb36b); B(.68, .95, 0, .9, 1.15, .18, 0x2f9a55); B(1.1, .95, 0, 1.32, 1.15, .18, 0x2f9a55); for (int i = 0; i < 3; i++) P(CONE, .56 + i * .25, .69, .5 + i * .16, .68 + i * .25, .81, .78 + i * .14, SUN); P(CONE, 1.9, .7, .94, 1.98, .84, 1.06, 0xff7a2b); }
+static void catapulta(void) { for (int i = 0; i < 4; i++) O(.3 + i / 2 * .9, .14 + i % 2 * .72, .15, .14, DWOOD); B(.1, .2, .16, 1.4, .3, .26, WOOD); B(.1, .7, .16, 1.4, .8, .26, WOOD); B(.8, .22, .26, .88, .3, .8, WOOD); B(.8, .7, .26, .88, .78, .8, WOOD); B(.78, .22, .8, .9, .78, .88, DWOOD); for (int i = 0; i < 6; i++) B(1.12 - i * .19, .46, .32 + i * .14, 1.31 - i * .19, .54, .46 + i * .14, 0xdba35a); O(.2, .5, 1.18, .14, IRON); B(1.2, .3, .16, 1.3, .7, .3, DWOOD); }
+static void cannone(void) { B(.1, .12, .1, .7, .38, .22, WOOD); O(.25, .08, .14, .12, DWOOD); O(.25, .42, .14, .12, DWOOD); O(.2, .25, .36, .13, IRON); for (int i = 0; i < 4; i++) B(.2 + i * .17, .15, .26 + i * .03, .39 + i * .17, .35, .46 + i * .03, i == 3 ? 0x6a6f8e : IRON); }
+static void ariete(void) { for (int i = 0; i < 4; i++) O(.35 + i / 2 * 1.1, .12 + i % 2 * .76, .14, .13, DWOOD); B(.15, .15, .14, 1.7, .85, .22, WOOD); B(.05, .42, .4, 1.85, .58, .56, 0xb8763a); B(1.8, .38, .36, 2, .62, .6, IRON); for (int i = 0; i < 4; i++) B(.2 + i / 2 * 1.35, .15 + i % 2 * .64, .22, .28 + i / 2 * 1.35, .21 + i % 2 * .64, .85, DWOOD); P(RIDGEX, .08, .04, .85, 1.75, .96, 1.25, 0x8a5a2b); }
+static void torremobile(void) { for (int i = 0; i < 4; i++) O(.25 + i / 2 * 1, .14 + i % 2 * 1.22, .14, .14, DWOOD); B(.12, .15, .12, 1.38, 1.35, 1.9, 0xb8763a); for (int i = 0; i < 4; i++) { B(.12, 1.35, .3 + i * .42, 1.38, 1.36, .35 + i * .42, DWOOD); B(1.38, .15, .3 + i * .42, 1.39, 1.35, .35 + i * .42, DWOOD); } P(HOLE, .55, 1.36, 1.2, .95, 1.37, 1.7, 0); P(MERLI, .06, .09, 1.9, 1.44, 1.41, 2.02, 0xb8763a); P(FLAG_, .72, .72, 2.02, .78, .78, 2.7, CF); }
+static void campo(void) { P(TUBE, .12, .12, 0, .88, .88, .5, SNOW); P(CONE, .02, .02, .5, .98, .98, 1.2, CF); P(HOLE, .38, .88, 0, .62, .89, .42, 0); P(FLAG_, .48, .48, 1.15, .52, .52, 1.6, SUN); }
+static void bersaglio(void) { B(.08, .12, 0, .14, .18, .9, WOOD); B(.36, .12, 0, .42, .18, .9, WOOD); O(.25, .2, .62, .23, SNOW); O(.25, .22, .62, .17, 0xe23c36); O(.25, .24, .62, .11, SNOW); O(.25, .26, .62, .055, 0xe23c36); }
+static void armi(void) { B(.05, .15, 0, .12, .35, .6, DWOOD); B(.88, .15, 0, .95, .35, .6, DWOOD); B(.05, .22, .5, .95, .28, .56, WOOD); for (int i = 0; i < 3; i++) { float x = .22 + i * .1; B(x, .3, .05, x + .04, .33, i & 1 ? 1.05 : .95, WOOD); P(CONE, x - .02, .285, i & 1 ? 1.03 : .93, x + .06, .345, i & 1 ? 1.2 : 1.1, 0xc3cbe2); } B(.58, .3, .1, .82, .34, .46, CF); B(.68, .34, .1, .72, .345, .46, SUN); B(.58, .34, .28, .82, .345, .32, SUN); }
+static void stendardo(void) { B(.2, .2, 0, .3, .3, .08, STONE); P(FLAG_, .23, .23, .08, .27, .27, 1.7, CF); }
+static void palizzata(void) { for (int i = 0; i < 5; i++) { B(.02 + i * .2, .14, 0, .18 + i * .2, .3, .8, i & 1 ? WOOD : 0xb8763a); P(POINT, .02 + i * .2, .14, .8, .18 + i * .2, .3, 1, 0xdba35a); } B(0, .3, .4, 1, .34, .48, DWOOD); }
+static void palle(void) { for (int i = 0; i < 4; i++) O(.14 + i % 2 * .22, .14 + i / 2 * .22, .11, .11, IRON); O(.25, .25, .29, .11, IRON); }
+static void barca(void) { B(.15, .08, .02, 1.3, .42, .2, WOOD); B(1.3, .16, .1, 1.46, .34, .28, WOOD); B(.04, .16, .1, .15, .34, .3, WOOD); B(.25, .14, .2, 1.2, .36, .21, DWOOD); B(.7, .23, .2, .74, .27, 1.3, DWOOD); B(.74, .24, .5, 1.12, .26, 1.2, SNOW); B(.32, .24, .6, .7, .26, 1.1, SNOW); B(.86, .26, .72, 1, .265, .98, CF); }
+static void cigno(void) { O(.2, .25, .1, .15, SNOW); O(.1, .25, .17, .08, 0xe9e3f3); B(.3, .21, .1, .36, .29, .46, SNOW); O(.34, .25, .5, .07, SNOW); B(.39, .22, .46, .49, .28, .5, 0xff8a2b); O(.36, .3, .52, .018, NIGHT); }
+static void mostro(void) { O(.2, .25, .12, .13, 0x2f9a77); O(.58, .25, .12, .2, 0x2f9a77); O(1.02, .25, .1, .2, 0x2f9a77); B(1.24, .19, 0, 1.38, .31, .62, 0x3cb890); O(1.33, .25, .68, .14, 0x3cb890); O(1.44, .27, .64, .08, 0x57d6ab); O(1.36, .37, .73, .035, NIGHT); P(CONE, .52, .2, .3, .64, .3, .45, SUN); P(CONE, .96, .2, .28, 1.08, .3, .43, SUN); }
+static void ninfee(void) { B(.05, .08, 0, .26, .26, .02, GREEN1); B(.24, .26, 0, .45, .44, .02, GREEN2); O(.16, .17, .06, .055, 0xff8fd0); }
+static void coccodrillo(void) { B(.35, .14, .02, 1, .36, .16, 0x5f9a3a); B(.05, .2, .02, .35, .3, .1, 0x5f9a3a); B(1, .17, .02, 1.42, .33, .12, 0x6fb043); B(1.05, .33, .06, 1.4, .335, .09, SNOW); O(1.02, .2, .18, .05, SUN); O(1.02, .31, .18, .05, SUN); for (int i = 0; i < 4; i++) B(.4 + i * .15, .22, .16, .48 + i * .15, .28, .22, 0x47782a); }
+
 enum { R_LIV = 1, R_BED, R_KIT, R_BATH, R_STUDY };          /* what a piece says about its room */
-enum { FLAT = 1, OUT = 2, ONROOF = 4, SLOPE = 8 };          /* lies on the floor; only outside; stands on the roof; lies on its slope */
-enum { C_LIV, C_BED, C_KIT, C_BATH, C_MORE, C_PLANT, C_PLAY, C_GARDEN, C_ROOF, NCAT };
-static const char *CAT[NCAT] = {"Soggiorno", "Camera", "Cucina", "Bagno", "Altro", "Piante", "Giochi", "Giardino", "Sul tetto"};
+enum { FLAT = 1, OUT = 2, ONROOF = 4, SLOPE = 8, WET = 16 };         /* lies on the floor; only outside; stands on the roof; lies on its slope; swims in the moat */
+enum { C_LIV, C_BED, C_KIT, C_BATH, C_MORE, C_PLANT, C_PLAY, C_GARDEN, C_ROOF, C_CBUILD, C_COURT, C_PEOPLE, C_WAR, C_WATER, C_CPLANT, NCAT };
+static const char *CAT[NCAT] = {"Soggiorno", "Camera", "Cucina", "Bagno", "Altro", "Piante", "Giochi", "Giardino", "Sul tetto", "Edifici", "Cortile", "Gente", "Battaglia", "Acqua", "Piante"};
 typedef struct { const char *name; Uint8 w, l, flags, room; void (*make)(void); Uint8 cat; } Kind;
 static const Kind KIND[] = {                    /* saved houses keep the number of a piece: new ones only at the end */
     {"Divano", 4, 2, 0, R_LIV, divano, C_LIV}, {"Poltrona", 2, 2, 0, R_LIV, poltrona, C_LIV}, {"Tavolo", 3, 2, 0, 0, tavolo, C_KIT}, {"Sedia", 1, 1, 0, 0, sedia, C_KIT}, {"Tappeto", 4, 3, FLAT, 0, tappeto, C_LIV},
@@ -204,7 +263,12 @@ static const Kind KIND[] = {                    /* saved houses keep the number 
     {"Palma", 2, 2, OUT, 0, palma, C_PLANT}, {"Melo", 2, 2, OUT, 0, melo, C_PLANT}, {"Ciliegio", 2, 2, OUT, 0, ciliegio, C_PLANT}, {"Siepe", 2, 1, 0, 0, siepe, C_PLANT}, {"Orto", 3, 2, OUT, 0, orto, C_PLANT}, {"Girasoli", 1, 1, 0, 0, girasoli, C_PLANT}, {"Cactus", 1, 1, 0, 0, cactus, C_PLANT}, {"Fioriera", 2, 1, 0, 0, fioriera, C_PLANT},
     {"Scivolo", 5, 2, OUT, 0, scivolo, C_PLAY}, {"Sabbiera", 3, 3, OUT, 0, sabbiera, C_PLAY}, {"Canestro", 2, 2, OUT, 0, canestro, C_PLAY}, {"Trampolino", 4, 4, OUT, 0, salterello, C_PLAY}, {"Casetta", 3, 3, OUT, 0, casetta, C_PLAY}, {"Porta calcio", 4, 2, OUT, 0, porta_calcio, C_PLAY}, {"Bicicletta", 3, 1, 0, 0, bici, C_PLAY}, {"Cuccia", 2, 2, OUT, 0, cuccia, C_PLAY},
     {"Laghetto", 4, 3, OUT | FLAT, 0, laghetto, C_GARDEN}, {"Muretto", 2, 1, OUT, 0, muretto, C_GARDEN}, {"Cancello", 4, 1, OUT, 0, cancello, C_GARDEN}, {"Tavolo fuori", 3, 3, 0, 0, tavolo_fuori, C_GARDEN}, {"Sdraio", 1, 3, 0, 0, sdraio, C_GARDEN}, {"Ombrellone", 3, 3, 0, 0, ombrellone, C_GARDEN}, {"Barbecue", 2, 1, 0, 0, barbecue, C_GARDEN}, {"Fontana", 3, 3, OUT, 0, fontana, C_GARDEN}, {"Lampione", 1, 1, OUT, 0, lampione, C_GARDEN}, {"Gazebo", 5, 5, OUT, 0, gazebo, C_GARDEN},
-    {"Comignolo", 1, 1, ONROOF, 0, comignolo, C_ROOF}, {"Pannelli solari", 4, 2, ONROOF | SLOPE, 0, pannelli, C_ROOF}, {"Lucernario", 2, 2, ONROOF | SLOPE, 0, lucernario, C_ROOF}, {"Abbaino", 2, 2, ONROOF, 0, abbaino, C_ROOF}, {"Antenna", 1, 1, ONROOF, 0, antenna, C_ROOF}, {"Parabola", 1, 1, ONROOF, 0, parabola, C_ROOF}, {"Bandiera", 1, 1, ONROOF, 0, bandiera, C_ROOF}, {"Nido", 2, 2, ONROOF, 0, nido, C_ROOF}};
+    {"Comignolo", 1, 1, ONROOF, 0, comignolo, C_ROOF}, {"Pannelli solari", 4, 2, ONROOF | SLOPE, 0, pannelli, C_ROOF}, {"Lucernario", 2, 2, ONROOF | SLOPE, 0, lucernario, C_ROOF}, {"Abbaino", 2, 2, ONROOF, 0, abbaino, C_ROOF}, {"Antenna", 1, 1, ONROOF, 0, antenna, C_ROOF}, {"Parabola", 1, 1, ONROOF, 0, parabola, C_ROOF}, {"Bandiera", 1, 1, ONROOF, 0, bandiera, C_ROOF}, {"Nido", 2, 2, ONROOF, 0, nido, C_ROOF},
+    {"Palazzo", 6, 4, 0, 0, palazzo, C_CBUILD}, {"Mastio", 4, 4, 0, 0, mastio, C_CBUILD}, {"Torrione", 3, 3, 0, 0, torrione, C_CBUILD}, {"Cappella", 4, 3, 0, 0, cappella, C_CBUILD}, {"Casetta", 3, 3, 0, 0, casaborgo, C_CBUILD}, {"Stalla", 4, 3, 0, 0, stalla, C_CBUILD}, {"Mulino", 3, 3, 0, 0, mulino, C_CBUILD}, {"Vedetta", 2, 2, 0, 0, vedetta, C_CBUILD},
+    {"Pozzo", 2, 2, 0, 0, pozzo, C_COURT}, {"Mercato", 3, 2, 0, 0, mercato, C_COURT}, {"Statua", 2, 2, 0, 0, statua, C_COURT}, {"Trono", 1, 1, 0, 0, trono, C_COURT}, {"Falò", 1, 1, 0, 0, falo, C_COURT}, {"Barili", 2, 1, 0, 0, barili, C_COURT}, {"Carro", 4, 2, 0, 0, carro, C_COURT}, {"Fontana", 3, 3, 0, 0, fontana, C_COURT}, {"Torcia", 1, 1, 0, 0, torcia, C_COURT}, {"Fucina", 3, 3, 0, 0, fucina, C_COURT},
+    {"Cavaliere", 1, 1, 0, 0, cavaliere, C_PEOPLE}, {"Arciere", 1, 1, 0, 0, arciere, C_PEOPLE}, {"Re", 1, 1, 0, 0, re, C_PEOPLE}, {"Regina", 1, 1, 0, 0, regina, C_PEOPLE}, {"Mago", 1, 1, 0, 0, mago, C_PEOPLE}, {"Giullare", 1, 1, 0, 0, giullare, C_PEOPLE}, {"Cavallo", 2, 1, 0, 0, cavallo, C_PEOPLE}, {"A cavallo", 2, 1, 0, 0, acavallo, C_PEOPLE}, {"Fantasma", 1, 1, 0, 0, fantasma, C_PEOPLE}, {"Drago", 4, 3, 0, 0, drago, C_PEOPLE},
+    {"Catapulta", 3, 2, 0, 0, catapulta, C_WAR}, {"Cannone", 2, 1, 0, 0, cannone, C_WAR}, {"Ariete", 4, 2, 0, 0, ariete, C_WAR}, {"Torre mobile", 3, 3, 0, 0, torremobile, C_WAR}, {"Tenda", 2, 2, 0, 0, campo, C_WAR}, {"Bersaglio", 1, 1, 0, 0, bersaglio, C_WAR}, {"Armi", 2, 1, 0, 0, armi, C_WAR}, {"Stendardo", 1, 1, 0, 0, stendardo, C_WAR}, {"Palizzata", 2, 1, 0, 0, palizzata, C_WAR}, {"Palle", 1, 1, 0, 0, palle, C_WAR},
+    {"Barca", 3, 1, WET, 0, barca, C_WATER}, {"Cigno", 1, 1, WET, 0, cigno, C_WATER}, {"Mostro", 3, 1, WET, 0, mostro, C_WATER}, {"Coccodrillo", 3, 1, WET, 0, coccodrillo, C_WATER}, {"Ninfee", 1, 1, WET, 0, ninfee, C_WATER}};
 #define NKIND ((int)SDL_arraysize(KIND))
 #define ISSTAIRS(t) (KIND[t].make == scala || KIND[t].make == chiocciola)
 static Box boxes[NKIND][4][MAXBOX];
@@ -222,6 +286,8 @@ static Piece held;
 static int holding;                             /* moving a piece that is already in the house */
 static int sel = -1, grab, gx, gy;              /* "Sposta": the chosen piece, and where the button went down on it */
 static Uint32 changed_at;
+static int ctower, cgate, cpart;               /* the chosen tower, gate, and what the colours are for */
+static int castle(void) { return !memcmp(ho.tag, CTAG, 8); }
 static int moving(void) { return tool == SPOSTA || ((tool == MOBILI || tool == GIARDINO) && !inhand); }     /* a click chooses a piece of the house */
 static char name[256];
 static Item items[64];
@@ -291,8 +357,156 @@ static void round_(float cx, float cy, float r, Uint32 c, Uint32 d)
         }
     }
 }
+/* ---------------------------------------------------------------- shapes for the castles */
+static Uint32 STO, TET, FLG;                    /* the colours of this castle */
+static void box3(Box *b, float x, float y, float z);
+static void face(int side, float a, float b, float z0, float z1, float at, Uint32 c, float off);
+static void dome(float x, float y, float z, float r, Uint32 c);
+static Uint32 tint(Uint32 c) { return c >> 24 == 1 ? STO : c >> 24 == 2 ? TET : c >> 24 == 3 ? FLG : c; }
+#define VOID_ 0x3a2a55
+static unsigned hash3(int a, int b, int c) { unsigned h = a * 73856093u ^ b * 19349663u ^ c * 83492791u; h ^= h >> 13; h *= 0x5bd1e995; return h ^ h >> 15; }
+static void bricks(int s, float a, float b, float z0, float z1, float at, Uint32 c)     /* a face with a few stones that can be seen */
+{
+    int k = 0;
+    face(s, a, b, z0, z1, at, c, 0);
+    if (ids) return;
+    for (float z = z0 + .08f; z + .12f < z1; z += .2f, k++) for (int i = 0; a + i * .34f + .38f < b; i++) {
+        unsigned h = hash3(i, k, (int)(a * 7 + at * 13) + s);
+        if (h % 100 > 26) continue;
+        float x = a + .04f + i * .34f + (k & 1) * .1f;
+        face(s, x, x + .2f, z, z + .11f, at, sh(c, h % 3 ? .88f : 1.35f), 0);
+    }
+}
+static void block(float x0, float y0, float x1, float y1, float z0, float z1, Uint32 c) { top(x0, y0, x1, y1, z1, sh(c, 1.25f)); bricks(0, x0, x1, z0, z1, y1, c); bricks(1, y0, y1, z0, z1, x1, c); }
+static void cube(float x0, float y0, float z0, float x1, float y1, float z1, Uint32 c, int kind_) { box3(&(Box){x0, y0, z0, x1, y1, z1, c, kind_}, 0, 0, 0); }
+static void teeth(int v, float a, float b, float t0, float t1, float z, Uint32 c)       /* one row of battlements */
+{
+    int n = SDL_max(1, (int)lroundf((b - a) / .36f));
+    float w = (b - a) / n;
+    for (int i = 0; i < n; i++) { float p = a + i * w + w * .2f, q = p + w * .6f; if (v) cube(t0, p, z, t1, q, z + .2f, c, 0); else cube(p, t0, z, q, t1, z + .2f, c, 0); }
+}
+static void merli(float x0, float y0, float x1, float y1, float z, Uint32 c)
+{
+    float t = SDL_min(.13f, (x1 - x0) / 4);
+    teeth(0, x0, x1, y0, y0 + t, z, c); teeth(1, y0, y1, x0, x0 + t, z, c); teeth(1, y0, y1, x1 - t, x1, z, c); teeth(0, x0, x1, y1 - t, y1, z, c);
+}
+static void arch(int s, float a, float at, float z, float w, float h, Uint32 c)     /* round at the top; a is the middle, w half its width */
+{
+    P2 p[12];
+    int n = 0;
+    for (int i = -2; i <= 8; i++) {
+        float q = i * (float)M_PI / 8, u = a + (i == -2 ? -w : i == -1 ? w : w * cosf(q)), t = z + (i < 0 ? 0 : h - w + w * sinf(q));
+        p[n++] = s ? at3(at, u, t) : at3(u, at, t);
+    }
+    poly(p, n, s ? sh(c, .85f) : c);
+}
+static void flag(float x, float y, float z, float h, Uint32 c)
+{
+    cube(x - .02f, y - .02f, z, x + .02f, y + .02f, z + h, 0xf4f1fa, 0);
+    P2 p[3] = {at3(x, y, z + h), at3(x + .28f, y - .28f, z + h - .13f), at3(x, y, z + h - .28f)};
+    poly(p, 3, c);
+}
+#define NS 18
+static float round_light(float a) { return .89f + .11f * (sinf(a) - cosf(a)); }
+static void tube(float x, float y, float r, float r2, float z0, float z1, Uint32 c)      /* round, r at the bottom and r2 at the top */
+{
+    static float C[NS + 1], S[NS + 1];
+    if (C[0] < 1) for (int i = 0; i <= NS; i++) { C[i] = cosf(i * 2 * (float)M_PI / NS); S[i] = sinf(i * 2 * (float)M_PI / NS); }
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < NS; i++) {
+        float m = (i + .5f) * 2 * (float)M_PI / NS;
+        if ((cosf(m) + sinf(m) > 0) != pass || (!pass && r2 > .01f && r2 >= r)) continue;
+        quad(x + r * C[i], y + r * S[i], z0, x + r * C[i + 1], y + r * S[i + 1], z0, x + r2 * C[i + 1], y + r2 * S[i + 1], z1, x + r2 * C[i], y + r2 * S[i], z1, sh(c, round_light(m) + (r2 < .01f && !pass ? .1f : 0)));
+        if (ids || !pass || r != r2 || c != STO) continue;
+        for (int k = 0; z0 + .12f + k * .2f < z1 - .1f; k++) {
+            unsigned h = hash3(i, k, (int)(x * 9 + y * 5));
+            if (h % 100 > 19) continue;
+            float z = z0 + .08f + k * .2f, a = m - .12f, b = m + .12f, q = r * .985f;
+            quad(x + q * cosf(a), y + q * sinf(a), z, x + q * cosf(b), y + q * sinf(b), z, x + q * cosf(b), y + q * sinf(b), z + .11f, x + q * cosf(a), y + q * sinf(a), z + .11f, sh(c, round_light(m) * (h % 3 ? .88f : 1.12f)));
+        }
+    }
+    if (r2 < .01f) return;
+    P2 p[NS];
+    for (int i = 0; i < NS; i++) p[i] = at3(x + r2 * C[i], y + r2 * S[i], z1);
+    poly(p, NS, sh(c, 1.25f));
+}
+static void shape3(const Box *b, float x, float y, float z)     /* the special kinds of Box */
+{
+    float x0 = x + b->x0, y0 = y + b->y0, x1 = x + b->x1, y1 = y + b->y1, z0 = z + b->z0, z1 = z + b->z1, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2, r = (x1 - x0) / 2;
+    int s = x1 - x0 < y1 - y0;
+    float a = s ? ym : xm, at = s ? x1 : y1, w = (s ? y1 - y0 : x1 - x0) / 2;
+    switch (b->ball) {
+    case TUBE: tube(xm, ym, r, r, z0, z1, b->c); break;
+    case CONE: tube(xm, ym, r, 0, z0, z1, b->c); break;
+    case BRICK: block(x0, y0, x1, y1, z0, z1, b->c); break;
+    case MERLI: block(x0, y0, x1, y1, z0, z1, b->c); merli(x0, y0, x1, y1, z1, b->c); break;
+    case WIN: arch(s, a, at, z0, w, z1 - z0, SNOW); arch(s, a, at, z0 + .04f, w - .04f, z1 - z0 - .08f, 0x4fa8dc); break;
+    case GATE_: arch(s, a, at, z0, w, z1 - z0, SUN); arch(s, a, at, z0, w - .05f, z1 - z0 - .05f, b->c); break;
+    case HOLE: arch(s, a, at, z0, w, z1 - z0, VOID_); break;
+    default: flag(xm, ym, z0, z1 - z0, b->c);
+    }
+}
+/* the towers on the walls */
+enum { T_CONE, T_ROUND, T_POINT, T_SQUARE, T_DOME, T_HIGH, NTOP };
+static const char *TOP[NTOP] = {"A cono", "Merli", "Quadrata", "Fortino", "Cupola", "Alta"};
+#define TR .45f                                 /* half the width of a tower */
+static void tower(float x, float y, int kind_)
+{
+    int square = kind_ == T_POINT || kind_ == T_SQUARE;
+    float r = TR, h = kind_ == T_HIGH ? 2.9f : 1.95f;
+    if (square) {
+        block(x - r, y - r, x + r, y + r, 0, h, STO);
+        if (!ids) for (int s = 0; s < 2; s++) { arch(s, s ? y : x, (s ? x : y) + r, h * .5f - .04f, .1f, .46f, sh(STO, 1.5f)); arch(s, s ? y : x, (s ? x : y) + r, h * .5f, .055f, .37f, VOID_); }
+        float q = r + .07f;
+        block(x - q, y - q, x + q, y + q, h, h + .14f, STO);
+        if (kind_ == T_POINT) { cube(x - q - .07f, y - q - .07f, h + .14f, x + q + .07f, y + q + .07f, h + 1.2f, TET, POINT); flag(x, y, h + 1.15f, .55f, FLG); }
+        else { merli(x - q, y - q, x + q, y + q, h + .14f, STO); flag(x, y, h + .14f, .75f, FLG); }
+        return;
+    }
+    tube(x, y, r, r, 0, h, STO);
+    if (!ids) for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) {        /* two narrow windows */
+        float a = i ? .35f : 1.25f, z = h * (i ? .42f : .6f), q = k ? .07f : .15f, u = z - !k * .04f, t = z + .34f + !k * .05f;
+        quad(x + r * cosf(a - q), y + r * sinf(a - q), u, x + r * cosf(a + q), y + r * sinf(a + q), u, x + r * cosf(a + q), y + r * sinf(a + q), t, x + r * cosf(a - q), y + r * sinf(a - q), t, k ? VOID_ : sh(STO, 1.5f));
+    }
+    float R = r + .08f;
+    tube(x, y, r, R, h - .16f, h, sh(STO, .9f)); tube(x, y, R, R, h, h + .12f, STO);
+    if (kind_ == T_CONE || kind_ == T_HIGH) { tube(x, y, R + .09f, 0, h + .12f, h + 1.35f, TET); flag(x, y, h + 1.28f, .5f, FLG); return; }
+    if (kind_ == T_DOME) { dome(x, y, h + .08f, r * .95f, TET); return; }
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 9; i++) {
+        float a = (i + .2f) * 2 * (float)M_PI / 9, b = a + .42f, m = (a + b) / 2, q = R - .12f, z = h + .12f, u = z + .2f;
+        if ((cosf(m) + sinf(m) > 0) != pass) continue;
+        #define ON(rr_, an) x + (rr_) * cosf(an), y + (rr_) * sinf(an)
+        if (!pass) quad(ON(q, a), z, ON(q, b), z, ON(q, b), u, ON(q, a), u, sh(STO, .84f)); else quad(ON(R, a), z, ON(R, b), z, ON(R, b), u, ON(R, a), u, sh(STO, round_light(m)));
+        quad(ON(R, a), z, ON(q, a), z, ON(q, a), u, ON(R, a), u, sh(STO, .8f)); quad(ON(q, a), u, ON(q, b), u, ON(R, b), u, ON(R, a), u, sh(STO, 1.3f));
+    }
+    flag(x, y, h + .12f, .75f, FLG);
+}
+enum { G_IRON, G_WOOD, G_OPEN, NGATE };
+static const char *GATES[NGATE] = {"Grata", "Portone", "Arco"};
+static void gate(float x, float y, int v, int kind_)            /* v: in a wall along y */
+{
+    float a = .55f, d = .38f, h = 1.6f, x0 = x - (v ? d : a), x1 = x + (v ? d : a), y0 = y - (v ? a : d), y1 = y + (v ? a : d), m = v ? y : x, at = v ? x1 : y1;
+    block(x0, y0, x1, y1, 0, h, STO); merli(x0, y0, x1, y1, h, STO);
+    if (ids) return;
+    arch(v, m, at, 0, .36f, 1.02f, sh(STO, 1.5f)); arch(v, m, at, 0, .29f, .94f, kind_ == G_WOOD ? DWOOD : kind_ == G_OPEN ? 0xf0dcb0 : VOID_);
+    if (kind_ == G_IRON) { for (int i = -2; i <= 2; i++) face(v, m + i * .11f - .018f, m + i * .11f + .018f, .4f, i ? i & 1 ? .88f : .78f : .93f, at, WOOD, 0); face(v, m - .28f, m + .28f, .48f, .52f, at, WOOD, 0); face(v, m - .28f, m + .28f, .66f, .7f, at, WOOD, 0); }
+    if (kind_ == G_WOOD) { for (int i = -1; i <= 1; i++) face(v, m + i * .14f - .012f, m + i * .14f + .012f, 0, .78f, at, i ? 0x6b4320 : NIGHT, 0); face(v, m - .29f, m + .29f, .2f, .26f, at, IRON, 0); face(v, m - .29f, m + .29f, .55f, .61f, at, IRON, 0); }
+    if (kind_ == G_OPEN) { face(v, m - .29f, m - .2f, 0, .62f, at, 0x9a8f86, 0); }
+    for (int i = -1; i <= 1; i += 2) face(v, m + i * .43f - .07f, m + i * .43f + .07f, h - .62f, h - .16f, at, FLG, 0);
+}
+static void planks(float x0, float y0, float x1, float y1, int v)       /* the bridge: v along x */
+{
+    for (int i = 0; i < 6; i++) {
+        float a = i / 6.f, b = a + .9f / 6;
+        Uint32 c = i & 1 ? WOOD : 0xb67a32;
+        #define MIXT(p, q, t) ((p) + ((q) - (p)) * (t))
+        if (v) cube(MIXT(x0, x1, a), y0, .02f, MIXT(x0, x1, b), y1, iso ? .07f : 0, c, 0); else cube(x0, MIXT(y0, y1, a), .02f, x1, MIXT(y0, y1, b), iso ? .07f : 0, c, 0);
+    }
+}
 static void box3(Box *b, float x, float y, float z)
 {
+    Box q;
+    if (b->c >> 24) { q = *b; q.c = tint(b->c); b = &q; }
+    if (b->ball >= TUBE) { shape3(b, x, y, z); return; }
     if (b->ball == 1) {
         P2 p = at3(x + (b->x0 + b->x1) / 2, y + (b->y0 + b->y1) / 2, z + (b->z0 + b->z1) / 2);
         round_(p.x, p.y, (b->x1 - b->x0) * T, b->c, sh(b->c, .8f));
@@ -324,7 +538,7 @@ static SDL_Surface *halve(SDL_Surface *s)
 /* ---------------------------------------------------------------- what is behind is drawn first */
 typedef struct { float x0, y0, z0, x1, y1, z1; int what, level, a, b; } Obj;
 #define MAXOBJ 1400
-enum { O_CUBE, O_FLOOR, O_H, O_V, O_ITEM, O_RAILH, O_RAILV, O_ROOF, O_BAL, O_POST, O_DOME, O_NONE };
+enum { O_CUBE, O_FLOOR, O_H, O_V, O_ITEM, O_RAILH, O_RAILV, O_ROOF, O_BAL, O_POST, O_DOME, O_CWALL, O_NODE, O_NONE };
 static Obj obj[MAXOBJ];
 static int nobj;
 static int behind(const Obj *a, const Obj *b)
@@ -386,9 +600,13 @@ static void draw_piece_plan(const Piece *p)     /* from above: low boxes first, 
     for (int i = 0; i < n; i++) {
         const Box *q = b[i];
         if (q->ball == 1) { P2 c = at3(x + (q->x0 + q->x1) / 2, y + (q->y0 + q->y1) / 2, 0); float r = (q->x1 - q->x0) * T; round_(c.x, c.y, r + 2, NIGHT, NIGHT); round_(c.x, c.y, r, q->c, sh(q->c, .85f)); continue; }
+        Uint32 c_ = tint(q->c);
+        if (q->ball >= WIN) continue;
+        if (q->ball == TUBE || q->ball == CONE) { P2 c = at3(x + (q->x0 + q->x1) / 2, y + (q->y0 + q->y1) / 2, 0); float r = (q->x1 - q->x0) * T; round_(c.x, c.y, r + 2, NIGHT, NIGHT); round_(c.x, c.y, r, sh(c_, 1.15f), sh(c_, q->ball == CONE ? .85f : 1)); continue; }
         if (q->z1 - q->z0 > .011f) top(x + q->x0 - e, y + q->y0 - e, x + q->x1 + e, y + q->y1 + e, 0, NIGHT);
-        if (q->ball) box3(&(Box){q->x0, q->y0, 0, q->x1, q->y1, 0, q->c, q->ball}, x, y, 0);
-        else top(x + q->x0, y + q->y0, x + q->x1, y + q->y1, 0, q->c);
+        if (q->ball && q->ball < TUBE) box3(&(Box){q->x0, q->y0, 0, q->x1, q->y1, 0, c_, q->ball}, x, y, 0);
+        else top(x + q->x0, y + q->y0, x + q->x1, y + q->y1, 0, c_);
+        if (q->ball == MERLI) top(x + q->x0 + .13f, y + q->y0 + .13f, x + q->x1 - .13f, y + q->y1 - .13f, 0, sh(c_, 1.4f));
     }
 }
 
@@ -802,9 +1020,185 @@ static void sky(int day)
 }
 static void model_place(void) { iso = 1; T = 48; OX = VW / 2 - (vw.nx - vw.ny) * T / 4; OY = 138; }
 
+/* ---------------------------------------------------------------- the castle: walls on the grid lines, and on every crossing a tower, a gate or nothing.
+   It lives in the same House: walls in h[0] and v[0], crossings in v[1] (NODE), a mark in the tag. Pieces are the same as in a house. */
+#define NSTONE 12
+static const Uint32 STONES[NSTONE] = {0xb9c0d6, 0xe9cf9c, 0xf1eef8, 0x8f95ad, 0xd99a7a, 0xc4604e, 0xf3b8d2, 0xc3aef0, 0xa9d8c0, 0xa8dcf5, 0xf5d66b, 0x5d5878};
+#define NPAIR 6
+static const Uint8 PAIR[NPAIR][3] = {{0, 0, 7}, {1, 1, 1}, {2, 8, 9}, {3, 3, 7}, {6, 9, 8}, {11, 6, 0}};        /* stones, roofs, flags that look good together */
+enum { AUTO = 0, GATE0 = 20, BARE = 30 };        /* NODE: a tower where the walls turn or end; 1 + kind of tower; GATE0 + kind of gate; no tower */
+#define NODE(x, y) ho.v[1][y][x]
+static Uint8 in_[GY][GX], wet[GY][GX];          /* closed in by walls; moat */
+static int cwall(int v, int x, int y) { return v ? x >= 0 && x <= GX && y >= 0 && y < GY && ho.v[0][y][x] : y >= 0 && y <= GY && x >= 0 && x < GX && ho.h[0][y][x]; }
+static int arms(int x, int y) { return cwall(0, x, y) | cwall(0, x - 1, y) << 1 | cwall(1, x, y) << 2 | cwall(1, x, y - 1) << 3; }     /* right, left, down, up */
+static int node_at(int x, int y)                /* what stands here: 0 nothing, 1 + tower, GATE0 + gate, BARE a plain corner */
+{
+    int n = NODE(x, y), a = arms(x, y);
+    if (n) return n;
+    return !a || a == 3 || a == 12 ? 0 : 1 + ho.ctop;
+}
+static float node_half(int x, int y) { int n = node_at(x, y); return !n ? 0 : n == BARE ? .25f : n >= GATE0 ? .55f : TR; }     /* along the wall */
+static void castle_ground(void)
+{
+    int st[GX * GY * 4], n = 0;
+    memset(in_, 1, sizeof in_); memset(wet, 0, sizeof wet);
+    in_[0][0] = 0; st[n++] = 0;                 /* walls never reach the border of the land, so this one is outside */
+    while (n) {
+        int c = st[--n], x = c % GX, y = c / GX;
+        #define FLOW(a, b, w) if ((a) >= 0 && (b) >= 0 && (a) < GX && (b) < GY && in_[b][a] && !(w)) { in_[b][a] = 0; st[n++] = (b) * GX + (a); }
+        FLOW(x - 1, y, cwall(1, x, y)) FLOW(x + 1, y, cwall(1, x + 1, y)) FLOW(x, y - 1, cwall(0, x, y)) FLOW(x, y + 1, cwall(0, x, y + 1))
+    }
+    if (ho.moat) for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) if (!in_[y][x])
+        for (int b = SDL_max(0, y - 1); b <= SDL_min(GY - 1, y + 1); b++) for (int a = SDL_max(0, x - 1); a <= SDL_min(GX - 1, x + 1); a++) wet[y][x] |= in_[b][a];
+}
+static int bridge(int x, int y, int side, float *r)     /* over the moat in front of a gate; side 0 up or left, 1 down or right */
+{
+    int n = NODE(x, y), v = cwall(1, x, y);
+    if (n < GATE0 || n >= BARE) return 0;
+    if (v) { int a = x - !side; if (!wet[y][a] || !wet[y - 1][a]) return 0; r[0] = side ? x + .38f : x - 1.12f; r[1] = y - .4f; r[2] = side ? x + 1.12f : x - .38f; r[3] = y + .4f; }
+    else { int b = y - !side; if (!wet[b][x] || !wet[b][x - 1]) return 0; r[0] = x - .4f; r[1] = side ? y + .38f : y - 1.12f; r[2] = x + .4f; r[3] = side ? y + 1.12f : y - .38f; }
+    r[0] = SDL_max(r[0], 0); r[1] = SDL_max(r[1], 0); r[2] = SDL_min(r[2], GX); r[3] = SDL_min(r[3], GY);
+    return 1 + v;
+}
+static void castle_colours(void)
+{
+    STO = STONES[ho.cstone]; TET = ROO[ho.croof]; FLG = ROO[ho.cflag];
+}
+static void turn_point(float *x, float *y, int k) { for (int n = GY; k--; n = GX + GY - n) { float q = *x; *x = n - *y; *y = q; } }
+static void turn_rect(float *r, int k)
+{
+    turn_point(r, r + 1, k); turn_point(r + 2, r + 3, k);
+    if (r[0] > r[2]) { float q = r[0]; r[0] = r[2]; r[2] = q; }
+    if (r[1] > r[3]) { float q = r[1]; r[1] = r[3]; r[3] = q; }
+}
+static void ground_rect(float x0, float y0, float x1, float y1, int k, Uint32 c) { float r[4] = {x0, y0, x1, y1}; turn_rect(r, k); top(r[0], r[1], r[2], r[3], 0, c); }
+static void castle_land(int k, int plan)        /* courtyard, moat and bridges, lying on the ground */
+{
+    int lava = ho.moat == 2;
+    float r[4];
+    for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) if (in_[y][x]) ground_rect(x, y, x + 1, y + 1, k, plan ? 0xfbeccb : 0xf0dcb0);
+    for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) if (wet[y][x]) ground_rect(SDL_max(x - .13f, 0), SDL_max(y - .13f, 0), SDL_min(x + 1.13f, GX), SDL_min(y + 1.13f, GY), k, lava ? 0x7a5a4a : 0xd8c39a);
+    for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) if (in_[y][x]) ground_rect(x, y, x + 1, y + 1, k, plan ? 0xfbeccb : 0xf0dcb0);
+    for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) if (wet[y][x]) ground_rect(x, y, x + 1, y + 1, k, lava ? 0xff7a2b : plan ? 0x8fdaf8 : 0x5fc8f5);
+    if (!ids) for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) if (wet[y][x]) for (int i = 0; i < 2; i++) {     /* little waves */
+        float c[4] = {x + .5f, y + .5f, 0, 0}, a = ((int)(hash3(x, y, i) % 40) - 20) / 100.f, b = ((int)(hash3(x, y, i + 9) % 80) - 40) / 100.f;
+        turn_point(c, c + 1, k);
+        top(c[0] + a - .18f, c[1] + b, c[0] + a + .18f, c[1] + b + .05f, 0, lava ? 0xffd45c : 0xb9eafd);
+    }
+    for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) for (int s = 0; s < 2; s++) if (bridge(x, y, s, r)) { int v = cwall(1, x, y); turn_rect(r, k); planks(r[0], r[1], r[2], r[3], v ^ (k & 1)); }
+}
+static void wall_part(int v, float x0, float y0, float x1, float y1)
+{
+    const float h = 1.1f;
+    block(x0, y0, x1, y1, 0, h, STO);
+    if (v) { teeth(1, y0, y1, x0, x0 + .12f, h, STO); teeth(1, y0, y1, x1 - .12f, x1, h, STO); }
+    else { teeth(0, x0, x1, y0, y0 + .12f, h, STO); teeth(0, x0, x1, y1 - .12f, y1, h, STO); }
+}
+static void render_castle(void)
+{
+    static short s[MAXOBJ];
+    castle_colours(); castle_ground();
+    turn_house(&vw, turn);
+    model_place();
+    sky(1);
+    cur = 0;
+    top(-.4f, -.4f, vw.nx + .4f, vw.ny + .4f, 0, 0x8fdc6f);
+    left(-.4f, vw.nx + .4f, vw.ny + .4f, -.25f, 0, 0x6fb653); right(vw.nx + .4f, -.4f, vw.ny + .4f, -.25f, 0, 0x5a9a43);
+    castle_land(turn, 0);
+    nobj = 0;
+    for (int y = 0; y <= GY; y++) for (int x = 0; x <= GX; x++) for (int v = 0; v < 2; v++) if (cwall(v, x, y)) {
+        float a = node_half(x, y) * .9f, b = node_half(x + !v, y + v) * .9f, r[4] = {v ? x - .25f : x + a, v ? y + a : y - .25f, v ? x + .25f : x + 1 - b, v ? y + 1 - b : y + .25f};
+        turn_rect(r, turn);
+        addo(r[0], r[1], 0, r[2], r[3], 1.3f, O_CWALL, v ^ (turn & 1), v, y * (GX + 1) + x);
+    }
+    for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) {
+        int n = node_at(x, y), v = cwall(1, x, y) ^ (turn & 1);
+        float a = x, b = y, w = n == BARE ? .25f : TR, l = w;
+        if (!n) continue;
+        turn_point(&a, &b, turn);
+        if (n >= GATE0 && n < BARE) { w = v ? .38f : .55f; l = v ? .55f : .38f; }
+        addo(a - w, b - l, 0, a + w, b + l, n == BARE ? 1.35f : n >= GATE0 ? 1.8f : 4, O_NODE, v, n, y * (GX + 1) + x);
+    }
+    for (int i = 0; i < ho.n; i++) { Piece *p = &vw.it[i]; addo(p->x / 2.f, p->y / 2.f, .006f, (p->x + pw(p)) / 2.f, (p->y + pl(p)) / 2.f, tall[p->type], O_ITEM, 0, i, 0); }
+    order(obj, nobj, s);
+    for (int i = 0; i < nobj; i++) {
+        Obj *o = &obj[s[i]];
+        if (o->what == O_ITEM) { cur = ID(ID_ITEM, 0, o->a); draw_piece(&vw.it[o->a], 0); }
+        else if (o->what == O_CWALL) { cur = ID(o->a ? ID_V : ID_H, 0, o->b); wall_part(o->level, o->x0, o->y0, o->x1, o->y1); }
+        else {
+            float x = (o->x0 + o->x1) / 2, y = (o->y0 + o->y1) / 2;
+            cur = ID(ID_NODE, 0, o->b);
+            if (o->a == BARE) block(o->x0, o->y0, o->x1, o->y1, 0, 1.3f, STO);
+            else if (o->a >= GATE0) gate(x, y, o->level, o->a - GATE0);
+            else tower(x, y, o->a - 1);
+        }
+    }
+}
+static void plan_place(void);
+static void node_plan(int x, int y)
+{
+    int n = node_at(x, y), v = cwall(1, x, y);
+    P2 p = at3(x, y, 0);
+    const Uint32 e = 0x5b5680;
+    if (!n) return;
+    if (n == BARE) { top(x - .2f, y - .2f, x + .2f, y + .2f, 0, e); top(x - .13f, y - .13f, x + .13f, y + .13f, 0, STO); return; }
+    if (n >= GATE0) {
+        float w = v ? .32f : .55f, l = v ? .55f : .32f;
+        top(x - w, y - l, x + w, y + l, 0, e); top(x - w + .07f, y - l + .07f, x + w - .07f, y + l - .07f, 0, STO);
+        if (v) top(x - .32f, y - .3f, x + .32f, y + .3f, 0, n == GATE0 + G_OPEN ? 0xfbeccb : DWOOD); else top(x - .3f, y - .32f, x + .3f, y + .32f, 0, n == GATE0 + G_OPEN ? 0xfbeccb : DWOOD);
+        return;
+    }
+    float r = TR * 2 * T;
+    if (n - 1 == T_POINT || n - 1 == T_SQUARE) {
+        top(x - TR, y - TR, x + TR, y + TR, 0, e);
+        if (n - 1 == T_POINT) cube(x - TR + .07f, y - TR + .07f, 0, x + TR - .07f, y + TR - .07f, 0, TET, POINT);
+        else { top(x - TR + .07f, y - TR + .07f, x + TR - .07f, y + TR - .07f, 0, STO); top(x - TR + .18f, y - TR + .18f, x + TR - .18f, y + TR - .18f, 0, sh(STO, 1.4f)); }
+        return;
+    }
+    round_(p.x, p.y, r, e, e); r -= 6;
+    if (n - 1 == T_ROUND) { round_(p.x, p.y, r, STO, STO); round_(p.x, p.y, r - 10, sh(STO, 1.4f), sh(STO, 1.4f)); return; }
+    round_(p.x, p.y, r, sh(TET, 1.15f), sh(TET, .85f));
+    if (n - 1 == T_HIGH) round_(p.x, p.y, r * .55f, sh(TET, 1.35f), TET);
+    round_(p.x, p.y, 6, SUN, SUN);
+}
+static void render_castle_plan(void)
+{
+    castle_colours(); castle_ground();
+    plan_place();
+    for (int i = 0; i < BW * BH; i++) big[i] = 0xf6f1ff;
+    castle_land(0, 1);
+    for (int x = 0; x <= GX; x++) top(x - .015f, 0, x + .015f, GY, 0, 0xd9caee);
+    for (int y = 0; y <= GY; y++) top(0, y - .015f, GX, y + .015f, 0, 0xd9caee);
+    for (int i = 0; i < ho.n; i++) draw_piece_plan(&ho.it[i]);
+    for (int k = 0; k < 2; k++) for (int y = 0; y <= GY; y++) for (int x = 0; x <= GX; x++) for (int v = 0; v < 2; v++) if (cwall(v, x, y)) {
+        float w = k ? .11f : .18f;
+        if (v) top(x - w, y - w, x + w, y + 1 + w, 0, k ? STO : 0x5b5680); else top(x - w, y - w, x + 1 + w, y + w, 0, k ? STO : 0x5b5680);
+    }
+    for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) node_plan(x, y);
+}
+static void plan_measure(int x0, int y0, int x1, int y1)    /* how wide and how deep, in blue */
+{
+    const SDL_Color blue = {47, 109, 244, 255};
+    int a = VX + (int)(OX + x0 * T), b = VX + (int)(OX + x1 * T), c = VY + (int)(OY + y0 * T), d = VY + (int)(OY + y1 * T), w;
+    char s[16];
+    box(scr, (SDL_Rect){a, VY + 16, b - a, 2}, 0x2f6df4); box(scr, (SDL_Rect){a, VY + 11, 2, 12}, 0x2f6df4); box(scr, (SDL_Rect){b - 2, VY + 11, 2, 12}, 0x2f6df4);
+    box(scr, (SDL_Rect){VX + 15, c, 2, d - c}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, c, 12, 2}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, d - 2, 12, 2}, 0x2f6df4);
+    snprintf(s, sizeof s, "%d m", x1 - x0); TTF_SizeUTF8(f13, s, &w, NULL);
+    box(scr, (SDL_Rect){(a + b) / 2 - w / 2 - 4, VY + 8, w + 8, 18}, 0xf6f1ff); text(f13, s, (a + b) / 2, VY + 9, blue, 1, 0);
+    snprintf(s, sizeof s, "%d m", y1 - y0);
+    box(scr, (SDL_Rect){VX + 2, (c + d) / 2 - 10, 30, 20}, 0xf6f1ff); text(f13, s, VX + 17, (c + d) / 2 - 8, blue, 1, 0);
+}
+static void castle_words(void)
+{
+    int x0 = 99, y0 = 99, x1 = -1, y1 = -1;
+    for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) if (arms(x, y)) { x0 = SDL_min(x0, x); x1 = SDL_max(x1, x); y0 = SDL_min(y0, y); y1 = SDL_max(y1, y); }
+    if (x1 > x0 && y1 > y0) plan_measure(x0, y0, x1, y1);
+}
+
 static void render_model(int level)             /* level 2: closed, with the roof */
 {
     static short s[MAXOBJ];
+    if (castle()) { render_castle(); return; }
     turn_house(&vw, turn);
     model_place();
     sky(level == 2);
@@ -890,6 +1284,7 @@ static void door_plan(int v, int l, int x, int y)           /* the open door and
 }
 static void render_plan(int l)
 {
+    if (castle()) { render_castle_plan(); return; }
     plan_place();
     for (int i = 0; i < BW * BH; i++) big[i] = 0xf6f1ff;
     for (int x = 0; x <= GX; x++) top(x - .015f, 0, x + .015f, GY, 0, 0xd9caee);
@@ -929,6 +1324,7 @@ static void render_plan(int l)
 /* names, sizes and measures: written on the finished plan */
 static void plan_words(int l)
 {
+    if (castle()) { castle_words(); return; }
     static const char *RN_[] = {"Stanza", "Soggiorno", "Camera", "Cucina", "Bagno", "Studio"};
     Uint8 done[GY][GX] = {{0}}, m[GY][GX];
     int x0 = GX, x1 = -1, y0 = GY, y1 = -1;
@@ -968,14 +1364,7 @@ static void plan_words(int l)
         text(f15, RN_[best], px, py - 1, DARK, 1, 0); text(f13, s, px, py + 16, DARK, 1, 0);
     }
     if (x1 < 0) return;
-    const SDL_Color blue = {47, 109, 244, 255};
-    int a = VX + (int)(OX + x0 * T), b = VX + (int)(OX + (x1 + 1) * T), c = VY + (int)(OY + y0 * T), d = VY + (int)(OY + (y1 + 1) * T), w;
-    box(scr, (SDL_Rect){a, VY + 16, b - a, 2}, 0x2f6df4); box(scr, (SDL_Rect){a, VY + 11, 2, 12}, 0x2f6df4); box(scr, (SDL_Rect){b - 2, VY + 11, 2, 12}, 0x2f6df4);
-    box(scr, (SDL_Rect){VX + 15, c, 2, d - c}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, c, 12, 2}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, d - 2, 12, 2}, 0x2f6df4);
-    snprintf(s, sizeof s, "%d m", x1 - x0 + 1); TTF_SizeUTF8(f13, s, &w, NULL);
-    box(scr, (SDL_Rect){(a + b) / 2 - w / 2 - 4, VY + 8, w + 8, 18}, 0xf6f1ff); text(f13, s, (a + b) / 2, VY + 9, blue, 1, 0);
-    snprintf(s, sizeof s, "%d m", y1 - y0 + 1);
-    box(scr, (SDL_Rect){VX + 2, (c + d) / 2 - 10, 30, 20}, 0xf6f1ff); text(f13, s, VX + 17, (c + d) / 2 - 8, blue, 1, 0);
+    plan_measure(x0, y0, x1 + 1, y1 + 1);
 }
 
 /* ---------------------------------------------------------------- changes */
@@ -995,15 +1384,29 @@ static void step(int d)
     dirty = 1; saved = !*name && upos == 0; changed_at = SDL_GetTicks();
 }
 static void begin(void) { sel = -1; upos = ulow = uhigh = 0; past[0] = ho; dirty = 1; saved = 1; }
-static void blank(void) { memset(&ho, 0, sizeof ho); memcpy(ho.tag, TAG, 8); inhand = 0; ho.ext[0] = 1; ho.ext[1] = 3; *name = 0; lv = 0; turn = 0; begin(); }
+static void blank(int as_castle)
+{
+    memset(&ho, 0, sizeof ho);
+    memcpy(ho.tag, as_castle ? CTAG : TAG, 8);
+    if (as_castle) { ho.ext[0] = 255; ho.cflag = 7; }       /* an older Architetto does not know castles: with this colour it says no */
+    else { ho.ext[0] = 1; ho.ext[1] = 3; }
+    inhand = 0; *name = 0; lv = 0; turn = 0;
+    begin();
+}
+static void other_kind(void)                    /* after a house was opened instead of a castle, or the opposite */
+{
+    int c = castle();
+    model = 0; tool = c ? CMURA : STANZA;
+    tab[0] = c ? C_CBUILD : C_LIV; tab[1] = c ? C_PEOPLE : C_PLANT;
+}
 
-static int empty(void) { if (ho.n) return 0; for (int y = 0; y <= GY; y++) for (int x = 0; x < GX; x++) if (ho.h[0][y][x] || (y < GY && (ho.cell[0][y][x] || ho.v[0][y][x]))) return 0; return 1; }
+static int empty(void) { if (ho.n) return 0; for (int y = 0; y <= GY; y++) for (int x = 0; x < GX; x++) if (ho.h[0][y][x] || (y < GY && (ho.cell[0][y][x] || ho.v[0][y][x] || (castle() && ho.v[1][y][x])))) return 0; return 1; }
 static int save(void)
 {
     if (saved || (!*name && empty())) return 1;
     static SDL_Surface *s;
     Uint32 t = SDL_GetTicks();
-    if (!*name) free_name(name, sizeof name, "Casa", "png");
+    if (!*name) free_name(name, sizeof name, castle() ? "Castello" : "Casa", "png");
     ids = 0;
     render_model(2);
     s = halve(s);
@@ -1014,9 +1417,30 @@ static int save(void)
 }
 #define FULL "Non riesco a salvare: forse il disco è pieno"
 
+static int bad_castle(const House *h)
+{
+    int bad = h->n > MAXIT || h->ctop >= NTOP || h->cstone >= NSTONE || h->croof >= NROOF || h->cflag >= NROOF || h->moat > 2;
+    for (int y = 0; y <= GY; y++) for (int x = 0; x < GX; x++) bad |= h->h[0][y][x] > WALL || (h->h[0][y][x] && (!x || !y || x == GX - 1 || y == GY));
+    for (int y = 0; y < GY; y++) for (int x = 0; x <= GX; x++) {
+        int n = h->v[1][y][x];
+        bad |= h->v[0][y][x] > WALL || (h->v[0][y][x] && (!x || !y || x == GX || y == GY - 1));
+        bad |= n && (!x || !y || x == GX || !(n <= NTOP || (n >= GATE0 && n < GATE0 + NGATE) || n == BARE));
+    }
+    for (int i = 0; !bad && i < h->n; i++) { const Piece *p = &h->it[i]; bad = p->type >= NKIND || p->level || p->rot > 3 || p->x + pw(p) > 2 * GX || p->y + pl(p) > 2 * GY; }
+    return bad;
+}
 static int load(const char *n)
 {
     House h;
+    int was = castle();
+    if (work_data(n, &h, sizeof h, MARK) && !memcmp(h.tag, CTAG, 8)) {
+        if (bad_castle(&h)) return 0;
+        ho = h; inhand = 0; lv = turn = 0;
+        snprintf(name, sizeof name, "%s", n);
+        begin();
+        if (!was) other_kind();
+        return 1;
+    }
     if (!work_data(n, &h, sizeof h, MARK) || memcmp(h.tag, TAG, 8)) {       /* made before there were balconies */
         memset(&h, 0, sizeof h);
         if (!work_data(n, h.cell, sizeof h - OLDPART, MARK)) return 0;
@@ -1031,6 +1455,7 @@ static int load(const char *n)
     if (bad) return 0;
     ho = h; inhand = 0;
     snprintf(name, sizeof name, "%s", n);
+    if (was) other_kind();
     lv = model ? 2 : 0; turn = 0;
     begin();
     return 1;
@@ -1044,8 +1469,10 @@ static int inside(const Piece *p, int l, int all)           /* does it stand in 
     for (int y = p->y / 2; y <= (p->y + pl(p) - 1) / 2; y++) for (int x = p->x / 2; x <= (p->x + pw(p) - 1) / 2; x++) { k++; n += room(l, x, y); }
     return all ? n == k : n > 0;
 }
+static int castle_fits(const Piece *p);
 static int fits(const Piece *p)
 {
+    if (castle()) return castle_fits(p);
     int l = p->level, x0 = p->x, y0 = p->y, x1 = x0 + pw(p), y1 = y0 + pl(p), f = KIND[p->type].flags;
     if (x1 > 2 * GX || y1 > 2 * GY) return 0;
     if (!!(f & ONROOF) != (l == 2) || l > 2) return 0;
@@ -1203,7 +1630,7 @@ static int nearest(float x, float y, int l, float reach, int *v, int *ex, int *e
 
 /* ---------------------------------------------------------------- pointer to house */
 static int in_view(void) { return mx >= VX && my >= VY && mx < VX + VW && my < VY + VH; }
-static int level_now(void) { return tool == GIARDINO && lv == 2 ? 0 : SDL_min(lv, 1); }
+static int level_now(void) { return castle() ? 0 : tool == GIARDINO && lv == 2 ? 0 : SDL_min(lv, 1); }
 static void ground(int l, float *x, float *y)               /* metres on the floor of a level, not turned */
 {
     float px = mx - VX + .5f, py = my - VY + .5f;
@@ -1258,7 +1685,7 @@ static Piece on_roof(Piece p)                   /* the place on the roofs closes
 static Piece candidate(void)                    /* the piece in hand, at the pointer */
 {
     Piece p = holding ? held : (Piece){(Uint8)(tool == GIARDINO ? gkind : kind), (Uint8)level_now(), 0, 0, (Uint8)rot};
-    int f = KIND[p.type].flags, up = model && lv == 2 && !(f & OUT);        /* seen from outside: first the balconies, then the garden */
+    int f = KIND[p.type].flags, up = !castle() && model && lv == 2 && !(f & OUT);        /* seen from outside: first the balconies, then the garden */
     if (f & ONROOF) return on_roof(p);
     if (f & OUT && model) p.level = 0;
     if (up) p.level = 1;
@@ -1293,6 +1720,140 @@ static void spin_piece(int by)
     if (score == 99) { say("Qui non c'è posto per girarlo"); return; }
     remember();
 }
+static void place(Piece p);
+/* ---------------------------------------------------------------- building the castle */
+static int touches(const Piece *p, float x0, float y0, float x1, float y1) { return p->x / 2.f < x1 - .06f && (p->x + pw(p)) / 2.f > x0 + .06f && p->y / 2.f < y1 - .06f && (p->y + pl(p)) / 2.f > y0 + .06f; }
+static int on_walls(const Piece *p)
+{
+    for (int y = 0; y <= GY; y++) for (int x = 0; x <= GX; x++) {
+        if (cwall(0, x, y) && touches(p, x, y - .25f, x + 1, y + .25f)) return 1;
+        if (cwall(1, x, y) && touches(p, x - .25f, y, x + .25f, y + 1)) return 1;
+        if (x && y && x < GX && y < GY) {
+            int n = node_at(x, y), v = cwall(1, x, y);
+            float w = n >= GATE0 && n < BARE ? v ? .38f : .55f : TR, l = n >= GATE0 && n < BARE ? v ? .55f : .38f : TR;
+            if (n && n != BARE && touches(p, x - w, y - l, x + w, y + l)) return 1;
+        }
+    }
+    return 0;
+}
+static int castle_fits(const Piece *p)          /* castle_ground() first */
+{
+    int x1 = p->x + pw(p), y1 = p->y + pl(p), f = KIND[p->type].flags;
+    float r[4];
+    if (p->level || x1 > 2 * GX || y1 > 2 * GY || f & ONROOF) return 0;
+    for (int y = p->y / 2; y <= (y1 - 1) / 2; y++) for (int x = p->x / 2; x <= (x1 - 1) / 2; x++) if (!wet[y][x] != !(f & WET)) return 0;
+    if (f & WET) for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) for (int s = 0; s < 2; s++) if (bridge(x, y, s, r) && touches(p, r[0], r[1], r[2], r[3])) return 0;
+    if (on_walls(p)) return 0;
+    for (int i = 0; i < ho.n; i++) { Piece *q = &ho.it[i]; if (q->x < x1 && q->x + pw(q) > p->x && q->y < y1 && q->y + pl(q) > p->y) return 0; }
+    return 1;
+}
+static void castle_done(void)                   /* after the walls or the moat changed */
+{
+    int gone = 0;
+    for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) {
+        int a = arms(x, y), n = NODE(x, y);
+        if ((n >= GATE0 && n < BARE && a != 3 && a != 12) || (n == BARE && (!a || a == 3 || a == 12))) NODE(x, y) = AUTO;
+    }
+    castle_ground();
+    for (int i = ho.n - 1; i >= 0; i--) {
+        Piece p = ho.it[i];
+        memmove(ho.it + i, ho.it + i + 1, (size_t)(ho.n - i - 1) * sizeof p); ho.n--;
+        if (!castle_fits(&p)) { gone++; continue; }
+        memmove(ho.it + i + 1, ho.it + i, (size_t)(ho.n - i) * sizeof p); ho.it[i] = p; ho.n++;
+    }
+    if (gone) say(gone == 1 ? "Ho tolto una cosa che non ci stava più" : "Ho tolto le cose che non ci stavano più");
+    if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) remember();
+}
+static void wall_drag(float x, float y, int *r)     /* from where the button went down: one straight wall, or all four */
+{
+    r[0] = SDL_clamp((int)lroundf(down ? dx0 : x), 1, GX - 1); r[1] = SDL_clamp((int)lroundf(down ? dy0 : y), 1, GY - 1); r[2] = SDL_clamp((int)lroundf(x), 1, GX - 1); r[3] = SDL_clamp((int)lroundf(y), 1, GY - 1);
+    for (int i = 0; i < 2; i++) if (r[i] > r[i + 2]) { int q = r[i]; r[i] = r[i + 2]; r[i + 2] = q; }
+}
+static void make_walls(const int *r)
+{
+    for (int x = r[0]; x < r[2]; x++) ho.h[0][r[1]][x] = ho.h[0][r[3]][x] = WALL;
+    for (int y = r[1]; y < r[3]; y++) ho.v[0][y][r[0]] = ho.v[0][y][r[2]] = WALL;
+    castle_done();
+}
+/* the crossing the pointer means. In the model a tower can be clicked anywhere on it */
+static int node_here(int *nx, int *ny)
+{
+    float x, y, best = model ? 26 : .5f;
+    int ok = 0;
+    if (!model) { x = (mx - VX + .5f - 36) / 44; y = (my - VY + .5f - 36) / 44; } else model_place();
+    for (int j = 1; j < GY; j++) for (int i = 1; i < GX; i++) {
+        float d = 1e9;
+        if (!model) d = hypotf(x - i, y - j);
+        else {
+            float a = i, b = j, hi = arms(i, j) || node_at(i, j) ? node_at(i, j) ? 2.2f : 1.1f : 0;
+            turn_point(&a, &b, turn);
+            for (float z = 0; z <= hi; z += .55f) { P2 p = at3(a, b, z); d = SDL_min(d, hypotf(p.x / 2 + VX - mx, p.y / 2 + VY - my)); }
+            if (hi > 0) d *= .8f;
+            d -= (a + b) * .15f;                /* the one in front */
+        }
+        if (d < best) { best = d; *nx = i; *ny = j; ok = 1; }
+    }
+    return ok;
+}
+static const char *put_node(int x, int y, int n)    /* NULL, or why not */
+{
+    int a = arms(x, y), was = NODE(x, y);
+    if (n >= GATE0 && a != 3 && a != 12) return a ? "La porta va dove il muro è dritto" : "La porta va su un muro";
+    if (!a) for (int k = 0; k < 4; k++) if (wet[y - (k & 1)][x - (k >> 1)]) return "Qui c'è il fossato";
+    NODE(x, y) = (Uint8)n;
+    for (int i = 0; i < ho.n; i++) if (on_walls(&ho.it[i])) { NODE(x, y) = (Uint8)was; return "Qui non c'è posto"; }
+    return NULL;
+}
+/* one straight wall, up to the next towers or gates: its two ends */
+static int wall_here(int *r)
+{
+    float x = (mx - VX + .5f - 36) / 44, y = (my - VY + .5f - 36) / 44;
+    int v, i, j;
+    if (model) { Uint32 q = what_is_here(); if (q >> 24 != ID_H && q >> 24 != ID_V) return 0; v = q >> 24 == ID_V; i = (q & 0xffff) % (GX + 1); j = (q & 0xffff) / (GX + 1); }
+    else if (!nearest(x, y, 0, .3f, &v, &i, &j)) return 0;
+    r[0] = r[2] = i; r[1] = r[3] = j;
+    while (!node_at(r[0], r[1]) && cwall(v, r[0] - !v, r[1] - v)) { r[0] -= !v; r[1] -= v; }
+    do { r[2] += !v; r[3] += v; } while (!node_at(r[2], r[3]) && cwall(v, r[2], r[3]));
+    return 1;
+}
+static int node_to_erase(int *x, int *y)        /* a gate or a tower right under the pointer */
+{
+    if (model) { Uint32 q = what_is_here(); if (q >> 24 != ID_NODE) return 0; *x = (q & 0xffff) % (GX + 1); *y = (q & 0xffff) / (GX + 1); return 1; }
+    return node_here(x, y) && node_at(*x, *y) && node_at(*x, *y) != BARE && hypotf((mx - VX - 36) / 44.f - *x, (my - VY - 36) / 44.f - *y) < .45f;
+}
+static void castle_click(void)
+{
+    int x, y, r[4], i;
+    const char *no = NULL;
+    switch (moving() ? SPOSTA : tool) {
+    case CMURA: down = 1; ground(0, &dx0, &dy0); break;
+    case CTORRI: case CPORTE:
+        if (!node_here(&x, &y)) { if (tool == CPORTE) say("Clicca su un muro"); break; }
+        castle_ground();
+        if (tool == CTORRI && NODE(x, y) >= GATE0 && NODE(x, y) < BARE) no = "Qui c'è una porta"; else no = put_node(x, y, tool == CTORRI ? 1 + ctower : GATE0 + cgate);
+        if (no) say(no); else if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) castle_done();
+        break;
+    case CFOSSATO: say("Scegli il fossato qui a destra"); break;
+    case COLORE: say("Scegli i colori qui a destra"); break;
+    case MOBILI: case GIARDINO: place(candidate()); break;
+    case SPOSTA:
+        i = piece_here();
+        if (i < 0 && sel < 0) say(tool == SPOSTA ? "Clicca su un edificio o un personaggio" : "Premi Scegli per prendere una cosa");
+        sel = grab = i;
+        if (i >= 0) { down = 1; gx = mx; gy = my; }
+        break;
+    case GOMMA:
+        if ((i = piece_here()) >= 0) { remove_piece(i); remember(); break; }
+        if (node_to_erase(&x, &y)) { int a = arms(x, y); NODE(x, y) = !a || a == 3 || a == 12 ? AUTO : BARE; castle_done(); break; }
+        if (wall_here(r)) {
+            for (x = r[0]; x < r[2]; x++) ho.h[0][r[1]][x] = 0;
+            for (y = r[1]; y < r[3]; y++) ho.v[0][y][r[0]] = 0;
+            castle_done();
+        }
+        break;
+    }
+}
+
 /* small pictures with a clear background: first wipe a part of the drawing area, draw, then cut out what is there */
 #define KEY 0x010203
 static SDL_Rect wiped;
@@ -1405,6 +1966,10 @@ static void words(const char *t, int x, int y, int w)       /* small text on sev
 static SDL_Surface *small_pic(int k, int r)
 {
     static SDL_Surface *s[NKIND][4];
+    static int colours;
+    int now = ho.cstone + ho.croof * 16 + ho.cflag * 256;
+    if (castle() && now != colours) { colours = now; sprite_key = -1; for (int i = 0; i < NKIND; i++) if (KIND[i].cat >= C_CBUILD) for (int j = 0; j < 4; j++) { SDL_FreeSurface(s[i][j]); s[i][j] = NULL; } }
+    castle_colours();
     if (!s[k][r]) { float w = (KIND[k].w + KIND[k].l) / 2.f; SDL_Surface *b = picture(k, r, 0, SDL_min(90, SDL_min(160 / w, 56 / (w / 4 + tall[k] * .62f))), NULL, NULL); s[k][r] = smaller(b, 80, 56); SDL_FreeSurface(b); }
     return s[k][r];
 }
@@ -1414,6 +1979,80 @@ static void spin_buttons(int x, int y)
         rbox(x + i * 50, y, 46, 46, 14, is_hover() ? 0xffffff : SUN);
         put(spin[i], scr, x + i * 50 + 5, y + 5);
         add(K_SPIN, i ? 1 : 3, (SDL_Rect){x + i * 50, y, 46, 46});
+    }
+}
+/* little pictures for the castle tools, made again when the colours change */
+enum { CP_WALL, CP_MOAT = 1, CP_NOMOAT, CP_LAVA, CP_TOWER = 4, CP_GATE = 12, CP_PAIR = 16, CP_KEEP = 24, CP_CAMP, NCP };
+static SDL_Surface *castle_pic(int k, int w, int h)
+{
+    static SDL_Surface *s[NCP];
+    static int key_[NCP], colours;
+    int now = 1 + ho.cstone + ho.croof * 16 + ho.cflag * 256;
+    castle_colours();
+    if (now != colours) { for (int i = 0; i < NCP; i++) key_[i] = 0; colours = now; sprite_key = -1; }
+    if (key_[k] == w) return s[k];
+    if (k >= CP_PAIR && k < CP_PAIR + NPAIR) { const Uint8 *p = PAIR[k - CP_PAIR]; STO = STONES[p[0]]; TET = ROO[p[1]]; FLG = ROO[p[2]]; }
+    iso = 1; T = 50; OX = VW / 2; OY = 260;
+    wipe(60, 0, 530, 400);
+    if (k == CP_WALL) wall_part(0, -1, -.25f, 1, .25f);
+    else if (k < CP_TOWER) { top(-1, -1, 1, 1, 0, k == CP_LAVA ? 0x7a5a4a : 0xd8c39a); top(-.85f, -.85f, .85f, .85f, 0, k == CP_LAVA ? 0xff7a2b : k == CP_MOAT ? 0x5fc8f5 : 0x8fdc6f); if (k != CP_NOMOAT) { top(-.5f, -.2f, .1f, -.1f, 0, k == CP_LAVA ? 0xffd45c : 0xb9eafd); top(0, .3f, .5f, .4f, 0, k == CP_LAVA ? 0xffd45c : 0xb9eafd); } }
+    else if (k < CP_GATE) tower(0, 0, k - CP_TOWER);
+    else if (k < CP_PAIR) { gate(0, 0, 0, k - CP_GATE); }
+    else if (k < CP_KEEP) tower(0, 0, T_CONE);
+    else for (int i = 0; i < NKIND; i++) if (KIND[i].make == (k == CP_KEEP ? palazzo : cavaliere)) draw_piece(&(Piece){(Uint8)i, 0, 0, 0, 0}, 0);
+    if (s[k]) SDL_FreeSurface(s[k]);
+    SDL_Surface *b = cut_out(NULL, NULL);
+    s[k] = smaller(b, w, h); key_[k] = w;
+    SDL_FreeSurface(b);
+    castle_colours();
+    return s[k];
+}
+static SDL_Surface *tool_pic(int t)
+{
+    if (!castle() || t == SPOSTA || t == GOMMA || t == COLORE) return icon[t];
+    return castle_pic(t == CMURA ? CP_WALL : t == CTORRI ? CP_TOWER : t == CPORTE ? CP_GATE : t == CFOSSATO ? CP_MOAT : t == MOBILI ? CP_KEEP : CP_CAMP, 44, 27);
+}
+static const char *tool_name(int t) { return castle() && t == MOBILI ? "Edifici" : castle() && t == GIARDINO ? "Fuori" : TOOL[t]; }
+static void pic_card(int x, int y, int h, SDL_Surface *s, const char *t, int on, int k, int arg)
+{
+    rbox(x, y, 96, h, 12, on ? SUN : is_hover() ? MAUVE : PLUM);
+    put(s, scr, x + 48 - s->w / 2, y + (h - 18) / 2 - s->h / 2 + 1);
+    text(f13, t, x + 48, y + h - 19, on ? DARK : WHITE, 1, 94);
+    add(k, arg, (SDL_Rect){x, y, 96, h});
+}
+static void castle_panel(void)
+{
+    int x = 696;
+    if (tool == CMURA) { words("Trascina per fare un muro.", x + 48, VY, 96); words("Di traverso fai le mura tutto intorno.", x + 48, VY + 66, 96); words("Le torri nascono da sole negli angoli.", x + 48, VY + 150, 96); }
+    if (tool == CTORRI) {
+        for (int i = 0; i < NTOP; i++) pic_card(x, VY + i * 56, 53, castle_pic(CP_TOWER + i, 60, 34), TOP[i], i == ctower, K_TOP, i);
+        pill(x, VY + 338, 96, 30, "Tutte così", 0, K_ALLTOP, 0, 0x2f6df4);
+        words("o clicca una", x + 48, VY + 372, 110);
+    }
+    if (tool == CPORTE) { for (int i = 0; i < NGATE; i++) pic_card(x, VY + i * 88, 84, castle_pic(CP_GATE + i, 84, 60), GATES[i], i == cgate, K_GATEK, i); words("Clicca su un muro dritto.", x + 48, VY + 272, 96); }
+    if (tool == CFOSSATO) {
+        static const char *M[3] = {"Niente", "Acqua", "Lava"};
+        for (int i = 0; i < 3; i++) pic_card(x, VY + i * 78, 74, castle_pic(i == 0 ? CP_NOMOAT : i == 1 ? CP_MOAT : CP_LAVA, 84, 48), M[i], i == ho.moat, K_MOAT, i);
+        words("Gira intorno alle mura chiuse. Il ponte arriva con la porta.", x + 48, VY + 244, 96);
+    }
+    if (tool == COLORE) {
+        for (int i = 0; i < NPAIR; i++) {
+            int a = x + i % 2 * 50, b = VY + i / 2 * 62, on = ho.cstone == PAIR[i][0] && ho.croof == PAIR[i][1] && ho.cflag == PAIR[i][2];
+            SDL_Surface *s = castle_pic(CP_PAIR + i, 40, 50);
+            rbox(a, b, 46, 58, 12, on ? SUN : is_hover() ? MAUVE : PLUM);
+            put(s, scr, a + 23 - s->w / 2, b + 29 - s->h / 2);
+            add(K_PAIR, i, (SDL_Rect){a, b, 48, 60});
+        }
+        static const char *P_[3] = {"Pietre", "Tetti", "Bandiere"};
+        for (int i = 0; i < 3; i++) pill(x, VY + 190 + i * 27, 96, 24, P_[i], i == cpart, K_PART, i, PLUM);
+        int now = cpart == 0 ? ho.cstone : cpart == 1 ? ho.croof : ho.cflag;
+        for (int i = 0; i < 12; i++) {
+            int cx = x + 16 + i % 3 * 32, cy = VY + 288 + i / 3 * 32;
+            if (i == now) { disc(scr, cx - .5, cy - .5, 15, SUN); disc(scr, cx - .5, cy - .5, 13, NIGHT); }
+            else if (is_hover()) disc(scr, cx - .5, cy - .5, 14, 0xffffff);
+            disc(scr, cx - .5, cy - .5, 11, cpart ? ROO[i] : STONES[i]);
+            add(K_CCOL, i, (SDL_Rect){cx - 16, cy - 16, 32, 32});
+        }
     }
 }
 static void panel(void)                         /* right side: what the tool needs */
@@ -1434,6 +2073,7 @@ static void panel(void)                         /* right side: what the tool nee
         words(inhand ? "Clicca dove vuoi metterlo." : k < 0 ? "Prendi una cosa dal menu." : menu ? "Giralo o trascinalo. Per un altro premi Scegli." : "Giralo con le frecce o trascinalo.", x + 48, y, 96);
         return;
     }
+    if (castle()) { if (tool == SPOSTA) words("Clicca una cosa per girarla, trascinala per spostarla.", x + 48, VY, 96); else if (tool == GOMMA) words("Clicca su un muro, una torre o una cosa per toglierla.", x + 48, VY, 96); else castle_panel(); return; }
     if (tool == TETTO) {
         int two = has_roof(0) && has_roof(1), y = VY;
         if (!has_roof(rsel)) rsel = !rsel;
@@ -1524,6 +2164,23 @@ static void overlay(void)                       /* what would happen with a clic
         P2 c = at3(u, v, !model ? 0 : p.level == 2 ? roof_low(turned(p, turn)) : base(p.level));
         SDL_SetSurfaceAlphaMod(sprite, ok ? 235 : 110);
         put(sprite, scr, VX + (int)lroundf(c.x / 2) + spx, VY + (int)lroundf(c.y / 2) + spy);
+    } else if (castle()) {
+        int r[4], i, j;
+        if (tool == CMURA && !model) {
+            wall_drag(x, y, r);
+            outline(r[0] - .12f, r[1] - .12f, r[2] + .12f, r[3] + .12f, 0, 0x2f6df4);
+            if (down && (r[2] > r[0] || r[3] > r[1])) {
+                if (r[2] > r[0] && r[3] > r[1]) { outline(r[0] + .12f, r[1] + .12f, r[2] - .12f, r[3] - .12f, 0, 0x2f6df4); snprintf(s, sizeof s, "%d × %d m", r[2] - r[0], r[3] - r[1]); } else snprintf(s, sizeof s, "%d m", r[2] - r[0] + r[3] - r[1]);
+                int px = VX + 36 + (r[0] + r[2]) * 22, py = VY + 36 + (r[1] + r[3]) * 22 + (r[3] == r[1] ? 28 : 0);
+                rbox(px - 40, py - 14, 80, 28, 14, 0x2f6df4); text(f15, s, px, py - 9, WHITE, 1, 0);
+            }
+        } else if (tool == CTORRI || tool == CPORTE) {
+            if (node_here(&i, &j)) { int a = arms(i, j), ok = tool == CTORRI ? node_at(i, j) < GATE0 || node_at(i, j) == BARE : a == 3 || a == 12; if (ok || tool == CTORRI) outline(i - .5f, j - .5f, i + .5f, j + .5f, 0, ok ? 0x34e07a : 0xff3b5c); }
+        } else if (tool == GOMMA && !model) {
+            if ((i = piece_here()) >= 0) { Piece *p = &ho.it[i]; outline(p->x / 2.f, p->y / 2.f, (p->x + pw(p)) / 2.f, (p->y + pl(p)) / 2.f, 0, 0xff3b5c); }
+            else if (node_to_erase(&i, &j)) outline(i - .5f, j - .5f, i + .5f, j + .5f, 0, 0xff3b5c);
+            else if (wall_here(r)) outline(r[0] - .2f, r[1] - .2f, r[2] + .2f, r[3] + .2f, 0, 0xff3b5c);
+        }
     } else if ((tool == STANZA || tool == BALCONE) && !model) {
         int a = SDL_clamp((int)floorf(down ? dx0 : x), 0, GX - 1), b = SDL_clamp((int)floorf(down ? dy0 : y), 0, GY - 1), c = SDL_clamp((int)floorf(x), 0, GX - 1), d = SDL_clamp((int)floorf(y), 0, GY - 1);
         outline(SDL_min(a, c), SDL_min(b, d), SDL_max(a, c) + 1, SDL_max(b, d) + 1, l, tool == BALCONE ? 0x8b5cf0 : 0x2f6df4);
@@ -1550,7 +2207,7 @@ static void thumb_page(void)
 {
     char p[1024];
     for (int i = 0; i < 8; i++) {
-        int k = page * 8 + i - 1;               /* the first card is "Casa nuova" */
+        int k = page * 8 + i - 2;               /* the first cards are "Casa nuova" and "Castello nuovo" */
         SDL_FreeSurface(thumbs[i]); thumbs[i] = NULL;
         if (k < 0 || k >= nworks) continue;
         snprintf(p, sizeof p, "%s/%s", workdir, works[k].name);
@@ -1562,22 +2219,22 @@ static void thumb_page(void)
 static void draw_open(void)
 {
     char s[256];
-    int pages = (nworks + 1 + 7) / 8;
+    int pages = (nworks + 2 + 7) / 8;
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    text(f28, "Le tue case", 156, 14, WHITE, 0, 260);
+    text(f28, "Case e castelli", 156, 14, WHITE, 0, 260);
     if (pages > 1) {
         button(B_PRIMA, 600, 10, page > 0); button(B_DOPO, 736, 10, page + 1 < pages);
         snprintf(s, sizeof s, "%d di %d", page + 1, pages); text(f18, s, 690, 21, WHITE, 1, 0);
     }
-    for (int i = 0; i < 8 && page * 8 + i <= nworks; i++) {
-        int x = 24 + i % 4 * 192, y = 78 + i / 4 * 200, k = page * 8 + i - 1;
+    for (int i = 0; i < 8 && page * 8 + i <= nworks + 1; i++) {
+        int x = 24 + i % 4 * 192, y = 78 + i / 4 * 200, k = page * 8 + i - 2;
         put(card, scr, x, y);
         if (is_hover()) put(card_f, scr, x - 8, y - 8);
         if (k < 0) {
             disc(scr, x + 87.5, y + 65.5, 40, SUN); box(scr, (SDL_Rect){x + 66, y + 62, 44, 8}, NIGHT); box(scr, (SDL_Rect){x + 84, y + 44, 8, 44}, NIGHT);
-            text(f18, "Casa nuova", x + 88, y + 136, DARK, 1, 152);
-            add(K_NEW, 0, (SDL_Rect){x, y, 176, 180});
+            text(f18, k == -1 ? "Castello nuovo" : "Casa nuova", x + 88, y + 136, DARK, 1, 160);
+            add(K_NEW, k == -1, (SDL_Rect){x, y, 176, 180});
             continue;
         }
         if (thumbs[i]) put(thumbs[i], scr, x + 88 - thumbs[i]->w / 2, y + 66 - thumbs[i]->h / 2);
@@ -1592,6 +2249,7 @@ static void draw(void)
     char s[256];
     if (!(scr = SDL_GetWindowSurface(win))) return;
     nitems = 0;
+    if (castle()) lv = 0;
     if (opening) { draw_open(); draw_toast(W / 2, 424); SDL_UpdateWindowSurface(win); return; }
     if (dirty) {
         Uint32 t = SDL_GetTicks();
@@ -1604,30 +2262,36 @@ static void draw(void)
     }
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     button(B_HOME, 20, 10, 1);
-    snprintf(s, sizeof s, "%s", *name ? name : "Casa nuova");
+    snprintf(s, sizeof s, "%s", *name ? name : castle() ? "Castello" : "Casa nuova");
     if (strrchr(s, '.')) *strrchr(s, '.') = 0;
-    text(*name ? f20 : f15, s, 150, *name ? 20 : 23, WHITE, 0, 86);
+    text(*name && !castle() ? f20 : f15, s, 150, *name && !castle() ? 20 : 23, WHITE, 0, 86);
     rbox(240, 10, 216, 44, 22, PLUM);
     pill(243, 13, 105, 38, "Pianta", !model, K_MODE, 0, PLUM);
     pill(348, 13, 105, 38, "Modello", model, K_MODE, 1, PLUM);
     button(B_ANNULLA, 466, 10, upos > ulow); button(B_RIFAI, 518, 10, upos < uhigh);
     button(B_APRI, 570, 10, 1); button(B_SALVA, 672, 10, 1);
-    int n = model ? SDL_arraysize(INMODEL) : SDL_arraysize(INPLAN);
+    int n = castle() ? (int)SDL_arraysize(CPLAN) - model : (int)(model ? SDL_arraysize(INMODEL) : SDL_arraysize(INPLAN));
     int step_ = SDL_min(50, VH / n);
     for (int i = 0; i < n; i++) {
-        int t = model ? INMODEL[i] : INPLAN[i], y = VY + i * step_;
+        int t = castle() ? CPLAN[i + model] : model ? INMODEL[i] : INPLAN[i], y = VY + i * step_;
         rbox(8, y, 88, step_ - 3, 11, t == tool ? SUN : is_hover() ? MAUVE : PLUM);
-        put(icon[t], scr, 52 - icon[t]->w / 2, y + (step_ < 50 ? 0 : 2));
-        text(f13, TOOL[t], 52, y + step_ - 20, t == tool ? DARK : WHITE, 1, 0);
+        SDL_Surface *ic = tool_pic(t);
+        put(ic, scr, 52 - ic->w / 2, y + (step_ < 50 ? 0 : 2) + (ic == icon[t] ? 0 : 14 - ic->h / 2));
+        text(f13, tool_name(t), 52, y + step_ - 20, t == tool ? DARK : WHITE, 1, 0);
         add(K_TOOL, t, (SDL_Rect){8, y - 1, 88, step_ - 1});
     }
     panel();
     put(view, scr, VX, VY);
     if (!model) { plan_place(); plan_words(SDL_min(lv, 1)); }
     overlay();
-    if (empty() && !down) { rbox(VX + 112, VY + 170, 360, 60, 30, 0x2f6df4); text(f18, model ? "Prima disegna la casa nella Pianta" : "Trascina qui per fare una stanza", VX + VW / 2, VY + 189, WHITE, 1, 0); }
+    if (empty() && !down && !inhand) {
+        const char *t = castle() ? model ? "Prima disegna le mura nella Pianta" : "Trascina qui per fare le mura" : model ? "Prima disegna la casa nella Pianta" : "Trascina qui per fare una stanza";
+        rbox(VX + 112, VY + 150, 360, 60, 30, 0x2f6df4); text(f18, t, VX + VW / 2, VY + 169, WHITE, 1, 0);
+        if (!*name && !model && (tool == STANZA || tool == CMURA)) pill(VX + 182, VY + 296, 220, 40, castle() ? "Oppure una casa" : "Oppure un castello", 0, K_NEW, !castle(), PLUM);
+    }
     static const char *LN[] = {"Piano 1", "Piano 2", "Tetto"};
-    if (model) for (int i = 2; i >= 0; i--) pill(VX + 10, VY + 10 + (2 - i) * 37, 82, 32, LN[i], lv == i, K_LEVEL, i, NIGHT);
+    if (castle()) ;
+    else if (model) for (int i = 2; i >= 0; i--) pill(VX + 10, VY + 10 + (2 - i) * 37, 82, 32, LN[i], lv == i, K_LEVEL, i, NIGHT);
     else for (int i = 0; i < 2; i++) pill(VX + 396 + i * 90, VY + VH - 0 - 1 * 34 + 4 - 2, 84, 30, LN[i], SDL_min(lv, 1) == i, K_LEVEL, i, PLUM);
     if (model) { if (is_hover()) disc(scr, VX + 545.5, VY + 361.5, 27, SUN); put(turn_pic, scr, VX + 522, VY + 338); add(K_TURN, 0, (SDL_Rect){VX + 520, VY + 336, 52, 52}); }
     if (picking && tool == TETTO) {
@@ -1644,13 +2308,13 @@ static void draw(void)
             add(K_SHAPE, i, (SDL_Rect){x, y, 100, 88});
         }
     } else if (picking) {
-        int out = tool == GIARDINO, from = out ? C_PLANT : C_LIV, to = out ? NCAT : C_PLANT, i = 0, w = 516 / (to - from);
+        int c_ = castle(), out = tool == GIARDINO, from = c_ ? out ? C_PEOPLE : C_CBUILD : out ? C_PLANT : C_LIV, to = c_ ? out ? NCAT : C_PEOPLE : out ? C_CBUILD : C_PLANT, i = 0, w = 516 / (to - from);
         SDL_Rect r = {VX + 22, VY + 42, 540, 316};
         box(scr, (SDL_Rect){VX, VY, VW, VH}, NIGHT);
         nitems = 0;                             /* only the pieces can be clicked */
         for (int c = from; c < to; c++) pill(r.x + 12 + (c - from) * w, r.y + 9, w - 4, 32, CAT[c], c == tab[out], K_TAB, c, PLUM);
         for (int k = 0; k < NKIND; k++) {
-            if (KIND[k].cat != tab[out]) continue;
+            if (KIND[k].cat != (tab[out] == C_CPLANT ? C_PLANT : tab[out])) continue;
             int x = r.x + 12 + i % 5 * 104, y = r.y + 48 + i / 5 * 88;
             SDL_Surface *p = small_pic(k, 0);
             i++;
@@ -1668,6 +2332,7 @@ static void draw(void)
 static void set_tool(int t)
 {
     tool = t; picking = 0; sel = -1; inhand = 0;
+    if (castle()) return;
     int l = lv;
     if (t == GIARDINO && model) lv = 2;
     if (t == BALCONE) lv = model ? 2 : 1;
@@ -1679,6 +2344,7 @@ static void set_mode(int m)
 {
     if (m == model) return;
     model = m; dirty = 1; picking = 0;
+    if (castle()) { lv = 0; if (m && tool == CMURA) set_tool(SPOSTA); return; }
     if (!m && KIND[gkind].flags & ONROOF && tool == GIARDINO) inhand = 0;
     lv = m ? (lv == 1 ? 1 : 0) : SDL_min(lv, 1);
     int ok = 0;
@@ -1689,9 +2355,11 @@ static void set_mode(int m)
 }
 static void place(Piece p)
 {
-    if (ho.n == MAXIT) { say("La casa è piena!"); return; }
+    if (ho.n == MAXIT) { say("Non c'è più posto!"); return; }
     if (!fits(&p)) {
-        if (KIND[p.type].flags & ONROOF) say("Questo va sul tetto, dove c'è posto");
+        if (KIND[p.type].flags & WET) say(ho.moat ? "Questo va nel fossato" : "Prima fai il fossato: questo va nell'acqua");
+        else if (castle()) say("Qui non c'è posto");
+        else if (KIND[p.type].flags & ONROOF) say("Questo va sul tetto, dove c'è posto");
         else if (KIND[p.type].flags & OUT) say("Questo va in giardino, dove c'è posto");
         else if (ISSTAIRS(p.type)) say("La scala va dentro una stanza del piano 1");
         else say("Qui non c'è posto");
@@ -1703,6 +2371,7 @@ static void place(Piece p)
 }
 static void click_view(void)
 {
+    if (castle()) { castle_click(); return; }
     float x, y;
     int l = level_now(), v, i, j;
     ground(l, &x, &y);
@@ -1769,6 +2438,7 @@ static void release(void)
         else { ho = past[upos % UNDO]; sel = grab; dirty = 1; say("Qui non c'è posto"); }
         return;
     }
+    if (tool == CMURA) { int r[4]; down = 1; wall_drag(x, y, r); down = 0; make_walls(r); return; }
     if (tool == STANZA || tool == BALCONE) {
         int a = SDL_clamp((int)floorf(dx0), 0, GX - 1), b = SDL_clamp((int)floorf(dy0), 0, GY - 1), c = SDL_clamp((int)floorf(x), 0, GX - 1), d = SDL_clamp((int)floorf(y), 0, GY - 1);
         (tool == BALCONE ? make_balcony : make_room)(l, SDL_min(a, c), SDL_min(b, d), SDL_max(a, c), SDL_max(b, d));
@@ -1803,6 +2473,7 @@ static int press(int i)
         picking = 0; rot = 0; inhand = 1; sel = -1;
         if (tool != GIARDINO) { kind = it.arg; break; }
         gkind = it.arg;
+        if (castle()) break;
         if (KIND[gkind].flags & ONROOF) { model = 1; lv = 2; dirty = 1; }
         else if (KIND[gkind].flags & OUT && lv != (model ? 2 : 0)) { lv = model ? 2 : 0; dirty = 1; }
         break;
@@ -1813,14 +2484,31 @@ static int press(int i)
     case K_FLOOR: flo = it.arg + 1; break;
     case K_COLOR: col = it.arg; break;
     case K_ROOF: if (ho.roof[rsel] != it.arg) { ho.roof[rsel] = (Uint8)it.arg; remember(); } break;
-    case K_NEW: blank(); opening = 0; model = 0; tool = STANZA; break;
-    case K_WORK: if (load(works[it.arg].name)) opening = 0; else say("Non riesco ad aprire questa casa"); break;
+    case K_NEW: blank(it.arg); opening = 0; other_kind(); break;
+    case K_TOP: ctower = it.arg; break;
+    case K_ALLTOP:
+        ho.ctop = (Uint8)ctower;
+        for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) if (NODE(x, y) && NODE(x, y) <= NTOP) { int a = arms(x, y); NODE(x, y) = a && a != 3 && a != 12 ? AUTO : (Uint8)(1 + ctower); }
+        if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) remember();
+        break;
+    case K_GATEK: cgate = it.arg; break;
+    case K_MOAT: {
+        int any = 0;
+        castle_ground();
+        for (int i_ = 0; i_ < GX * GY; i_++) any |= in_[i_ / GX][i_ % GX];
+        if (it.arg && !any) { say("Prima chiudi le mura tutto intorno"); break; }
+        if (ho.moat != it.arg) { ho.moat = (Uint8)it.arg; castle_done(); }
+        break; }
+    case K_PAIR: { const Uint8 *p = PAIR[it.arg]; ho.cstone = p[0]; ho.croof = p[1]; ho.cflag = p[2]; if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) remember(); break; }
+    case K_PART: cpart = it.arg; break;
+    case K_CCOL: { Uint8 *c = cpart == 0 ? &ho.cstone : cpart == 1 ? &ho.croof : &ho.cflag; if (*c != it.arg) { *c = (Uint8)it.arg; remember(); } break; }
+    case K_WORK: if (load(works[it.arg].name)) opening = 0; else say("Non riesco ad aprire questo lavoro"); break;
     case K_BTN: switch (it.arg) {
         case B_HOME: if (save()) return 0; say(FULL); break;
         case B_ANNULLA: step(-1); break;
         case B_RIFAI: step(1); break;
         case B_APRI: if (!save()) { say(FULL); break; } load_works(is_house); page = 0; opening = 1; toast_end = 0; thumb_page(); break;
-        case B_SALVA: if (!*name && empty()) say("Prima disegna una stanza!"); else say(save() ? "Salvata in I miei lavori" : FULL); break;
+        case B_SALVA: if (!*name && empty()) say(castle() ? "Prima disegna le mura!" : "Prima disegna una stanza!"); else say(save() ? castle() ? "Salvato in I miei lavori" : "Salvata in I miei lavori" : FULL); break;
         case B_INDIETRO: opening = 0; break;
         case B_PRIMA: page--; thumb_page(); break;
         case B_DOPO: page++; thumb_page(); break;
@@ -1858,10 +2546,10 @@ int main(void)
     kit_start("Architetto");
     f13 = font("Rubik-Bold", 13);
     make_pieces();
-    for (int i = 0; i < NTOOL; i++) icon[i] = pic(ICON[i]);
+    for (int i = 0; i < CMURA; i++) icon[i] = pic(ICON[i]);
     for (int i = 0; i < NBTN; i++) { btn[i][0] = pic(BTN[i]); snprintf(s, sizeof s, "%s_f", BTN[i]); btn[i][1] = pic(s); }
     card = pic("card"); card_f = pic("card_f"); bg_plain = pic("bg_plain"); turn_pic = pic("a_gira"); spin[0] = pic("a_sinistra"); spin[1] = pic("a_destra");
-    blank();
+    blank(0);
     load_works(is_house);
     if (nworks) load(works[0].name);            /* go on with the last house */
     printf("architetto ready after %u ms\n", SDL_GetTicks()); fflush(stdout);

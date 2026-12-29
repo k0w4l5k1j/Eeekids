@@ -8,6 +8,7 @@ Updated on 29 December 2026. "Virtual screen" means a program running on a 64-bi
 | Launcher | yes | yes | yes |
 | Architetto, Tastiera, Scacchi, Sistema solare | yes | not checked one by one | yes, opened and used for a short time |
 | Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
+| Corpo umano, castles in Architetto | yes | not yet | not yet |
 | Parents' page | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
 | Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057` and 0.1.1 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet |
@@ -27,6 +28,8 @@ New in 0.1.1, installed in the virtual machine but not reported on one by one:
 - choosing on the phone when an update is installed;
 - the *Esci* and *Indietro* buttons;
 - the "Suona" game in *Tastiera*.
+
+Not released yet, tried only on a virtual screen: castles in *Architetto*, and *Corpo umano*. How the heartbeat sounds has not been checked on speakers.
 
 Not released yet, tried only in simulations: trying again after a bad download, and the codes for updates that don't arrive.
 

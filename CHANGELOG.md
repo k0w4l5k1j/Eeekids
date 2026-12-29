@@ -6,6 +6,8 @@ What changed in each version, newest first. The packages are on the [releases pa
 
 The next version will be 0.2.0.
 
+- **Castles in *Architetto*.** Draw the walls in the plan and the towers appear at the corners. Then come gates, a moat of water or lava, buildings, and colours for stones, roofs and flags. An older version can't open a castle.
+- ***Corpo umano*, a new app on Scienze.** The human body in five layers: skin, muscles, bones, organs and blood. There are 48 parts with three facts each, 8 close-ups, a heartbeat to hear, and two puzzles.
 - **Steadier updates.** If a download is cut off or its files don't match, the Eee PC tries up to four times before it gives up, and comes back a few hours later. The check of the signature is as strict as before.
 - When an update can't be installed, the parents' page says why with a short code, listed in [Updates](docs/updates.md#when-an-update-doesnt-arrive).
 - `publish-update.bat` checks that all three public files are complete and belong together.

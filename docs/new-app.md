@@ -56,4 +56,4 @@ Works are saved in `I miei lavori` in your home folder. To try it without one, s
 
 ## Pictures
 
-The scripts in `launcher-design` draw the pictures and write them to `vm/base/art`. They need Python 3, Google Chrome and ImageMagick, and are run from their own folder: `art.py` for the launcher, `art_<app>.py` for each app. `art_italia.py` also needs NumPy, Pillow, Shapely and the map files named at its top. You only need them to change a picture, not to build the system.
+The scripts in `launcher-design` draw the pictures and write them to `vm/base/art`. They need Python 3, Google Chrome and ImageMagick, and are run from their own folder: `art.py` for the launcher, `art_<app>.py` for each app. `art_corpo.py` takes its shapes from `corpo_art.py` and needs Pillow. `art_italia.py` also needs NumPy, Pillow, Shapely and the map files named at its top. You only need them to change a picture, not to build the system.

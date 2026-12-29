@@ -10,7 +10,7 @@ lib=${1:-/}; lib=${lib%/}/usr/local/lib
 to=${EEE_PACK:-$lib/eee-versions/$v}
 install -d "$to/art"
 read -ra sdl <<<"$(sdl2-config --cflags --libs | tr "\n" " ")"
-for p in launcher eee-test disegno architetto tastiera meteoriti italia scacchi sistema; do
+for p in launcher eee-test disegno architetto tastiera meteoriti italia scacchi sistema corpo; do
     gcc -O2 -Wall -o "$to/$p.new" $p.c "${sdl[@]}" -Wl,--as-needed -lSDL2_image -lSDL2_ttf -lqrencode -lX11 -lm
     mv "$to/$p.new" "$to/$p"
 done
