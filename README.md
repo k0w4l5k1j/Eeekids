@@ -12,7 +12,7 @@ There is no desktop. The computer starts straight into a launcher where every pl
 
 | | |
 |---|---|
-| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes and stickers | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model |
+| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes, and stickers to resize and turn | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model |
 | ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them |
 | ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff and songs to learn | ![Scacchi](docs/images/scacchi.png) **Scacchi**: chess against four robots, with hints that explain why, or for two players |
 | ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets, look at 22 places from the cabin, and play three games | |

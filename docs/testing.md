@@ -15,7 +15,8 @@ The Eee PC ran version `202612291919`. The code here is a little newer. These ch
 
 - the newest pictures always show in *I miei lavori*;
 - the phone says when the connection is closed or lost;
-- songs to learn have their own button in *Tastiera*.
+- songs to learn have their own button in *Tastiera*;
+- stickers in *Disegno* can be made bigger and turned by dragging.
 
 ## Measured on the real Eee PC
 

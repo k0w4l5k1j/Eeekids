@@ -46,7 +46,7 @@ S={ # stickers
 sp=[]
 def svg(n,w,h,b): sp.append((n,w,h,f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}">{b}</svg>'))
 for n,b in T.items(): svg('t_'+n,*((60,60,g(0,3,3,.54,b)) if n[:2]=='f_' else (34,34,g(0,1,1,.32,b))))
-for n,b in S.items(): svg('s_'+n,160,160,g(0,8,8,1.44,b))
+for n,b in S.items(): svg('s_'+n,320,320,g(0,16,16,2.88,b))
 svg('tile',44,44,R(0,0,44,44,'#59237c',12)); svg('tile_h',44,44,R(0,0,44,44,'#7d4fa3',12)); svg('tile_on',44,44,R(0,0,44,44,'#ffd45c',12)); 
 svg('big',96,96,R(0,0,96,96,'#59237c',16)); svg('big_h',96,96,R(0,0,96,96,'#7d4fa3',16))
 def pill(n,icon,label,bg,fg,w):

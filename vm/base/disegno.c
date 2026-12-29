@@ -39,6 +39,10 @@ static double lx, ly, sx, sy, hue;
 static SDL_Rect last;                           /* where the shape being drawn is now */
 static SDL_Rect dirty;                          /* paper changed here, window not yet */
 static int ghost_on, gx, gy;
+/* the sticker placed last can still be made bigger and turned with the round handle at its corner */
+static struct { double x, y, side, turn; int on, at; } live;
+#define NLEVEL 4
+static SDL_Surface *level[NLEVEL];              /* the chosen sticker in 320, 160, 80 and 40 pixels, colours already times alpha */
 static Item items[64];
 static int nitems, edited, saved = 1;
 static Uint32 changed_at;
@@ -251,6 +255,66 @@ static int fill(int x, int y)
     return 1;
 }
 
+/* draws the chosen sticker on the paper, centre (cx,cy), any size and turned by "turn" */
+static void stamp(double cx, double cy, double side, double turn)
+{
+    int l = 0;
+    while (l + 1 < NLEVEL && level[l + 1]->w >= side) l++;
+    SDL_Surface *s = level[l];
+    double k = s->w / side, half = side * (fabs(cos(turn)) + fabs(sin(turn))) / 2 + 1;
+    SDL_Rect q = clip((SDL_Rect){(int)floor(cx - half), (int)floor(cy - half), (int)(2 * half) + 2, (int)(2 * half) + 2});
+    int du = (int)lround(cos(turn) * k * 65536), dv = (int)lround(-sin(turn) * k * 65536), n = s->w;
+    for (int y = q.y; y < q.y + q.h; y++) {
+        Uint32 *o = row(paper, y);
+        double px = q.x + .5 - cx, py = y + .5 - cy;
+        int u = (int)lround(((px * cos(turn) + py * sin(turn)) * k + n / 2. - .5) * 65536), v = (int)lround(((py * cos(turn) - px * sin(turn)) * k + n / 2. - .5) * 65536);
+        for (int x = q.x; x < q.x + q.w; x++, u += du, v += dv) {
+            int a = u >> 16, b = v >> 16;
+            if (a < 0 || b < 0 || a >= n - 1 || b >= n - 1) continue;       /* the pictures have an empty border */
+            unsigned f = (u >> 8) & 255, g = (v >> 8) & 255, w[4] = {(256 - f) * (256 - g) >> 8, f * (256 - g) >> 8, (256 - f) * g >> 8, f * g >> 8};
+            Uint32 *t = row(s, b) + a, *t2 = row(s, b + 1) + a, c[4] = {t[0], t[1], t2[0], t2[1]}, rb = 0, ag = 0;
+            if (!(c[0] | c[1] | c[2] | c[3])) continue;
+            for (int i = 0; i < 4; i++) { rb += ((c[i] & 0xff00ff) * w[i] >> 8) & 0xff00ff; ag += ((c[i] >> 8 & 0xff00ff) * w[i] >> 8) & 0xff00ff; }
+            unsigned rest = 256 - (ag >> 16) - (ag >> 23 & 1);
+            rb += ((o[x] & 0xff00ff) * rest >> 8) & 0xff00ff; ag += ((o[x] >> 8 & 0xff) * rest >> 8) & 0xff;
+            o[x] = 0xff000000 | (rb & 0xff0000) | (ag & 0xff) << 8 | (rb & 0xff);
+        }
+    }
+}
+static int is_live(void) { return live.on && tool == TIMBRI && mode == DRAW && (down || live.at == uat); }
+static void corner(double i, double j, double *x, double *y)    /* i and j from -1 to 1 */
+{
+    double c = cos(live.turn), z = sin(live.turn), h = live.side / 2;
+    *x = live.x + (i * c - j * z) * h; *y = live.y + (i * z + j * c) * h;
+}
+/* where the sticker is, with its frame and handle */
+static SDL_Rect live_box(void)
+{
+    double h = live.side * .7072 + 18;
+    return (SDL_Rect){(int)(live.x - h), (int)(live.y - h), (int)(2 * h) + 2, (int)(2 * h) + 2};
+}
+static int on_handle(int mx, int my)
+{
+    double x, y;
+    if (!is_live()) return 0;
+    corner(1, 1, &x, &y);
+    x = SDL_clamp(x, 10, CW - 10); y = SDL_clamp(y, 10, CH - 10);
+    return hypot(mx - CX - x, my - CY - y) < 20;
+}
+static void draw_frame(void)
+{
+    double x, y;
+    int n = SDL_max(2, (int)(live.side / 12));
+    for (int e = 0; e < 4; e++) for (int i = 0; i < n; i++) {
+        double t = 2. * i / n - 1;
+        corner(e == 0 ? t : e == 1 ? 1 : e == 2 ? -t : -1, e == 0 ? -1 : e == 1 ? t : e == 2 ? 1 : -t, &x, &y);
+        if (x > 1 && y > 1 && x < CW - 1 && y < CH - 1) { disc(scr, CX + x, CY + y, 2.4, 0xffffff); disc(scr, CX + x, CY + y, 1.6, PLUM); }
+    }
+    corner(1, 1, &x, &y);
+    x = CX + SDL_clamp(x, 10, CW - 10); y = CY + SDL_clamp(y, 10, CH - 10);
+    disc(scr, x, y, 11, NIGHT); disc(scr, x, y, 8.5, SUN);
+}
+
 static void make_ghost(void)
 {
     char s[40];
@@ -258,6 +322,14 @@ static void make_ghost(void)
     snprintf(s, sizeof s, "s_%s", STICK[sticker]);
     SDL_Surface *b = pic(s);
     ghost = smaller(b, SSIZE[size], SSIZE[size]);
+    for (int l = 0; l < NLEVEL; l++) {
+        if (level[l]) SDL_FreeSurface(level[l]);
+        level[l] = smaller(b, 320 >> l, 320 >> l);
+        for (int y = 0; y < level[l]->h; y++) for (int x = 0; x < level[l]->w; x++) {
+            Uint32 *c = row(level[l], y) + x, a = *c >> 24;
+            *c = a << 24 | (*c >> 16 & 255) * a / 255 << 16 | (*c >> 8 & 255) * a / 255 << 8 | (*c & 255) * a / 255;
+        }
+    }
     SDL_FreeSurface(b);
 }
 
@@ -290,6 +362,7 @@ static SDL_Rect show_paper(SDL_Rect r)          /* paper, floating sticker and m
     SDL_BlitSurface(paper, &r, scr, &d);
     SDL_SetClipRect(scr, &to);
     if (ghost_on && ghost) put(ghost, scr, CX + gx - ghost->w / 2, CY + gy - ghost->h / 2);
+    if (is_live()) draw_frame();
     SDL_SetClipRect(scr, NULL);
     return to;
 }
@@ -419,7 +492,7 @@ static void pointer(int on_paper)
     static double had = -1;
     static SDL_Cursor *mine;
     SDL_Cursor *want = arrow;
-    if (on_paper && mode == DRAW) {
+    if (on_paper == 1 && mode == DRAW) {
         double r = tool == TIMBRI ? 1.5 : tool == SECCHIELLO || tool == CONTAGOCCE || (tool == FORME && filled) ? 4 : tool == SPRAY ? 9 + RAD[size] * 2 : SDL_max(2.5, brush());
         if (r > 28) r = 28;
         if (r != had || !mine) { SDL_Cursor *k = ring(r); if (k) { SDL_SetCursor(k); if (mine) SDL_FreeCursor(mine); mine = now = k; had = r; } }
@@ -436,7 +509,8 @@ static int at(int x, int y)
 
 static void move_ghost(int x, int y)
 {
-    int on = tool == TIMBRI && on_paper(x, y);
+    SDL_Rect l = live_box();                    /* no floating sticker over the one that can still be changed */
+    int on = tool == TIMBRI && on_paper(x, y) && !(is_live() && SDL_PointInRect(&(SDL_Point){x - CX, y - CY}, &l));
     if (!ghost || (!on && !ghost_on)) return;
     int w = ghost->w, h = ghost->h;
     if (ghost_on) touch((SDL_Rect){gx - w / 2, gy - h / 2, w, h});
@@ -450,7 +524,18 @@ static void press_paper(int mx, int my)
     if (tool == CONTAGOCCE) { color = row(paper, my - CY)[mx - CX] & 0xffffff; tool = PENNELLO; draw(); return; }
     if (tool == SECCHIELLO) { if (fill(mx - CX, my - CY)) { remember(); draw(); } return; }
     if (tool == TIMBRI) {
-        if (ghost) { put(ghost, paper, mx - CX - ghost->w / 2, my - CY - ghost->h / 2); remember(); draw(); }
+        if (!ghost) return;
+        ghost_on = 0;
+        if (on_handle(mx, my)) moved = 0;
+        else {                                  /* a click places it, pulling makes it bigger and turns it */
+            if (is_live()) touch(live_box());
+            copy(paper, under);
+            live.x = x; live.y = y; live.side = SSIZE[size]; live.turn = 0; live.on = 1;
+            stamp(x, y, live.side, 0);
+            moved = 1;
+        }
+        down = 1; sx = x; sy = y;
+        touch(live_box());
         return;
     }
     copy(paper, under);
@@ -464,6 +549,19 @@ static void press_paper(int mx, int my)
 static void drag(int mx, int my)
 {
     double x = mx - CX + .5, y = my - CY + .5;
+    if (tool == TIMBRI) {
+        double d = hypot(x - live.x, y - live.y);
+        if (hypot(x - sx, y - sy) < 8 && (live.side == SSIZE[size] || !moved)) return;
+        restore(live_box());
+        live.side = SDL_clamp(d * sqrt(2), 24, 460);
+        live.turn = d > 4 ? atan2(y - live.y, x - live.x) - M_PI / 4 : 0;
+        double q = round(live.turn / (M_PI / 2)) * (M_PI / 2);
+        if (fabs(live.turn - q) < .16) live.turn = q;                       /* easy to keep it straight */
+        stamp(live.x, live.y, live.side, live.turn);
+        touch(live_box());
+        moved = 1;
+        return;
+    }
     if (tool == LINEA || tool == FORME) { if (moved || hypot(x - sx, y - sy) > 3) { stretch(x, y); moved = 1; } }
     else if (tool == SPRAY) spray(x, y);
     else line(lx, ly, x, y, brush());
@@ -473,7 +571,7 @@ static void release(void)
 {
     if (!down) return;
     down = 0;
-    if (moved) { remember(); draw(); }
+    if (moved) { remember(); live.at = uat; draw(); }
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -481,7 +579,7 @@ static void blank(void)
 {
     SDL_FillRect(paper, NULL, 0xffffffff);
     fresh_undo();
-    *name = 0; edited = 0; saved = 1;
+    *name = 0; edited = 0; saved = 1; live.on = 0;
 }
 static void open_work(const char *n)
 {
@@ -502,7 +600,7 @@ static void set_tool(int t)
 {
     tool = t;
     mode = t == FORME ? PICK_SHAPE : t == TIMBRI ? PICK_STICKER : DRAW;
-    ghost_on = 0;
+    ghost_on = 0; live.on = 0;
 }
 /* returns 0 to leave the app */
 static int press(int i)
@@ -515,7 +613,7 @@ static int press(int i)
     case K_SIZE: size = it.arg; if (ghost) make_ghost(); break;
     case K_COLOR: color = COL[it.arg]; if (tool == GOMMA || tool == ARCOBALENO || tool == CONTAGOCCE) tool = PENNELLO; break;
     case K_SHAPE: shape = it.arg % 5; filled = it.arg / 5; mode = DRAW; break;
-    case K_STICKER: sticker = it.arg; make_ghost(); mode = DRAW; break;
+    case K_STICKER: sticker = it.arg; make_ghost(); mode = DRAW; say("Clicca per metterlo, trascina per ingrandirlo e girarlo"); break;
     case K_WORK: open_work(works[it.arg].name); break;
     case K_BTN: switch (it.arg) {
         case B_HOME: if (save()) return 0; say(FULL); break;
@@ -576,7 +674,7 @@ int main(void)
             case SDL_KEYDOWN: if (!key(&ev.key)) return 0; again = 1; break;
             case SDL_MOUSEMOTION:
                 if (down) { drag(ev.motion.x, ev.motion.y); break; }
-                pointer(on_paper(ev.motion.x, ev.motion.y));
+                pointer(on_paper(ev.motion.x, ev.motion.y) + on_handle(ev.motion.x, ev.motion.y));
                 move_ghost(ev.motion.x, ev.motion.y);
                 { int h = at(ev.motion.x, ev.motion.y); if (h != hover) { hover = h; again = 1; } }
                 break;
