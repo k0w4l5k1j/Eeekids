@@ -1,7 +1,11 @@
 #!/bin/bash
-# Runs at every start of the test image: turns the sound on, checks the hardware and
+# Runs at the first 5 starts of a new image (later: put a file named again.txt on EEE-REPORT): turns the sound on, checks the hardware and
 # saves the results on the small EEE-REPORT partition, which Windows can read.
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+m=/run/eee-fat; mkdir -p $m
+if [ "$(cat /var/lib/eee/boots 2>/dev/null || echo 0)" -gt 5 ]; then
+    mount -o ro LABEL=EEE-REPORT $m && { [ -e $m/again.txt ]; a=$?; umount $m; [ $a = 0 ]; } || exit 0
+fi
 say() { echo "$1" > /run/eee-report; chmod 644 /run/eee-report; }
 say 'Controllo del computer in corso, aspetta un minuto...'
 for c in Master PCM Speaker Headphone Front LineOut 'Line Out' iSpeaker; do
@@ -30,7 +34,6 @@ own=$(timeout 100 /usr/local/lib/eee/eee-parents check 2>/run/eee-parents/check.
 disk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")
 read_speed=$(dd if="/dev/$disk" of=/dev/null bs=1M count=64 iflag=direct 2>&1 | tail -1)
 
-m=/run/eee-fat; mkdir -p $m
 ok=no
 if mount LABEL=EEE-REPORT $m; then
     f=$m/report.txt
@@ -38,6 +41,7 @@ if mount LABEL=EEE-REPORT $m; then
         echo "EEE REPORT boot $(cat /var/lib/eee/boots 2>/dev/null)"
         echo "SPEED $speed"; echo "WIFI $scan"; echo "OWN-NETWORK $own"; echo "DISK $read_speed"
         echo '--- cpu, memory'; grep -m1 'model name' /proc/cpuinfo; grep MHz /proc/cpuinfo; free -m
+        echo '--- space'; df -h /; systemctl status eee-grow --no-pager | tail -n 4; date; cat /usr/local/lib/eee/version
         echo '--- boot time'; systemd-analyze; systemd-analyze blame | head -15
         echo '--- devices'; lspci -nnk; lsusb; lsblk; rfkill
         echo '--- wifi'; iw reg get; iw phy | sed -n '/Supported interface modes/,/Band/p;/Frequencies/,/Supported commands/p;/Supported Ciphers/,/Available/p'; cat /run/eee-parents/check.log /run/eee-parents/hostapd.log

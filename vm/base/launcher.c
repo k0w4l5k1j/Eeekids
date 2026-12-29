@@ -239,24 +239,28 @@ static void shrink_to(SDL_Surface *s, SDL_Rect box)
     SDL_FreeSurface(d);
 }
 
-static void thumb(const char *name, SDL_Rect box)
+static void thumb(const Work *w, SDL_Rect box)
 {
-    static struct { char name[256]; SDL_Surface *s; } cache[PER];
+    static struct { char name[256]; struct timespec when; off_t size; SDL_Surface *s; } cache[PER];
     static int next;
     char p[1024];
-    const char *x = strrchr(name, '.');
+    const char *name = w->name, *x = strrchr(name, '.');
+    struct stat st = {0};
     SDL_FillRect(base, &box, SDL_MapRGB(base->format, 241, 232, 251));
     if (x && (!strcasecmp(x, ".png") || !strcasecmp(x, ".bmp") || !strcasecmp(x, ".jpg") || !strcasecmp(x, ".jpeg"))) {
         int i;
-        for (i = 0; i < PER; i++) if (cache[i].s && !strcmp(cache[i].name, name)) break;
+        snprintf(p, sizeof p, "%s/%s", workdir, name);
+        stat(p, &st);
+        /* the same name can hold a newer picture */
+        for (i = 0; i < PER; i++) if (cache[i].s && !strcmp(cache[i].name, name) && cache[i].size == st.st_size &&
+            cache[i].when.tv_sec == st.st_mtim.tv_sec && cache[i].when.tv_nsec == st.st_mtim.tv_nsec) break;
         if (i == PER) {
-            snprintf(p, sizeof p, "%s/%s", workdir, name);
             SDL_Surface *s = IMG_Load(p), *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
             if (s) SDL_FreeSurface(s);
             if (c) {
                 i = next++ % PER;
                 if (cache[i].s) SDL_FreeSurface(cache[i].s);
-                cache[i].s = c;
+                cache[i].s = c; cache[i].when = st.st_mtim; cache[i].size = st.st_size;
                 snprintf(cache[i].name, sizeof cache[i].name, "%s", name);
             }
         }
@@ -497,7 +501,7 @@ static void base_works(void)
         int x = 24 + k * 192, y = 82;
         put(card, base, x, y);
         if (nitems == focus) put(card_f, base, x - 8, y - 8);
-        thumb(w->name, (SDL_Rect){x + 8, y + 12, 160, 96});
+        thumb(w, (SDL_Rect){x + 8, y + 12, 160, 96});
         snprintf(s, sizeof s, "%s", w->name);
         char *dot = strrchr(s, '.');
         if (dot && dot != s) *dot = 0;

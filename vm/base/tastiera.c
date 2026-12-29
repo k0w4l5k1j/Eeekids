@@ -28,7 +28,7 @@
 #define MARK "EEETAST1"
 #define FULL "Non riesco a salvare: forse il disco è pieno"
 
-enum { B_HOME, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_PRIMA, B_DOPO, B_INDIETRO, B_REG, B_FERMAREG, B_ASCOLTA, B_FERMA, NBTN };
+enum { B_HOME, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_PRIMA, B_DOPO, B_INDIETRO, B_REG, B_FERMAREG, B_ASCOLTA, B_FERMA, B_IMPARA, B_CANZONE, NBTN };
 enum { K_BTN, K_INST, K_OCT, K_VIEW, K_WORK, K_TAB, K_LESSON, K_NONE };
 enum { IDLE, PLAY, REC };
 
@@ -39,9 +39,10 @@ typedef struct { int note, voice, rec, bar; } Held;                          /* 
 typedef struct { Uint32 a, b; int note, live; } Written;                     /* a note on the staff: from a to b, still held when live */
 typedef struct { Uint32 a, b; int k, live, used; } Bar;                      /* a flying note: from a to b on the clock */
 
-static const char *BTN[NBTN] = {"b_home", "b_annulla", "b_rifai", "b_nuovo", "b_apri", "b_salva", "b_prima", "b_dopo", "tastiera_indietro",
-    "tastiera_registra", "tastiera_fermareg", "tastiera_ascolta", "tastiera_ferma"};
-static const char *BHINT[NBTN] = {"Torna alla Home", "Togli l'ultima parte", "Rimetti la parte", "Canzone nuova", "Le tue canzoni", "Salva adesso", "", "", "", "", "", "", ""};
+static const char *BTN[NBTN] = {"b_home", "b_annulla", "b_rifai", "tastiera_nuovo", "b_apri", "b_salva", "b_prima", "b_dopo", "tastiera_indietro",
+    "tastiera_registra", "tastiera_fermareg", "tastiera_ascolta", "tastiera_ferma", "tastiera_impara", "tastiera_impara_canzone"};
+static const char *BHINT[NBTN] = {[B_HOME] = "Torna alla Home", [B_ANNULLA] = "Togli la parte", [B_RIFAI] = "Rimetti la parte", [B_NUOVO] = "Canzone nuova",
+    [B_APRI] = "Le tue canzoni", [B_SALVA] = "Salva adesso", [B_IMPARA] = "Impara a suonare"};
 static const char *INST[NINST] = {"Piano", "Organo", "Carillon", "Chitarra", "Spazio"};
 static const char *IPIC[NINST] = {"piano", "organo", "carillon", "chitarra", "spazio"};
 static const char *OCT[3] = {"Grave", "Medio", "Acuto"};
@@ -484,6 +485,7 @@ static int moving(void)
     for (int i = 0; i < NBAR; i++) if (bars[i].used) return 1;
     return 0;
 }
+static int inviting(void) { return mode == IDLE && !staff && !nlist && !nwrote && !moving(); }
 static void clock_text(char *s, size_t n, int ms) { snprintf(s, n, "%d:%02d", ms / 60000, ms / 1000 % 60); }
 
 /* ---------------------------------------------------------------- the staff */
@@ -627,7 +629,7 @@ static void stage(void)
     int ny = staff ? SKY + 2 : SKY + 70;                                   /* messages leave the staff free */
     if (armed) { rbox(W / 2 - 190, ny, 380, 44, 22, 0xff7a8c); text(f18, "Suona la prima nota e io registro", W / 2, ny + 11, DARK, 1, 0); }
     else if (toast_end) draw_toast(W / 2, ny);
-    else if (mode == IDLE && !nlist && !nwrote && !moving()) text(f18, "Suona con i tasti del computer o con il mouse", W / 2 + staff * 20, staff ? SHY + 114 : SKY + 81, staff ? DARK : WHITE, 1, 0);
+    else if (mode == IDLE && !nlist && !nwrote && !moving()) text(f18, "Suona con i tasti del computer o con il mouse", W / 2 + staff * 20, staff ? SHY + 114 : SKY + 78, staff ? DARK : WHITE, 1, 0);
     SDL_SetClipRect(scr, NULL);
     for (int pass = 0; pass < 2; pass++) for (int k = 0; k < NKEY; k++) if (BLACK[k % 12] == pass) { r = key_rect(k); put(lit[k] ? downp[k] : up[k], scr, r.x, r.y); }
     if (lesson && mode == IDLE && nlist) {      /* the key to play now has its colour, below the black keys */
@@ -715,9 +717,10 @@ static void draw(void)
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     int free_ = mode == IDLE;
     button(B_HOME, 20, 10, 1);
-    button(B_ANNULLA, 348, 10, free_ && so.shown > (Uint32)!!lesson);
-    button(B_RIFAI, 400, 10, free_ && so.shown < so.takes);
-    button(B_NUOVO, 452, 10, mode != REC);
+    button(B_IMPARA, 146, 10, mode != REC);
+    button(B_ANNULLA, 414, 10, free_ && so.shown > (Uint32)!!lesson);
+    button(B_RIFAI, 466, 10, free_ && so.shown < so.takes);
+    button(B_NUOVO, 518, 10, mode != REC);
     button(B_APRI, 570, 10, mode != REC);
     button(B_SALVA, 672, 10, mode != REC);
     button(mode == REC ? B_FERMAREG : B_REG, 9, 64, mode != PLAY);
@@ -741,10 +744,11 @@ static void draw(void)
     text(f13, staff ? "Volano" : "Spartito", 762, 92, DARK, 1, 0);
     add(K_VIEW, 0, (SDL_Rect){732, 61, 60, 50});
     Item *h = hover >= 0 && hover < nitems ? &items[hover] : NULL;
-    snprintf(s, sizeof s, "%s", h && h->kind == K_BTN && *BHINT[h->arg] ? BHINT[h->arg] : *name ? name : lesson ? LESSON[lesson - 1].name : "Canzone nuova");
-    if ((!h || h->kind != K_BTN || !*BHINT[h->arg]) && strrchr(s, '.')) *strrchr(s, '.') = 0;
-    text(f20, s, 152, 20, WHITE, 0, 190);
+    snprintf(s, sizeof s, "%s", h && h->kind == K_BTN && BHINT[h->arg] ? BHINT[h->arg] : *name ? name : lesson ? LESSON[lesson - 1].name : "Canzone nuova");
+    if ((!h || h->kind != K_BTN || !BHINT[h->arg]) && strrchr(s, '.')) *strrchr(s, '.') = 0;
+    text(f16, s, 278, 22, WHITE, 0, 130);
     stage();
+    if (inviting()) button(B_CANZONE, 275, SKY + 120, 1);
     SDL_UpdateWindowSurface(win);
 }
 static Uint32 frames, frame_ms, frame_max;
@@ -781,7 +785,7 @@ static int button_press(int b)
     case B_ANNULLA: if (mode == IDLE && so.shown > (Uint32)!!lesson) { so.shown--; changed(); } break;
     case B_RIFAI: if (mode == IDLE && so.shown < so.takes) { so.shown++; changed(); } break;
     case B_NUOVO: if (mode == REC) break; stop(); if (!save()) { say(FULL); break; } if (*name) say("La canzone di prima è salvata"); blank(); break;
-    case B_APRI: if (mode == REC) break; stop(); let_all_go(); if (!save()) { say(FULL); break; } load_works(is_song); page = 0; opening = 1; tab = !nworks; toast_end = 0; thumb_page(); break;
+    case B_APRI: case B_IMPARA: case B_CANZONE: if (mode == REC) break; stop(); let_all_go(); if (!save()) { say(FULL); break; } load_works(is_song); page = 0; opening = 1; tab = b != B_APRI; toast_end = 0; thumb_page(); break;
     case B_SALVA: if (mode == REC) break; if (lesson) say("Registra qualcosa sopra, poi salva"); else if (!*name && !so.shown) say("Prima registra qualcosa!"); else say(save() ? "Salvata in I miei lavori" : FULL); break;
     case B_INDIETRO: opening = 0; break;
     case B_PRIMA: page--; thumb_page(); break;

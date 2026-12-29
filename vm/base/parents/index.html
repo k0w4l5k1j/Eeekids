@@ -57,7 +57,9 @@ dialog::backdrop{background:#1d0730cc}
 dialog h2{margin:0 0 10px;font-size:21px;overflow-wrap:anywhere}
 dialog img{display:block;max-width:100%;max-height:50vh;margin:auto;border-radius:10px;border:1px solid #e6dcf3}
 dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px}
-#msg{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#ffd45c;color:#35104f;font-weight:700;padding:12px 22px;border-radius:24px;z-index:9;max-width:90vw;text-align:center;box-shadow:0 4px 18px #1d073066}
+#msg{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#ffd45c;color:#35104f;font-weight:700;padding:12px 22px;border-radius:24px;z-index:11;max-width:90vw;text-align:center;box-shadow:0 4px 18px #1d073066}
+#gone{position:fixed;inset:0;background:#35104f;color:#fff;z-index:10;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px}
+#gone h1{font-size:26px;margin:18px 0 8px}#gone p{max-width:330px;margin:0 0 10px;color:#e6dcf3}
 </style>
 <div id="pin" hidden>
 <svg width="76" height="76" viewBox="0 0 100 100" aria-hidden="true"><path d="M28 46V32A22 22 0 0 1 72 32V46" fill="none" stroke="#e6dcf3" stroke-width="10"/><rect x="16" y="44" width="68" height="50" rx="12" fill="#ffd45c"/><circle cx="50" cy="66" r="8" fill="#35104f"/></svg>
@@ -76,6 +78,9 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 <p class="hint" id="upd" role="status"></p><button class="big soft" id="look">Cerca adesso</button><button class="big soft" id="rep">Scarica il rapporto per l’assistenza</button>
 <p class="hint">Il rapporto dice come sta il computer. Non contiene password né lavori.</p>
 </section></main></div>
+<div id="gone" role="alertdialog" aria-labelledby="goneT" aria-describedby="goneP" hidden>
+<svg width="96" height="80" viewBox="0 0 96 80" fill="none" stroke-width="9" stroke-linecap="round" aria-hidden="true"><path d="M12 30a52 52 0 0 1 72 0M26 46a32 32 0 0 1 44 0" stroke="#8f7ca6"/><circle cx="48" cy="64" r="7" fill="#8f7ca6"/><path d="M18 8l60 64" stroke="#ff7a8a"/></svg>
+<h1 id="goneT"></h1><p id="goneP"></p><button class="big sun" id="again">Riprova</button></div>
 <dialog id="dlg"></dialog><div id="msg" role="status" hidden></div>
 <script>
 'use strict'
@@ -194,11 +199,31 @@ function password(n){
   dlg.replaceChildren(el('h2',{textContent:n?n.name:'Un’altra rete'}),f);if(!dlg.open)dlg.showModal();(n?p:name).focus()
 }
 function joining(s){
+  moving=true
   dlg.replaceChildren(el('h2',{textContent:'Guarda l’Eee PC'}),el('p',{textContent:'Si sta collegando a '+s+'. Ci vuole circa mezzo minuto.'}),el('p',{textContent:'1. Rimetti il telefono nella rete '+s+'.'}),el('p',{textContent:'2. Inquadra il nuovo codice sullo schermo dell’Eee PC.'}),el('p',{className:'hint',textContent:'Se la password è sbagliata, l’Eee PC torna alla sua rete EeeKids.'}),el('button',{className:'big',textContent:'Ricarica la pagina',onclick:()=>location.reload()}))
 }
+/* ---- is the Eee PC still there? */
+let moving=false
+const gone=closed=>{
+  $('goneT').textContent=closed?'Collegamento chiuso':'Collegamento perso'
+  $('goneP').textContent=closed?'Sull’Eee PC è stata chiusa la schermata “Collega un telefono”. Riaprila e inquadra di nuovo i codici.':'Il telefono non trova più l’Eee PC. Controlla che sia acceso, con la schermata “Collega un telefono” aperta, e che il telefono sia nella sua stessa rete.'
+  dlg.open&&dlg.close();$('gone').hidden=false;$('again').focus()
+}
+async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
+async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed)return false;$('gone').hidden=true;run(askPin)();return true}
+const nap=ms=>new Promise(r=>setTimeout(r,ms))
+async function watch(){
+  for(let bad=0;;){
+    if(document.hidden||moving){bad=0;await nap(500);continue}
+    if(!$('gone').hidden){await nap(3000);if(!$('gone').hidden)await back();continue}
+    try{if((await ask('/api/alive',10000)).closed)moving||gone(true);bad=0}
+    catch{if(++bad>1&&!moving&&!document.hidden)gone(false);else await nap(1500)}
+  }
+}
+$('again').onclick=async()=>{$('again').disabled=true;const ok=await back();$('again').disabled=false;ok||say('Ancora niente. Guarda lo schermo dell’Eee PC.')}
 /* ---- start */
 function tab(b){$('A').hidden=b;$('B').hidden=!b;$('tA').setAttribute('aria-selected',!b);$('tB').setAttribute('aria-selected',b);scrollTo(0,0)}
 $('tA').onclick=()=>tab(false);$('tB').onclick=()=>tab(true)
 async function load(){S=await api('/api/all');drawWorks();drawSettings()}
-tab(false);run(askPin)()
+tab(false);run(askPin)();watch()
 </script></html>

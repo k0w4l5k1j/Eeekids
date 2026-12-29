@@ -21,6 +21,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [ "$src" = / ] && ! { [ -s /etc/eee/update-signers ] && [ -x /usr/local/sbin/eee-guard ]; }; then
+    echo 'This VM can not take updates yet. Run install-base.bat first, then this again.'; exit 1
+fi
 echo '== Empty image'
 used=$(du -sxm --exclude=var/tmp --exclude=var/cache/apt "$src" 2>/dev/null | cut -f1)
 root_mb=$(( used * 115 / 100 + 400 ))
@@ -51,16 +54,35 @@ rm -f "$m"/etc/console-setup/cached_*
 # nothing private from the VM: no key, no remote access, no logs, no counters
 rm -f "$m"/etc/ssh/ssh_host_* "$m"/etc/systemd/system/multi-user.target.wants/ssh.service "$m"/etc/systemd/system/sshd.service \
     "$m"/var/lib/systemd/random-seed "$m"/var/lib/eee/* "$m"/var/lib/eee-parents/* "$m"/home/*/.bash_history "$m"/root/.bash_history
+# the kid starts with an empty computer: no drawings, games or examples from the VM
+if [ -d "$m/home/kid" ]; then
+    find "$m/home/kid" -mindepth 1 -maxdepth 1 ! -name .bash_profile ! -name .bashrc ! -name .profile ! -name .bash_logout -exec rm -rf {} +
+    install -d -o kid -g kid "$m/home/kid/I miei lavori"
+fi
 : > "$m/etc/machine-id"
+install -d "$m/etc/eee"
 rm -f "$m/etc/eee/update-url"                           # the VM may be set to its own test updates
 if [ -f "$here/update-url.txt" ]; then tr -d '\r' < "$here/update-url.txt" > "$m/etc/eee/update-url"; fi
-install -m 755 "$here/hwreport.sh" "$m/usr/local/lib/eee/hwreport"
+install -m 755 "$here/hwreport.sh" "$m/usr/local/sbin/eee-hwreport"      # outside the versions, so an update keeps it
+install -m 755 "$here/grow.sh" "$m/usr/local/sbin/eee-grow"; touch "$m/etc/eee/grow"
+rm -f "$m/etc/localtime"; ln -s /usr/share/zoneinfo/Europe/Rome "$m/etc/localtime"; echo Europe/Rome > "$m/etc/timezone"
+cat > "$m/etc/systemd/system/eee-grow.service" <<'X'
+[Unit]
+Description=Use the whole card
+ConditionPathExists=/etc/eee/grow
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/eee-grow
+[Install]
+WantedBy=multi-user.target
+X
+ln -sf ../eee-grow.service "$m/etc/systemd/system/multi-user.target.wants/eee-grow.service"
 cat > "$m/etc/systemd/system/eee-hwreport.service" <<'X'
 [Unit]
-Description=Hardware report of the test image
+Description=Hardware report of the first starts
 After=sound.target systemd-udev-settle.service
 [Service]
-ExecStart=/usr/local/lib/eee/hwreport
+ExecStart=/usr/local/sbin/eee-hwreport
 [Install]
 WantedBy=multi-user.target
 X

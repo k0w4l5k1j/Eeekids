@@ -144,7 +144,7 @@ class Radio:
             if 'WRONG_KEY' in said or said.count('4-Way Handshake failed') > 1: why = 'key'; break
             if 'CTRL-EVENT-CONNECTED' in said:
                 why = 'address'
-                self.start('dhcp', 'dhclient', '-d', '-1', '-pf', RUN + '/dhcp.pid', '-lf', RUN + '/dhcp.leases', self.card)
+                self.start('dhcp', 'dhclient', '-d', '-1', '-pf', '/run/dhclient-eee.pid', '-lf', '/var/lib/dhcp/dhclient-eee.leases', self.card)
                 for _ in range(50):
                     time.sleep(.5)
                     m = re.search(r'inet ([\d.]+)/', sh('ip', '-4', '-o', 'addr', 'show', 'dev', self.card, 'scope', 'global')[1])
@@ -240,7 +240,7 @@ def report():
     v = settings.v; out = [f"EeeKids {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto')}) + f" home={bool(v['home'])} works={len(works())}"]
     for name, cmd in (('system', 'uname -a; cat /etc/debian_version; uptime; free -m; df -h /'), ('versions', f'ls -l {up.LIB}/eee {up.VERSIONS}; tail -n 60 {up.STATE}/log; cat {up.STATE}/result {up.STATE}/bad'),
                       ('launcher', 'tail -c 20000 /var/lib/eee/session.log; tail -n 40 /var/lib/eee/x.log; cat /var/lib/eee/usage'), ('parents page', f'tail -n 80 {DATA}/log'),
-                      ('warnings', 'journalctl -b -p warning --no-pager | tail -n 120'), ('start', 'systemd-analyze; systemctl --failed --no-pager')):
+                      ('warnings', 'journalctl -b -p warning --no-pager | tail -n 120'), ('start', 'systemd-analyze; systemd-analyze critical-chain getty@tty1.service --no-pager; systemd-analyze blame --no-pager | head -25; systemctl --failed --no-pager')):
         out.append(f'\n--- {name}\n' + sh('bash', '-c', cmd, t=30)[1])
     return '\n'.join(out)
 def set_clock(now, zone):
@@ -297,7 +297,9 @@ class Page(http.server.BaseHTTPRequestHandler):
             with open(CODE + '/parents/index.html', 'rb') as f: return self.send(200, f.read(), 'text/html; charset=utf-8')
         if u.path in ('/bold.ttf', '/medium.ttf'):
             with open(f'{CODE}/art/Rubik-{"Bold" if "bold" in u.path else "Medium"}.ttf', 'rb') as f: return self.send(200, f.read(), 'font/ttf', Cache_Control='max-age=86400')
-        if u.path == '/api/state': return self.send(200, dict(pin=bool(settings.v['pin']), inside=self.inside()))
+        if u.path == '/api/state': return self.send(200, dict(pin=bool(settings.v['pin']), inside=self.inside(), closed=stop.is_set()))
+        if u.path == '/api/alive':                          # the open page asks again and again, so it can say when we are gone
+            stop.wait(6); return self.send(200, dict(closed=stop.is_set()))
         if not self.inside(): raise Bad(401, 'PIN')
         touch()
         if u.path == '/api/all':
@@ -475,6 +477,7 @@ if __name__ == '__main__':
             if time.monotonic() - last[0] > IDLE and not net.moving: tell('stop'); break
         stop.set()
         while net.moving: time.sleep(.1)
+        time.sleep(.5)                                      # the phones get their goodbye before the Wi-Fi goes off
         server.server_close()
     finally:
         stop.set(); radio.off(); log('off')

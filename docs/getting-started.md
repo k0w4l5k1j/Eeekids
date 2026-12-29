@@ -43,9 +43,11 @@ Run **`make-image.bat`**. It creates `eeekids-test.img.gz`, without keys, logs o
 
 > **Warning:** the next step erases the USB stick or SD card completely.
 
+The same image works on a USB stick, to try it, and on an SD card, to keep it. At the first start it grows to fill the whole stick or card. It starts clean, without the drawings made in the virtual machine.
+
 Write the image with [balenaEtcher](https://etcher.balena.io/), put the stick or card into the Eee PC, press **Esc** while it starts, and choose it from the list.
 
-The test image also checks the hardware at every start, and writes a report on the small `EEE-REPORT` partition, which Windows can open. The report describes the computer and the logs, so look through it before you share it.
+During its first five starts it also checks the hardware, and writes a report on the small `EEE-REPORT` partition, which Windows can open. The report describes the computer and the logs, so look through it before you share it.
 
 ## Useful keys
 

@@ -22,7 +22,8 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 | `eee-usb` | Finds a USB stick and copies works to it |
 | `eee-parents`, `parents/index.html` | The [parents' page](parents-page.md) |
 | `eee-update`, `eee-guard`, `units/` | [Updates](updates.md), and going back when one fails |
-| `eee-test.c`, `hwreport.sh` | Hardware test page and report |
+| `eee-test.c`, `hwreport.sh` | Hardware test page, and report of the first starts |
+| `grow.sh` | Makes the system fill the whole card at the first start |
 | `install.sh` | Turns a minimal Debian into this system |
 | `build.sh`, `pack.sh`, `image.sh` | Compile it, make an update package, make a bootable image |
 | `art/` | Finished pictures and fonts |

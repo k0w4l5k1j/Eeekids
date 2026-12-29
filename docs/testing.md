@@ -5,22 +5,29 @@ Updated on 29 December 2026. "Virtual screen" means a program running on a 64-bi
 | Part | Virtual screen | Virtual machine | Real Eee PC 701 |
 |---|---|---|---|
 | Base system: start, 800×480, sound, no way out for the child | n/a | yes | yes, from a USB stick |
-| Launcher | yes | first version | not yet |
-| Disegno, Architetto, Tastiera, Meteoriti, Italia | yes | installed, not checked one by one | not yet |
-| Sistema solare | yes | not yet | not yet |
-| Scacchi | yes, also as a 32-bit program; the rules match Stockfish on 3,200 positions | not yet | not yet |
-| Parents' page | with simulated Wi-Fi cards | the screen with the code opens; the page did not load on the PC at first, and the fix is not confirmed yet | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi; not a real download from GitHub | not yet | not yet |
+| Launcher | yes | yes | yes |
+| Architetto, Tastiera, Scacchi, Sistema solare | yes | not checked one by one | yes, opened and used for a short time |
+| Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
+| Parents' page | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | not yet | not yet: a real download from GitHub has still to be tried |
+
+The Eee PC ran version `202612291919`. The code here is a little newer. These changes were made after that test and have only been tried on a virtual screen:
+
+- the newest pictures always show in *I miei lavori*;
+- the phone says when the connection is closed or lost;
+- songs to learn have their own button in *Tastiera*.
 
 ## Measured on the real Eee PC
 
 | | |
 |---|---|
 | Processor | Celeron M, running at 630 MHz |
-| Memory | 2 GB, of which about 340 MB in use after the start |
-| Time to start | 53 seconds, from a USB stick |
+| Memory | 2 GB, of which about 330 MB in use |
+| Time to start, from a USB stick | 53 seconds for the base system, 1 minute 16 seconds with everything; the reason is being looked at |
 | Reading from the USB stick | 34 MB per second |
-| Wi-Fi | the card finds networks; whether it can make its own is not tested yet |
+| Opening an app | *Architetto* 0.3 s, *Scacchi* 0.4 s, *Sistema solare* 0.6 s, *Tastiera* 1.5 s |
+| Drawing in *Tastiera* | 8.4 ms per picture on average, 14 ms at most |
+| Wi-Fi | finds networks, makes its own, and joins a home network |
 
 ## Before a release
 
