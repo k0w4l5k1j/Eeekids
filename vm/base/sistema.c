@@ -496,7 +496,7 @@ static void draw_cabin(void)
 static void look_at(int b) { here = b; point = -1; leaving = 0; zoom = 14; zoom_to = normal_zoom(b); spin = 0; drift = 0; dragging = 0; toast_end = 0; hover = -1; mode = CABIN; }
 static void draw_menu(void)
 {
-    char s[80], p[20];
+    char s[160], p[20];
     int n = 0;
     put(sky, scr, 0, 0);
     home_button(); tabs();

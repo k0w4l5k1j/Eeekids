@@ -29,7 +29,7 @@ More apps are planned. The ones that are not ready yet are already on their plan
 
 ## Status
 
-This is a young project, in active development. The system, several apps and the parents' page have run on a real Eee PC 701; updates have so far been tried only in simulations. [What has been tested, and where](docs/testing.md) keeps an honest list.
+This is a young project, in active development. The system, several apps and the parents' page have run on a real Eee PC 701; updates have worked in the virtual machine, but not yet from GitHub to the Eee PC. [What has been tested, and where](docs/testing.md) keeps an honest list.
 
 ## Try it
 
