@@ -47,16 +47,16 @@ def write(path, text, mode):
 # ---------------------------------------------------------------- settings
 class Settings:
     """settings.json is only for root (PIN, Wi-Fi). "public" is the part that the launcher reads."""
-    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True)
+    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True, digits=4, tries=0)
     def __init__(self):
         self.v = dict(self.BASE)
         try:
             with open(DATA + '/settings.json') as f: self.v.update(json.load(f))
         except FileNotFoundError: pass
         except ValueError: log('settings.json is damaged: starting again')
-        if not self.v['key']:
-            a, b = (secrets.choice(w) for w in (('luna', 'stella', 'cometa', 'marte', 'saturno'), ('razzo', 'sonda', 'orbita', 'astro', 'pianeta')))
-            self.v['key'] = f'{a}-{secrets.randbelow(9000) + 1000}-{b}'
+        if not re.fullmatch(r'[a-z2-9]{4}(-[a-z2-9]{4}){2}', self.v['key']):         # none yet, or an old one that was easy to guess
+            # 12 letters and numbers without look-alikes: far too many to try them all
+            w = ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(12)); self.v['key'] = f'{w[:4]}-{w[4:8]}-{w[8:]}'
             self.save()
     def save(self):
         v = self.v
@@ -64,12 +64,19 @@ class Settings:
         write(DATA + '/public', f"limit={v['limit']}\nnight={v['night']}\nuntil={v['until']}\nhide={','.join(v['hide'])}\n", 0o644)
     def pin_hash(self, pin): return hashlib.scrypt(pin.encode(), salt=bytes.fromhex(self.v['salt']), n=2048, r=8, p=1).hex()
     def set_pin(self, pin):
-        self.v['salt'] = secrets.token_hex(16); self.v['pin'] = self.pin_hash(pin); self.save()
+        self.v['salt'] = secrets.token_hex(16); self.v['pin'] = self.pin_hash(pin); self.v['digits'] = len(pin); self.save()
     def pin_ok(self, pin): return bool(self.v['pin']) and hmac.compare_digest(self.pin_hash(pin), self.v['pin'])
 
 # ---------------------------------------------------------------- Wi-Fi
 def unescape(s):                                    # iw writes unusual letters of a name as \xNN
     return re.sub(rb'\\x([0-9a-fA-F]{2})', lambda m: bytes([int(m[1], 16)]), s.strip(' ').encode()).decode('utf-8', 'replace')
+def doors(tcp=(), udp=()):
+    """Opens these ports in the firewall (firewall.nft) and closes all others."""
+    if FAKE: return
+    lines = '; '.join(f'flush set inet eee {k}' + (f"; add element inet eee {k} {{ {', '.join(map(str, p))} }}" if p else '') for k, p in (('tcp_open', tcp), ('udp_open', udp)))
+    if os.path.exists('/etc/eee/firewall.nft'):             # the test VM and older images have none
+        bad, said = sh('nft', lines)
+        if bad: log('firewall:', said.strip()[:200])
 class Radio:
     def __init__(self):
         self.procs, self.nets = [], []
@@ -82,7 +89,7 @@ class Radio:
             p.terminate()
             try: p.wait(5)
             except subprocess.TimeoutExpired: p.kill(); p.wait()
-        self.procs = []
+        self.procs = []; doors()
         if self.card:
             sh('ip', 'addr', 'flush', 'dev', self.card); sh('ip', 'link', 'set', self.card, 'down')
     def start(self, name, *cmd):
@@ -126,14 +133,15 @@ class Radio:
                 sh('ip', 'addr', 'replace', IP + '/24', 'dev', self.card)
                 self.start('dnsmasq', 'dnsmasq', '-k', '--conf-file=/dev/null', '--interface=' + self.card, '--bind-interfaces', '--except-interface=lo',
                            '--dhcp-range=10.7.7.10,10.7.7.50,1h', '--address=/#/' + IP, '--local=/#/', '--no-resolv', '--no-hosts', '--dhcp-leasefile=' + RUN + '/leases', '--log-facility=-')
-                self.address = IP
+                self.address = IP; doors((80,), (53, 67))
                 log('own network on channel', ch); return True
             log('own network failed on channel', ch, '|', ' / '.join(said.split('\n')[-6:]))
             if stop.is_set(): break
         self.off(); return False
     def join(self, home):
+        if not home['psk']: return 'open'                   # everybody nearby could read along
         self.off(); sh('ip', 'link', 'set', self.card, 'up')
-        key = f'psk={home["psk"]}\n    key_mgmt=WPA-PSK' if home['psk'] else 'key_mgmt=NONE'
+        key = f'psk={home["psk"]}\n    key_mgmt=WPA-PSK'
         write(RUN + '/wpa.conf', f'ctrl_interface={RUN}/wpa\ncountry=IT\nnetwork={{\n    ssid={home["name"].encode().hex()}\n    scan_ssid=1\n    {key}\n}}\n', 0o600)
         p = self.start('wpa', 'wpa_supplicant', '-i', self.card, '-D', 'nl80211', '-c', RUN + '/wpa.conf', '-f', RUN + '/wpa.log')
         why = 'far'
@@ -162,7 +170,7 @@ class FakeRadio(Radio):
         time.sleep(.5)
         self.nets = [dict(name='Casa di prova', kind='psk', bars=3), dict(name='Vicini "2.4"', kind='psk', bars=1), dict(name='Bar aperto', kind='open', bars=1)]
     def own(self, key): time.sleep(.5); return True
-    def join(self, home): time.sleep(2); return 'key' if home['psk'] == psk_of(home['name'], 'sbagliata') else ''
+    def join(self, home): time.sleep(2); return 'open' if not home['psk'] else 'key' if home['psk'] == psk_of(home['name'], 'sbagliata') else ''
 
 def psk_of(name, password): return hashlib.pbkdf2_hmac('sha1', password.encode(), name.encode(), 4096, 32).hex()
 
@@ -189,11 +197,11 @@ class Net:
                 why = r.join(home)
                 if not why:
                     if new: v['home'] = new; settings.save()
-                    self.mode = 'home'; tell('home', home['name'], r.url()); return
-                self.note = {'key': 'La password di casa non va bene.', 'far': 'Non trovo la rete di casa.'}.get(why, 'La rete di casa non risponde.')
+                    self.mode = 'home'; doors((80,)); tell('home', home['name'], r.url() + '/' + code); return
+                self.note = {'key': 'La password di casa non va bene.', 'far': 'Non trovo la rete di casa.', 'open': 'La rete di casa è senza password: non è sicura.'}.get(why, 'La rete di casa non risponde.')
             if stop.is_set(): return
             tell('busy', 'Accendo la rete Wi-Fi...')
-            if r.own(v['key']): self.mode = 'own'; tell('own', 'EeeKids', v['key'], r.url(), self.note)
+            if r.own(v['key']): self.mode = 'own'; tell('own', 'EeeKids', v['key'], r.url() + '/' + code, self.note)
             elif not stop.is_set(): self.mode = ''; tell('error', 'Il Wi-Fi non parte')
         except Exception as e:
             log('network:', repr(e)); tell('error', 'Il Wi-Fi non parte')
@@ -201,11 +209,17 @@ class Net:
 
 # ---------------------------------------------------------------- the page
 sessions, wrong, last = set(), dict(n=0, until=0.0), [0.0]
+# new every time the screen is opened, only in the QR code and the address on the screen: who can't see the screen can't even try a PIN
+code = ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(8))
+def wait_after(n): return 60 * 2 ** min(n // 5 - 1, 6) if n >= 5 else 0
 def touch(): last[0] = time.monotonic()
 def kid_file(name):
     """A normal file directly inside the works folder, opened so that a link can never lead elsewhere."""
     if not name or '/' in name or name[0] == '.' or '\0' in name: raise FileNotFoundError
-    try: fd = os.open(f'{WORKS}/{name}', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        folder = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try: fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        finally: os.close(folder)
     except OSError: raise FileNotFoundError
     f = os.fdopen(fd, 'rb')
     if not os.path.isfile(f'/proc/self/fd/{fd}'): f.close(); raise FileNotFoundError
@@ -235,6 +249,13 @@ def look_for_update():
         up.look()
     except Exception as e: log('update:', repr(e)); up.say('error', 'Non ci sono riuscito.')
     finally: looking.clear(); touch()
+def private(s):
+    """Takes out what says where the computer lives: hardware addresses, network and phone names, addresses at home."""
+    s = re.sub(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', '<hw>', s)
+    s = re.sub(r'\bfe80::[0-9A-Fa-f:]+|\b(?:[0-9A-Fa-f]{1,4}:){4,7}[0-9A-Fa-f]{1,4}\b', '<ip6>', s)
+    s = re.sub(r'(?i)(ssid)([=:] ?| )(\'.*\'|".*"|[^ \n]+)', r'\1\2<name>', s)
+    s = re.sub(r'(DHCP(?:ACK|OFFER|REQUEST|DISCOVER)\([^)\n]*\)(?: [\d.]+)?(?: <hw>)?).*', r'\1', s)
+    return re.sub(r'(?<![\d.])(?!10\.7\.7\.)(?:\d{1,3}\.){3}\d{1,3}(?![\d.])', '<ip>', s)
 def report():
     """What the maintainer needs to find a problem from far away. No passwords, no names of the works."""
     v = settings.v; out = [f"EeeKids {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto')}) + f" home={bool(v['home'])} works={len(works())}"]
@@ -242,7 +263,7 @@ def report():
                       ('launcher', 'tail -c 20000 /var/lib/eee/session.log; tail -n 40 /var/lib/eee/x.log; cat /var/lib/eee/usage'), ('parents page', f'tail -n 80 {DATA}/log'),
                       ('warnings', 'journalctl -b -p warning --no-pager | tail -n 120'), ('start', 'systemd-analyze; systemd-analyze critical-chain getty@tty1.service --no-pager; systemd-analyze blame --no-pager | head -25; systemctl --failed --no-pager')):
         out.append(f'\n--- {name}\n' + sh('bash', '-c', cmd, t=30)[1])
-    return '\n'.join(out)
+    return private('\n'.join(out))
 def set_clock(now, zone):
     if FAKE: return
     if re.fullmatch(r'[A-Za-z_]+(/[A-Za-z0-9_+-]+){1,2}', zone or '') and os.path.isfile('/usr/share/zoneinfo/' + zone) and os.path.realpath('/etc/localtime') != os.path.realpath('/usr/share/zoneinfo/' + zone):
@@ -266,6 +287,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.command != 'HEAD': self.wfile.write(body)
     def inside(self):
         m = re.search(r'(?:^|; )eee=([\w-]+)', self.headers.get('Cookie', '')); return bool(m) and m[1] in sessions
+    def door(self):
+        m = re.search(r'(?:^|; )door=([a-z2-9]+)', self.headers.get('Cookie', '')); return bool(m) and hmac.compare_digest(m[1], code)
     def body(self, most):
         try: n = int(self.headers.get('Content-Length', ''))
         except ValueError: raise Bad(411)
@@ -291,13 +314,16 @@ class Page(http.server.BaseHTTPRequestHandler):
             if u.path in ('/generate_204', '/gen_204'): return self.send(204)
             if u.path in ('/hotspot-detect.html', '/library/test/success.html'): return self.send(200, b'<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>', 'text/html')
             if u.path == '/connecttest.txt': return self.send(200, b'Microsoft Connect Test', 'text/plain')
-            return self.send(302, b'', Location=net.radio.url() + '/')
-        if u.path == '/':
+            return self.send(302, b'', Location=net.radio.url() + '/' + (code if net.mode == 'own' else ''))       # on our own network the password was on the screen too
+        shown = hmac.compare_digest(u.path[1:].encode(), code.encode())
+        if shown or u.path == '/' and self.door():
             tell('phone'); touch()
-            with open(CODE + '/parents/index.html', 'rb') as f: return self.send(200, f.read(), 'text/html; charset=utf-8')
+            with open(CODE + '/parents/index.html', 'rb') as f: return self.send(200, f.read(), 'text/html; charset=utf-8', Set_Cookie=f'door={code}; HttpOnly; SameSite=Strict; Path=/')
+        if u.path == '/': return self.send(403, SCAN.encode(), 'text/html; charset=utf-8')
         if u.path in ('/bold.ttf', '/medium.ttf'):
             with open(f'{CODE}/art/Rubik-{"Bold" if "bold" in u.path else "Medium"}.ttf', 'rb') as f: return self.send(200, f.read(), 'font/ttf', Cache_Control='max-age=86400')
-        if u.path == '/api/state': return self.send(200, dict(pin=bool(settings.v['pin']), inside=self.inside(), closed=stop.is_set()))
+        if not self.door(): raise Bad(403, 'Inquadra il codice sullo schermo dell’Eee PC')
+        if u.path == '/api/state': return self.send(200, dict(pin=bool(settings.v['pin']), digits=settings.v['digits'] if settings.v['pin'] else 6, inside=self.inside(), closed=stop.is_set()))
         if u.path == '/api/alive':                          # the open page asks again and again, so it can say when we are gone
             stop.wait(6); return self.send(200, dict(closed=stop.is_set()))
         if not self.inside(): raise Bad(401, 'PIN')
@@ -333,19 +359,23 @@ class Page(http.server.BaseHTTPRequestHandler):
         raise FileNotFoundError
     def post(self):
         if not self.host_ok() or self.headers.get('Origin', net.radio.url()) != net.radio.url() or self.headers.get('X-Eee') != '1': raise Bad(403)
+        if not self.door(): raise Bad(403, 'Inquadra il codice sullo schermo dell’Eee PC')
         u = self.path; v = settings.v
         if u == '/api/login':
             d = json.loads(self.body(1000)); pin = d['pin']
-            if not isinstance(pin, str) or not re.fullmatch(r'[0-9]{4}', pin): raise Bad(400, 'Servono 4 numeri')
+            n = v['digits'] if v['pin'] else 6
+            if not isinstance(pin, str) or not re.fullmatch(r'[0-9]{%d}' % n, pin): raise Bad(400, f'Servono {n} numeri')
             with lock:
                 wait = wrong['until'] - time.monotonic()
                 if wait > 0: raise Bad(429, f'Troppi tentativi. Aspetta {int(wait) + 1} secondi.')
                 if not v['pin']: settings.set_pin(pin); log('PIN chosen')
                 elif not settings.pin_ok(pin):
-                    wrong['n'] += 1
-                    if wrong['n'] % 5 == 0: wrong['until'] = time.monotonic() + 60 * 2 ** min(wrong['n'] // 5 - 1, 6)
+                    v['tries'] = wrong['n'] = wrong['n'] + 1; settings.save()     # closing the screen does not start the count again
+                    if wrong['n'] % 5 == 0: wrong['until'] = time.monotonic() + wait_after(wrong['n'])
                     raise Bad(403, 'PIN sbagliato')
-                wrong['n'] = 0; s = secrets.token_urlsafe(24); sessions.add(s)
+                wrong['n'] = 0
+                if v['tries']: v['tries'] = 0; settings.save()
+                s = secrets.token_urlsafe(24); sessions.add(s)
             touch(); set_clock(d.get('now'), d.get('zone'))
             return self.send(200, dict(ok=1), Set_Cookie=f'eee={s}; HttpOnly; SameSite=Strict; Path=/')
         if not self.inside(): raise Bad(401, 'PIN')
@@ -375,12 +405,15 @@ class Page(http.server.BaseHTTPRequestHandler):
             with lock:
                 if not looking.is_set(): looking.set(); threading.Thread(target=look_for_update, daemon=True).start()
             return self.send(200, dict(ok=1))
+        if u == '/api/delete':
+            if not isinstance(d['names'], list) or not 1 <= len(d['names']) <= 400: raise Bad(400)
+            return self.send(200, dict(gone=sum(delete_work(n) for n in d['names'])))
         if u == '/api/more':                            # extra time wins over the daily limit and the evening
             if d.get('minutes') not in (15, 30, 60, 0): raise Bad(400)
             with lock: v['until'] = int(max(time.time(), v['until'])) + d['minutes'] * 60 if d['minutes'] else 0; settings.save()
             return self.send(200, dict(until=v['until']))
         if u == '/api/pin':
-            if not isinstance(d['pin'], str) or not re.fullmatch(r'[0-9]{4}', d['pin']): raise Bad(400, 'Servono 4 numeri')
+            if not isinstance(d['pin'], str) or not re.fullmatch(r'[0-9]{6}', d['pin']): raise Bad(400, 'Servono 6 numeri')
             with lock: settings.set_pin(d['pin']); sessions.clear(); s = secrets.token_urlsafe(24); sessions.add(s)
             return self.send(200, dict(ok=1), Set_Cookie=f'eee={s}; HttpOnly; SameSite=Strict; Path=/')
         if u == '/api/home':
@@ -389,10 +422,18 @@ class Page(http.server.BaseHTTPRequestHandler):
                 return self.send(200, dict(ok=1))
             n, p = d['name'], d['password']
             if not isinstance(n, str) or not isinstance(p, str) or not 1 <= len(n.encode()) <= 32: raise Bad(400, 'Il nome della rete non va bene')
-            if p and not 8 <= len(p.encode()) <= 63: raise Bad(400, 'La password ha almeno 8 caratteri')
-            if not net.go('auto', dict(name=n, psk=psk_of(n, p) if p else '')): raise Bad(409, 'Aspetta un momento')
+            if not 8 <= len(p.encode()) <= 63: raise Bad(400, 'La password ha almeno 8 caratteri')
+            if not net.go('auto', dict(name=n, psk=psk_of(n, p))): raise Bad(409, 'Aspetta un momento')
             return self.send(200, dict(ok=1))
         raise FileNotFoundError
+def delete_work(name):
+    """Only a normal file directly inside the works folder. Returns 1 when it is gone."""
+    if not isinstance(name, str): raise Bad(400)
+    kid_file(name).close()
+    folder = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try: os.unlink(name, dir_fd=folder); os.fsync(folder)
+    finally: os.close(folder)
+    return 1
 def save_photo(b, ext):
     kid = None if FAKE else pwd.getpwnam('kid')
     folder = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -415,6 +456,9 @@ def used_today():
         with open((DATA if FAKE else '/var/lib/eee') + '/usage') as f: day, n = f.read(60).split()
         return int(n) if day == time.strftime('%F') else 0
     except (OSError, ValueError): return 0
+SCAN = """<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EeeKids</title>
+<body style="margin:0;background:#35104f;color:#fff;font:500 18px/1.4 system-ui,sans-serif;min-height:100vh;display:grid;place-content:center;text-align:center;padding:20px;box-sizing:border-box">
+<h1 style="font-size:26px">Inquadra il codice</h1><p style="max-width:320px">Per aprire la pagina inquadra il codice “Apri la pagina” sullo schermo dell’Eee PC.</p></body></html>"""
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads, allow_reuse_address = True, True
     slots = threading.BoundedSemaphore(12)                  # a small computer: never too many visitors at once
@@ -462,6 +506,7 @@ if __name__ == '__main__':
             if time.monotonic() > end: tell('error', 'Il Wi-Fi è occupato'); sys.exit(1)
             time.sleep(.5)
     settings = Settings(); radio = Radio()
+    wrong.update(n=settings.v['tries'], until=time.monotonic() + wait_after(settings.v['tries']))
     if not radio.card and VM: radio = FakeRadio()
     try:
         if what == 'check':

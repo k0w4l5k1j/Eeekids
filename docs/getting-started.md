@@ -12,7 +12,7 @@ Run **`create-vm.bat`**. It offers to install VirtualBox if it is missing, downl
 
 Start the machine and follow the installer:
 
-- user name: `eeeadmin` (the scripts suggest it), with a password you will remember;
+- user name: `eeeadmin` (the scripts suggest it), with a long password you will remember: it also goes into the image, and protects the maintainer's console;
 - root password: leave it **empty**, so that `eeeadmin` can use `sudo`;
 - software: untick every desktop, tick **SSH server** and **standard system utilities**.
 
@@ -39,7 +39,7 @@ Neither goes into the image for the Eee PC, and `.gitignore` keeps `vm-key` out 
 
 > **If you are building your own version**, first change the address in `vm/base/update-url.txt` to your own releases, or delete that file to turn updates off.
 
-Run **`make-image.bat`**. It creates `eeekids-test.img.gz`, without keys, logs or remote access, and with an Italian keyboard.
+Run **`make-image.bat`**. It installs Debian's newest fixes in the virtual machine and creates `eeekids-test.img.gz`, without keys, logs or remote access, and with an Italian keyboard. Before the end you should read `Security check: all closed`. If a check fails, no image is made.
 
 > **Warning:** the next step erases the USB stick or SD card completely.
 
@@ -47,7 +47,7 @@ The same image works on a USB stick, to try it, and on an SD card, to keep it. A
 
 Write the image with [balenaEtcher](https://etcher.balena.io/), put the stick or card into the Eee PC, press **Esc** while it starts, and choose it from the list.
 
-During its first five starts it also checks the hardware, and writes a report on the small `EEE-REPORT` partition, which Windows can open. The report describes the computer and the logs, so look through it before you share it.
+During its first five starts it also checks the hardware, and writes a report on the small `EEE-REPORT` partition, which Windows can open. The report leaves out network names and addresses, but it describes the computer and its logs, so look through it before you share it.
 
 ## Useful keys
 

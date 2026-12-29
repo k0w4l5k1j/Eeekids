@@ -4,7 +4,7 @@
 
 1. GRUB starts Debian.
 2. `eee-guard boot` puts a waiting update in place, if there is one.
-3. The user `kid` is logged in automatically on the first console. That account has no password and can't log in any other way.
+3. The user `kid` is logged in automatically on the first console. That account has no password, no command line, and can't log in any other way.
 4. X starts `session`, which sets 800×480 and keeps the launcher running. There is no window manager.
 5. The launcher reads `apps.conf` and starts each app as a separate program. When the app ends, the launcher is back.
 6. A few minutes later, `eee-update` looks for a new version, if a home Wi-Fi is saved.
@@ -23,6 +23,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 | `eee-parents`, `parents/index.html` | The [parents' page](parents-page.md) |
 | `eee-update`, `eee-guard`, `units/` | [Updates](updates.md), and going back when one fails |
 | `eee-test.c`, `hwreport.sh` | Hardware test page, and report of the first starts |
+| `firewall.nft` | The firewall of the finished image |
 | `grow.sh` | Makes the system fill the whole card at the first start |
 | `install.sh` | Turns a minimal Debian into this system |
 | `build.sh`, `pack.sh`, `image.sh` | Compile it, make an update package, make a bootable image |
@@ -47,7 +48,7 @@ Every work is a normal PNG picture, so it opens on any computer. Apps that need 
 
 ## What the child's account may do
 
-`sudo` allows exactly four things without a password: turn off, open the maintainer's console (which asks for its own password), copy works to a USB stick, and start the parents' page. A USB stick is mounted only during a copy, and nothing on it can be executed.
+`sudo` allows exactly four things without a password: turn off, open the maintainer's console (which asks for its own password), copy works to a USB stick, and start the parents' page. A USB stick is mounted only during a copy, and nothing on it can be executed. More in [Security](security.md).
 
 ## Speed
 

@@ -12,7 +12,7 @@ There is no desktop. The computer starts straight into a launcher where every pl
 
 | | |
 |---|---|
-| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes, and stickers to resize and turn | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model |
+| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes, and stickers to resize and turn | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, with balconies, many roofs and furniture, then see it as a model |
 | ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them |
 | ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff and songs to learn | ![Scacchi](docs/images/scacchi.png) **Scacchi**: chess against four robots, with hints that explain why, or for two players |
 | ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets, look at 22 places from the cabin, and play three games | |
@@ -25,7 +25,7 @@ More apps are planned. The ones that are not ready yet are already on their plan
 - **One place for everything.** Works are saved in *I miei lavori* ("My works"). Copying them to a USB stick takes one button.
 - **Parents use their phone.** The child's computer shows a QR code; the phone opens a page to download works, set the minutes per day and choose which apps are visible. See [Parents' page](docs/parents-page.md).
 - **Updates from far away.** Small signed packages arrive over the home Wi-Fi. If a new version doesn't work, the computer goes back to the one before. See [Updates](docs/updates.md).
-- **No accounts, no ads, no tracking.** The only thing it looks for online is an update.
+- **Closed by default.** No accounts, no ads, no tracking, and a firewall that lets nothing in. The only things it asks for online are the time and an update. See [Security](docs/security.md).
 
 ## Status
 
@@ -46,6 +46,7 @@ On Linux you can also [run a single app in a window](docs/new-app.md#run-it-on-y
 | [How it works](docs/architecture.md) | What happens from power-on to an app, and where each file is |
 | [Making a new app](docs/new-app.md) | The rules every app follows, and how to add one |
 | [Parents' page](docs/parents-page.md) | What parents can do from a phone, and how it is protected |
+| [Security](docs/security.md) | How the computer and the family are protected, and the known limits |
 | [Updates](docs/updates.md) | How a new version is made, signed, published and installed |
 | [Testing](docs/testing.md) | What was tried in the virtual machine, on the Eee PC, or not yet |
 | [Credits](CREDITS.md) | Fonts, map data and libraries |

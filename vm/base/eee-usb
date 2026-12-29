@@ -10,7 +10,7 @@ find_stick() {
         [ "$type" = disk ] && parent=$name
         [ "$parent" = "$root" ] && continue
         [ "$(lsblk -dno TRAN "/dev/$parent")" = usb ] || continue
-        case $fs in vfat|exfat|ntfs|ext[234]) echo "/dev/$name|$fs"; return 0;; esac
+        case $fs in vfat|exfat|ntfs) echo "/dev/$name|$fs"; return 0;; esac
     done < <(lsblk -Pno NAME,TYPE,FSTYPE,TRAN,PKNAME | sed -E 's/NAME="([^"]*)" TYPE="([^"]*)" FSTYPE="([^"]*)" TRAN="([^"]*)" PKNAME="([^"]*)"/\1|\2|\3|\4|\5/')
     return 1
 }
@@ -23,16 +23,18 @@ copy)
     case $fs in ntfs) t=ntfs3;; *) t=$fs;; esac
     opt=nosuid,nodev,noexec; [ "$t" = vfat ] && opt=$opt,utf8
     mount -t "$t" -o "$opt" "${stick%|*}" "$m" || { rmdir "$m"; exit 4; }
-    code=0; to="$m/I miei lavori"; mkdir -p "$to" || code=4
+    code=0; to="$m/I miei lavori"
+    # a prepared stick or folder must not lead anywhere else through a link
+    if [ -L "$to" ] || [ -L "$from" ]; then code=4; else mkdir -p "$to" || code=4; fi
     for f in "$@"; do
         [ $code = 0 ] || break
         case $f in */*|.*) continue;; esac
         s="$from/$f"; [ -f "$s" ] && [ ! -L "$s" ] || continue
         base=${f%.*}; ext=; [ "$base" != "$f" ] && ext=.${f##*.}
         d="$to/$f"; n=2
-        while [ -e "$d" ] && ! cmp -s "$s" "$d"; do d="$to/$base ($n)$ext"; n=$((n+1)); done
+        while [ -L "$d" ] || { [ -e "$d" ] && ! runuser -u kid -- cat -- "$s" | cmp -s - "$d"; }; do d="$to/$base ($n)$ext"; n=$((n+1)); done
         [ -e "$d" ] && continue             # the same file is already there
-        if ! cp -- "$s" "$d"; then
+        if ! runuser -u kid -- cat -- "$s" > "$d"; then     # read as kid: root never opens what kid may not
             rm -f -- "$d"; code=4
             [ "$(df --output=avail -k "$m" | tail -1)" -lt $(( $(stat -c %s "$s") / 1024 + 64 )) ] && code=2
         fi

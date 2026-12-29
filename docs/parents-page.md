@@ -4,7 +4,7 @@ On the home screen of the child's computer, *Collega un telefono* ("Connect a ph
 
 ## What parents can do
 
-- Look at the child's works, download one or all of them, and send photos to the computer.
+- Look at the child's works, download or delete them, and send photos to the computer.
 - Set the minutes per day and a time in the evening when it stops, or give 30 minutes more.
 - Choose which apps are visible, and the volume.
 - See at once when the connection is closed, and after about 20 seconds when it is lost.
@@ -21,12 +21,14 @@ The Wi-Fi is on only while that screen is open, or while the computer looks for 
 
 ## How it is protected
 
-- The first phone that connects chooses a PIN of 4 digits. After 5 wrong tries there is a wait.
-- Each computer makes its own network password the first time.
+- The QR code holds a secret that is new every time the screen is opened. Without seeing the screen, nobody can even try a PIN.
+- The first phone that connects chooses a PIN of 6 numbers. After 5 wrong tries there is a wait, which gets longer and doesn't start again when the screen is closed.
+- Each computer makes its own random network password of 12 letters and numbers.
+- A home Wi-Fi without a password is refused.
+- The firewall opens the page's port only while the screen is open, and only for the local network.
 - The home Wi-Fi password is not kept as typed, only as the derived key that Wi-Fi needs. That key still opens the home network, so it is in a file only root can read.
-- The page can't be reached from the internet.
 
-Its limits: the page uses plain HTTP, so somebody already on the same Wi-Fi could listen in, and 4 digits stop a child, not an expert. That is why it only runs while its screen is open.
+Its limit: the page uses plain HTTP, so it relies on the password of the Wi-Fi. The rest is in [Security](security.md).
 
 If the PIN is forgotten, open the maintainer's console (Ctrl + Alt + A) and run:
 

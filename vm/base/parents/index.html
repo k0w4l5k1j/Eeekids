@@ -22,6 +22,7 @@ main{padding:18px 20px 40px}
 .big{display:block;width:100%;min-height:54px;border-radius:27px;background:#35104f;color:#fff;font-weight:700;font-size:18px;padding:8px 18px;margin-top:12px;text-align:center}
 .big.sun{background:#ffd45c;color:#35104f}
 .big.soft{background:#e6dcf3;color:#35104f}
+.big.bad{background:#fbe3e6;color:#a3152c}
 .big:disabled{opacity:.5}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:14px}
 .w{position:relative;background:#fff;border-radius:16px;box-shadow:0 0 0 1px #dccff0;overflow:hidden}
@@ -63,11 +64,11 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 </style>
 <div id="pin" hidden>
 <svg width="76" height="76" viewBox="0 0 100 100" aria-hidden="true"><path d="M28 46V32A22 22 0 0 1 72 32V46" fill="none" stroke="#e6dcf3" stroke-width="10"/><rect x="16" y="44" width="68" height="50" rx="12" fill="#ffd45c"/><circle cx="50" cy="66" r="8" fill="#35104f"/></svg>
-<h1 id="pinT"></h1><p id="pinP" role="status"></p><div id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div id="keys"></div></div>
+<h1 id="pinT"></h1><p id="pinP" role="status"></p><div id="dots" aria-hidden="true"></div><div id="keys"></div></div>
 <div id="app" hidden>
 <header><div><h1>EeeKids</h1><nav role="tablist"><button role="tab" id="tA" aria-controls="A">Lavori</button><button role="tab" id="tB" aria-controls="B">Impostazioni</button></nav></div></header>
 <main><section id="A" role="tabpanel" aria-labelledby="tA"><p class="hint" id="count"></p><div id="grid"></div>
-<button class="big" id="down" hidden></button><button class="big sun" id="photo">Manda una foto all’Eee PC</button><input type="file" id="file" accept="image/*" hidden></section>
+<button class="big" id="down" hidden></button><button class="big bad" id="del" hidden></button><button class="big sun" id="photo">Manda una foto all’Eee PC</button><input type="file" id="file" accept="image/*" hidden></section>
 <section id="B" role="tabpanel" aria-labelledby="tB" hidden>
 <h2 style="margin-top:0">Wi-Fi di casa</h2><div class="rows" id="home"></div>
 <h2>Tempo</h2><div class="rows"><label class="row">Tempo al giorno<select id="limit"></select></label><label class="row">Si ferma alla sera<select id="night"></select></label><div class="row">Usato oggi<b id="used"></b></div></div>
@@ -85,7 +86,7 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 <script>
 'use strict'
 const $=i=>document.getElementById(i), dlg=$('dlg')
-let S, picked=new Set, digits='', first='', choosing=false, timer
+let S, N=6, picked=new Set, digits='', first='', choosing=false, timer
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,b]of Object.entries(p))a in e?e[a]=b:e.setAttribute(a,b);e.append(...k);return e}
 function say(t){clearTimeout(timer);$('msg').textContent=t;$('msg').hidden=false;timer=setTimeout(()=>$('msg').hidden=true,4000)}
 async function api(u,d,raw){
@@ -99,15 +100,15 @@ async function api(u,d,raw){
 }
 const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message)}}
 /* ---- PIN */
-function dots(){[...$('dots').children].forEach((d,i)=>d.className=i<digits.length?'y':'')}
+function dots(){$('dots').replaceChildren(...Array.from({length:N},(_,i)=>el('i',{className:i<digits.length?'y':''})))}
 function pinText(t,p,bad){if(t)$('pinT').textContent=t;$('pinP').textContent=p;$('pinP').className=bad?'bad':'';digits='';dots()}
-function newPin(){choosing=true;first='';pinText('Scegli un PIN','Sono 4 numeri. Servono per aprire questa pagina, tienili per te.')}
-async function askPin(){dlg.open&&dlg.close();$('app').hidden=true;$('pin').hidden=false;const s=await api('/api/state');if(s.inside)return enter();if(s.pin){choosing=false;pinText('PIN dei genitori','')}else newPin()}
+function newPin(){choosing=true;first='';N=6;pinText('Scegli un PIN','Sono 6 numeri. Servono per aprire questa pagina, tienili per te.')}
+async function askPin(){dlg.open&&dlg.close();$('app').hidden=true;$('pin').hidden=false;const s=await api('/api/state');if(s.inside)return enter();if(s.pin){choosing=false;N=s.digits;pinText('PIN dei genitori','')}else newPin()}
 let busy=false
 async function digit(k){
   if(busy)return
-  if(k=='←')digits=digits.slice(0,-1);else if(digits.length<4)digits+=k
-  dots();if(digits.length<4)return
+  if(k=='←')digits=digits.slice(0,-1);else if(digits.length<N)digits+=k
+  dots();if(digits.length<N)return
   const p=digits
   if(choosing&&!first){first=p;return setTimeout(()=>pinText('Ancora una volta','Scrivi di nuovo lo stesso PIN.'),150)}
   if(choosing&&first!=p){first='';return pinText('Scegli un PIN','I due PIN erano diversi. Riprova.',true)}
@@ -129,9 +130,16 @@ function day(t){const a=new Date(S.now*1e3).setHours(12,0,0,0),b=new Date(t*1e3)
 function get(u){const a=el('a',{href:u,download:''});document.body.append(a);a.click();a.remove()}
 function open(w){
   dlg.replaceChildren(el('h2',{textContent:title(w.name)}),...(w.pic?[el('img',{src:url(w.name),alt:title(w.name)}),el('p',{className:'hint',textContent:'Su iPhone puoi anche tenere premuta l’immagine e scegliere “Salva in Foto”.'})]:[]),
-    el('button',{className:'big',textContent:'Scarica',onclick:()=>get(url(w.name,1))}),el('button',{className:'big soft',textContent:'Chiudi',onclick:()=>dlg.close()}));dlg.showModal()
+    el('button',{className:'big',textContent:'Scarica',onclick:()=>get(url(w.name,1))}),el('button',{className:'big bad',textContent:'Elimina',onclick:()=>remove([w.name])}),el('button',{className:'big soft',textContent:'Chiudi',onclick:()=>dlg.close()}));dlg.showModal()
 }
-function count(){const n=picked.size;$('count').textContent=!S.works.length?'Qui compaiono i lavori salvati sull’Eee PC.':n==0?'Tocca un lavoro per vederlo, il cerchio per sceglierlo.':n==1?'1 lavoro scelto':n+' lavori scelti';$('down').hidden=!n;$('down').textContent=n>1?'Scarica i lavori scelti':'Scarica il lavoro scelto'}
+function remove(n){
+  const one=n.length==1
+  dlg.replaceChildren(el('h2',{textContent:one?'Eliminare “'+title(n[0])+'”?':'Eliminare '+n.length+' lavori?'}),el('p',{textContent:(one?'Sparisce':'Spariscono')+' dall’Eee PC per sempre. Se vuoi tenerne una copia, prima scarica.'}),
+    el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()}),el('button',{className:'big bad',textContent:one?'Elimina per sempre':'Elimina '+n.length+' lavori per sempre',onclick:run(async e=>{const b=e.target;b.disabled=true;try{const j=await api('/api/delete',{names:n});picked.clear();dlg.close();say(j.gone==1?'Eliminato':j.gone+' lavori eliminati')}finally{b.disabled=false;await load()}})}))
+  if(!dlg.open)dlg.showModal()
+}
+$('del').onclick=()=>remove([...picked])
+function count(){const n=picked.size;$('count').textContent=!S.works.length?'Qui compaiono i lavori salvati sull’Eee PC.':n==0?'Tocca un lavoro per vederlo, il cerchio per sceglierlo.':n==1?'1 lavoro scelto':n+' lavori scelti';$('down').hidden=$('del').hidden=!n;$('del').textContent=n>1?'Elimina i lavori scelti':'Elimina il lavoro scelto';$('down').textContent=n>1?'Scarica i lavori scelti':'Scarica il lavoro scelto'}
 function drawWorks(){
   picked=new Set([...picked].filter(n=>S.works.some(w=>w.name==n)))
   $('grid').replaceChildren(...S.works.map(w=>{
@@ -187,14 +195,14 @@ $('newpin').onclick=()=>{$('app').hidden=true;$('pin').hidden=false;newPin()}
 const close=()=>el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()})
 function forget(){dlg.replaceChildren(el('h2',{textContent:'Dimenticare '+S.home+'?'}),el('p',{className:'hint',textContent:'La prossima volta l’Eee PC userà la sua rete EeeKids.'}),el('button',{className:'big',textContent:'Dimentica',onclick:run(async()=>{await api('/api/home',{forget:true});dlg.close();await load();say('Rete dimenticata')})}),close());dlg.showModal()}
 function choose(){
-  dlg.replaceChildren(el('h2',{textContent:'La rete di casa'}),el('div',{className:'rows'},...S.nets.filter(n=>n.kind!='other').map(n=>el('button',{className:'row',onclick:()=>password(n)},n.name,bars(n.bars))),el('button',{className:'row',onclick:()=>password()},'Un’altra rete',el('b',{textContent:'›','aria-hidden':'true'}))),
-    el('p',{className:'hint',textContent:'L’Eee PC vede solo le reti a 2,4 GHz, non quelle a 5 GHz.'}),close());if(!dlg.open)dlg.showModal()
+  dlg.replaceChildren(el('h2',{textContent:'La rete di casa'}),el('div',{className:'rows'},...S.nets.filter(n=>n.kind=='psk').map(n=>el('button',{className:'row',onclick:()=>password(n)},n.name,bars(n.bars))),el('button',{className:'row',onclick:()=>password()},'Un’altra rete',el('b',{textContent:'›','aria-hidden':'true'}))),
+    el('p',{className:'hint',textContent:'L’Eee PC vede solo le reti a 2,4 GHz, non quelle a 5 GHz. Le reti senza password non si possono usare, perché non sono sicure.'}),close());if(!dlg.open)dlg.showModal()
 }
 function password(n){
-  const name=el('input',{type:'text',maxLength:32,autocapitalize:'off',autocomplete:'off'}),p=el('input',{type:'password',maxLength:63,autocapitalize:'off',autocomplete:'off'}),see=el('input',{type:'checkbox',className:'sw',onchange:()=>p.type=see.checked?'text':'password'}),free=n&&n.kind=='open'
-  const f=el('form',{onsubmit:run(async e=>{e.preventDefault();const s=n?n.name:name.value;if(!s)throw Error('Scrivi il nome della rete');if(!free&&p.value.length<8)throw Error('La password ha almeno 8 caratteri');await api('/api/home',{name:s,password:free?'':p.value});joining(s)})})
+  const name=el('input',{type:'text',maxLength:32,autocapitalize:'off',autocomplete:'off'}),p=el('input',{type:'password',maxLength:63,autocapitalize:'off',autocomplete:'off'}),see=el('input',{type:'checkbox',className:'sw',onchange:()=>p.type=see.checked?'text':'password'})
+  const f=el('form',{onsubmit:run(async e=>{e.preventDefault();const s=n?n.name:name.value;if(!s)throw Error('Scrivi il nome della rete');if(p.value.length<8)throw Error('La password ha almeno 8 caratteri');await api('/api/home',{name:s,password:p.value});joining(s)})})
   if(!n)f.append(el('label',{},'Nome della rete',name))
-  if(!free)f.append(el('label',{},'Password',p),el('label',{className:'row',style:'padding:0'},'Mostra la password',see))
+  f.append(el('label',{},'Password',p),el('label',{className:'row',style:'padding:0'},'Mostra la password',see))
   f.append(el('button',{className:'big',textContent:'Collega'}),close());f.lastChild.type='button'
   dlg.replaceChildren(el('h2',{textContent:n?n.name:'Un’altra rete'}),f);if(!dlg.open)dlg.showModal();(n?p:name).focus()
 }
@@ -205,18 +213,18 @@ function joining(s){
 /* ---- is the Eee PC still there? */
 let moving=false
 const gone=closed=>{
-  $('goneT').textContent=closed?'Collegamento chiuso':'Collegamento perso'
-  $('goneP').textContent=closed?'Sull’Eee PC è stata chiusa la schermata “Collega un telefono”. Riaprila e inquadra di nuovo i codici.':'Il telefono non trova più l’Eee PC. Controlla che sia acceso, con la schermata “Collega un telefono” aperta, e che il telefono sia nella sua stessa rete.'
+  $('goneT').textContent=closed=='scan'?'Inquadra di nuovo il codice':closed?'Collegamento chiuso':'Collegamento perso'
+  $('goneP').textContent=closed=='scan'?'La schermata “Collega un telefono” è stata riaperta, e ogni volta il codice cambia. Inquadra quello nuovo.':closed?'Sull’Eee PC è stata chiusa la schermata “Collega un telefono”. Riaprila e inquadra di nuovo i codici.':'Il telefono non trova più l’Eee PC. Controlla che sia acceso, con la schermata “Collega un telefono” aperta, e che il telefono sia nella sua stessa rete.'
   dlg.open&&dlg.close();$('gone').hidden=false;$('again').focus()
 }
-async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
-async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed)return false;$('gone').hidden=true;run(askPin)();return true}
+async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(r.status==403)return{scan:true};if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
+async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed)return false;if(s.scan){gone('scan');return true}$('gone').hidden=true;run(askPin)();return true}
 const nap=ms=>new Promise(r=>setTimeout(r,ms))
 async function watch(){
   for(let bad=0;;){
     if(document.hidden||moving){bad=0;await nap(500);continue}
     if(!$('gone').hidden){await nap(3000);if(!$('gone').hidden)await back();continue}
-    try{if((await ask('/api/alive',10000)).closed)moving||gone(true);bad=0}
+    try{const s=await ask('/api/alive',10000);if(s.scan)gone('scan');else if(s.closed)moving||gone(true);bad=0}
     catch{if(++bad>1&&!moving&&!document.hidden)gone(false);else await nap(1500)}
   }
 }

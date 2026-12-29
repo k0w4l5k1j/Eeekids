@@ -1,0 +1,22 @@
+#!/usr/sbin/nft -f
+# Nothing from outside gets in. eee-parents opens the page's port only while "Collega un telefono" is on the screen.
+table inet eee
+delete table inet eee
+table inet eee {
+	set tcp_open { type inet_service; }
+	set udp_open { type inet_service; }
+	chain input {
+		type filter hook input priority 0; policy drop;
+		iif "lo" accept
+		meta nfproto ipv6 drop
+		ct state invalid drop
+		ct state established,related accept
+		ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } tcp dport @tcp_open accept
+		udp dport @udp_open accept
+	}
+	chain forward { type filter hook forward priority 0; policy drop; }
+	chain output {
+		type filter hook output priority 0; policy accept;
+		meta nfproto ipv6 oif != "lo" drop
+	}
+}

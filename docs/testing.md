@@ -9,6 +9,7 @@ Updated on 29 December 2026. "Virtual screen" means a program running on a 64-bi
 | Architetto, Tastiera, Scacchi, Sistema solare | yes | not checked one by one | yes, opened and used for a short time |
 | Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
 | Parents' page | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
+| Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
 | Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: version `202612292057` was packed, signed, installed and kept | not yet: a real download from GitHub has still to be tried |
 
 The Eee PC ran version `202612291919`. The code here is a little newer. These changes were made after that test and have only been tried on a virtual screen:
@@ -16,7 +17,10 @@ The Eee PC ran version `202612291919`. The code here is a little newer. These ch
 - the newest pictures always show in *I miei lavori*;
 - the phone says when the connection is closed or lost;
 - songs to learn have their own button in *Tastiera*;
-- stickers in *Disegno* can be made bigger and turned by dragging.
+- stickers in *Disegno* can be made bigger and turned by dragging;
+- the new *Architetto*, with balconies, more roofs and more objects;
+- the parents' page with the code from the screen and a PIN of 6 numbers, and deleting works from it;
+- the firewall and the closed image described in [Security](security.md).
 
 ## Measured on the real Eee PC
 

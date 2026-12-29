@@ -5,12 +5,13 @@ cd "$(dirname "$0")"
 export DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 echo '== Packages (this is the long part)'
 apt-get update -q
+apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade      # the newest security fixes
 apt-get install -y -q --no-install-recommends sudo kbd locales dbus libpam-systemd xauth xinit \
     xserver-xorg-core xserver-xorg-input-libinput x11-xserver-utils x11-xkb-utils xkb-data alsa-utils \
     fonts-dejavu-core libsdl2-2.0-0 libsdl2-ttf-2.0-0 libsdl2-image-2.0-0 \
     gcc libc6-dev libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libqrencode-dev libx11-dev \
     python3 hostapd dnsmasq-base wpasupplicant isc-dhcp-client iw rfkill iproute2 wireless-regdb tzdata \
-    openssh-client ca-certificates
+    openssh-client ca-certificates nftables
 apt-get install -y -q --no-install-recommends util-linux-extra || true      # hwclock, to keep the time set from the phone
 # our own program (eee-parents) starts these only while "Collega un telefono" is open
 systemctl disable --now hostapd wpa_supplicant 2>/dev/null || true
@@ -62,8 +63,13 @@ EndSection
 X
 
 echo '== Automatic login'
-cat > /home/kid/.bash_profile <<'X'
-if [ "$(tty)" = /dev/tty1 ]; then
+# this is the kid's login "shell": there is no command line to fall back to, whatever is pressed
+cat > /usr/local/sbin/eee-login.new <<'X'
+#!/bin/bash
+trap '' INT QUIT TSTP
+export PATH=/usr/local/bin:/usr/bin:/bin
+cd "$HOME" || exit 1
+if [ $# = 0 ] && [ "$(tty)" = /dev/tty1 ]; then
     n=$(cat /var/lib/eee/boots 2>/dev/null || echo 0)
     b=$(cat /proc/sys/kernel/random/boot_id)
     if [ "$b" != "$(cat /var/lib/eee/boot_id 2>/dev/null)" ]; then
@@ -71,11 +77,13 @@ if [ "$(tty)" = /dev/tty1 ]; then
         echo "$b" > /var/lib/eee/boot_id
     fi
     startx /usr/local/lib/eee/session -- vt1 -nolisten tcp >/var/lib/eee/x.log 2>&1
-    sleep 3
-    exit
 fi
+sleep 3
 X
-chown root:root /home/kid/.bash_profile
+chmod 755 /usr/local/sbin/eee-login.new; mv /usr/local/sbin/eee-login.new /usr/local/sbin/eee-login
+usermod -s /usr/local/sbin/eee-login kid
+rm -f /home/kid/.bash_profile /home/kid/.bashrc /home/kid/.profile /home/kid/.bash_logout
+printf 'kernel.sysrq = 0\n' > /etc/sysctl.d/90-eee-keys.conf
 install -d /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'X'
 [Service]
