@@ -21,6 +21,7 @@ The Eee PC ran version `202612291919`, from before 0.1.0. The code here is a lit
 - the new *Architetto*, with balconies, more roofs and more objects;
 - the parents' page with the code from the screen and a PIN of 6 numbers, and deleting works from it;
 - choosing on the phone when an update is installed, with a stand-in for the restart, and the *Esci* and *Indietro* buttons;
+- the "Suona" game in *Tastiera*;
 - the firewall and the closed image described in [Security](security.md).
 
 ## Measured on the real Eee PC

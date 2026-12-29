@@ -40,6 +40,11 @@ pill('ascolta',ic(P('M5 2.5Q5 1 6.500 1.800L19 9.600Q20.500 11 19 12.400L6.500 2
 NOTE=ic(R(7.4,3,2.6,14,K)+R(17.4,1,2.6,14,K)+P('M7.400 3L20 1V6L7.400 8Z',K)+f'<ellipse cx="6" cy="17.500" rx="4" ry="3.200" fill="{K}"/><ellipse cx="16" cy="15.500" rx="4" ry="3.200" fill="{K}"/>')
 pill('impara',NOTE,'Impara','#ff8fd0',120); pill('impara_canzone',NOTE,'Impara una canzone','#ff8fd0',250)
 pill('nuovo','<svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 4V20M4 12H20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>','','#fff',44)
+STARD='M50 4L64 35L97 39L72 61L79 94L50 77L21 94L28 61L3 39L36 35Z'
+pill('suona',ic(f'<path transform="scale(.22)" d="{STARD}" fill="{K}"/>'),'Suona','#8fdc5a',122); pill('fermasuona',STOP,'Ferma','#8fdc5a',122)
+pill('ancora','<svg width="24" height="24" viewBox="0 0 24 24"><path d="M19 7A8.500 8.500 0 1 0 20.500 13M20 2V8H14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>','Ancora','#8fdc5a',130); pill('altra',NOTE,'Altra canzone','#fff',182)
+for n,b in I.items(): svg('g_'+n,56,56,g(0,0,0,.56,b))
+svg('stella',44,44,g(0,2,2,.4,P(STARD,'#ffc52b')+P('M50 4L64 35L97 39L72 61L79 94L50 77Z','#e89f0c'))); svg('stella_no',44,44,g(0,2,2,.4,P(STARD,'#7d4fa3')))
 random.seed(88)
 def stars(w,h,n): return ''.join(f'<circle cx="{random.randint(6,w-6)}" cy="{random.randint(6,h-6)}" r="{random.choice((1.2,1.2,1.8,2.6))}" fill="#e9d8ff"/>' for _ in range(n))
 hill=lambda w,h:P(f'M0 {h*.72}Q{w*.28} {h*.3} {w*.52} {h*.66}T{w} {h*.42}V{h}H0Z','#461a66')+P(f'M0 {h*.95}Q{w*.32} {h*.62} {w*.6} {h*.9}T{w} {h*.76}V{h}H0Z','#59237c')

@@ -28,9 +28,10 @@
 #define MARK "EEETAST1"
 #define FULL "Non riesco a salvare: forse il disco è pieno"
 
-enum { B_HOME, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_PRIMA, B_DOPO, B_INDIETRO, B_REG, B_FERMAREG, B_ASCOLTA, B_FERMA, B_IMPARA, B_CANZONE, NBTN };
-enum { K_BTN, K_INST, K_OCT, K_VIEW, K_WORK, K_TAB, K_LESSON, K_NONE };
-enum { IDLE, PLAY, REC };
+enum { B_HOME, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_PRIMA, B_DOPO, B_INDIETRO, B_REG, B_FERMAREG, B_ASCOLTA, B_FERMA, B_IMPARA, B_CANZONE, B_SUONA, B_FERMASUONA, B_ANCORA, B_ALTRA, NBTN };
+enum { K_BTN, K_INST, K_OCT, K_VIEW, K_WORK, K_TAB, K_LESSON, K_MENU, K_LEVEL, K_NONE };
+enum { IDLE, PLAY, REC, GAME };
+enum { WAITING, PERFETTO, BUONO, VELOCE, LENTO, OPS };                       /* how a note of the game was played */
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 typedef struct { Uint32 at; Uint16 len; Uint8 note, how; } Note;            /* ms, ms, midi number, instrument + 16 * take */
@@ -40,9 +41,9 @@ typedef struct { Uint32 a, b; int note, live; } Written;                     /* 
 typedef struct { Uint32 a, b; int k, live, used; } Bar;                      /* a flying note: from a to b on the clock */
 
 static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "tastiera_nuovo", "b_apri", "b_salva", "b_prima", "b_dopo", "b_indietro",
-    "tastiera_registra", "tastiera_fermareg", "tastiera_ascolta", "tastiera_ferma", "tastiera_impara", "tastiera_impara_canzone"};
+    "tastiera_registra", "tastiera_fermareg", "tastiera_ascolta", "tastiera_ferma", "tastiera_impara", "tastiera_impara_canzone", "tastiera_suona", "tastiera_fermasuona", "tastiera_ancora", "tastiera_altra"};
 static const char *BHINT[NBTN] = {[B_HOME] = "Chiudi Tastiera", [B_ANNULLA] = "Togli la parte", [B_RIFAI] = "Rimetti la parte", [B_NUOVO] = "Canzone nuova",
-    [B_APRI] = "Le tue canzoni", [B_SALVA] = "Salva adesso", [B_IMPARA] = "Impara a suonare"};
+    [B_APRI] = "Le tue canzoni", [B_SALVA] = "Salva adesso", [B_IMPARA] = "Impara a suonare", [B_SUONA] = "Gioca a tempo"};
 static const char *INST[NINST] = {"Piano", "Organo", "Carillon", "Chitarra", "Spazio"};
 static const char *IPIC[NINST] = {"piano", "organo", "carillon", "chitarra", "spazio"};
 static const char *OCT[3] = {"Grave", "Medio", "Acuto"};
@@ -73,7 +74,7 @@ static const struct { SDL_Scancode s; int k; } PLACE[] = {
     {SDL_SCANCODE_I, 24}, {SDL_SCANCODE_9, 25}, {SDL_SCANCODE_O, 26}, {SDL_SCANCODE_0, 27}, {SDL_SCANCODE_P, 28},
     {SDL_SCANCODE_COMMA, 12}, {SDL_SCANCODE_L, 13}, {SDL_SCANCODE_PERIOD, 14}, {SDL_SCANCODE_SEMICOLON, 15}, {SDL_SCANCODE_SLASH, 16}};
 
-static SDL_Surface *btn[NBTN][2], *icon[NINST], *up[NKEY], *downp[NKEY], *sky, *leaf, *strip, *sheet, *clef, *sharp, *head[12][2], *viewpic[2], *card, *card_f, *bg_plain, *thumbs[PER];
+static SDL_Surface *btn[NBTN][2], *icon[NINST], *bigicon[NINST], *star[2], *up[NKEY], *downp[NKEY], *sky, *leaf, *strip, *sheet, *clef, *sharp, *head[12][2], *viewpic[2], *card, *card_f, *bg_plain, *thumbs[PER];
 static TTF_Font *f13;
 static Item items[64];
 static int nitems, hover = -1, opening, page;
@@ -91,6 +92,12 @@ static Written wrote[NLOG];                     /* what was played by hand or so
 static int song_oct = 1;                        /* the octave that holds most notes of the song */
 static int lesson, next_note, tab;              /* lesson: 1 + the melody being learnt, 0 for none; the note to play now */
 static SDL_Surface *lesson_pic[NLESSON];
+static int menu, result, choosing;              /* the instruments are shown; the marks of the last game; picking a song for the game */
+static int level, gi;                           /* 0 easy, 1 medium, 2 hard; the first note of the game not yet gone */
+static Uint8 mark[MAXNOTE];
+static int marks[6], points, in_row, shift;      /* shift: how late all presses were together, for the log */
+static int said, said_key;                      /* the last rating and its key */
+static Uint32 said_at;
 static int nwrote, turned;                      /* turned: the first note of the page of the song on the staff */
 static Uint32 changed_at;
 static char name[256];
@@ -288,14 +295,14 @@ static int save(void)                           /* returns 0 when it could not b
     printf("saved in %u ms\n", SDL_GetTicks() - t); fflush(stdout);
     return saved = 1;
 }
-static void blank(void) { nwrote = turned = lesson = next_note = 0; memset(&so, 0, sizeof so); *name = 0; saved = 1; arrange(); }
+static void blank(void) { nwrote = turned = lesson = next_note = result = 0; memset(&so, 0, sizeof so); *name = 0; saved = 1; arrange(); }
 static int load(const char *n)
 {
     static Song s;
     int ok = work_data(n, &s, sizeof s, MARK) && s.n <= MAXNOTE && s.takes <= MAXTAKE && s.shown <= s.takes;
     for (Uint32 i = 0; ok && i < s.n; i++) ok = s.note[i].at <= MAXMS + 1000 && s.note[i].note >= 24 && s.note[i].note <= 108 && (s.note[i].how & 15) < NINST;
     if (!ok) return 0;
-    so = s; saved = 1; nwrote = turned = lesson = 0;
+    so = s; saved = 1; nwrote = turned = lesson = result = 0;
     snprintf(name, sizeof name, "%s", n);
     arrange();
     oct = song_oct;
@@ -381,10 +388,12 @@ static int new_bar(int k, Uint32 a, Uint32 b, int live)
     bars[i] = (Bar){a, b, k, live, 1};
     return i;
 }
+static void game_press(int k);
 static void strike(Held *h, int k)
 {
     int note = 48 + 12 * oct + k, i;
     let_go(h);
+    if (mode == GAME) game_press(k);
     if (mode == REC && armed) { armed = 0; running = 1; t0 = SDL_GetTicks(); }
     h->rec = -1;
     if (mode == REC) {
@@ -400,7 +409,7 @@ static void strike(Held *h, int k)
     h->bar = new_bar(k, SDL_GetTicks(), 0, i);
     if (lesson && mode == IDLE) {               /* learning: wait for the right key */
         if (k == fold(list[next_note].note - 48 - 12 * oct) && ++next_note == nlist) { next_note = turned = 0; say("Evviva! L'hai suonata tutta!"); }
-    } else if (mode != PLAY) write_note(note, SDL_GetTicks(), 0, i);
+    } else if (mode == IDLE || mode == REC) write_note(note, SDL_GetTicks(), 0, i);
 }
 static void record(void)
 {
@@ -417,8 +426,61 @@ static void play(void)
     mode = PLAY; armed = 0; toast_end = 0; nwrote = turned = 0;
     start_song();
 }
+/* ---------------------------------------------------------------- the game: notes fall on their key */
+#define FALL 2200                               /* ms from the top to the keys */
+#define NEAR 320                                /* further than this from its moment a key does not count */
+static const float SLOWER[3] = {2, 1.4f, 1};
+static const char *LEVEL[3] = {"Facile", "Medio", "Difficile"};
+static const char *RATING[6] = {"", "Perfetto!", "Buono", "Veloce", "Lento", "Ops!"};
+static const Uint32 RCOL[6] = {0, 0xffd45c, 0x8fdc5a, 0x6fd3ff, 0xff9d4d, 0xff8fd0};
+static const int WORTH[6] = {0, 100, 70, 40, 40, 0};
+
+static int game_ms(void) { return (int)(SDL_GetTicks() - t0); }         /* below 0 before the start */
+static int game_at(int i) { return (int)(list[i].at * SLOWER[level]); }
+static int key_of(int i) { return fold(list[i].note - 48 - 12 * oct); }
+static void start_game(void)
+{
+    if (!nlist) { say("Questa canzone è vuota"); return; }
+    let_all_go();
+    memset(mark, 0, sizeof mark); memset(marks, 0, sizeof marks);
+    points = in_row = shift = gi = said = result = menu = 0;
+    toast_end = 0; nwrote = 0; next_note = turned = 0;
+    oct = song_oct;
+    mode = GAME; armed = running = started_playing = 0;
+    t0 = SDL_GetTicks() + 3000;
+}
+static void rate(int i, int how, int k)         /* i = -1: a key that no note asked for */
+{
+    if (i >= 0) { mark[i] = (Uint8)how; marks[how]++; points += WORTH[how]; }
+    in_row = how == OPS ? 0 : in_row + 1;
+    said = how; said_key = k; said_at = SDL_GetTicks();
+}
+static void game_press(int k)
+{
+    int t = game_ms(), found = -1, off = NEAR + 1;
+    for (int i = gi; i < nlist && game_at(i) <= t + NEAR; i++) {
+        int d = abs(t - game_at(i));
+        if (!mark[i] && key_of(i) == k && d < off) { found = i; off = d; }
+    }
+    if (found < 0) { if (t > -500) rate(-1, OPS, k); return; }
+    shift += t - game_at(found);
+    if (getenv("EEE_TIMES")) printf("%+d ", t - game_at(found));
+    rate(found, off <= 90 ? PERFETTO : off <= 180 ? BUONO : t < game_at(found) ? VELOCE : LENTO, k);
+}
+static void game_follow(void)
+{
+    int t = game_ms();
+    for (int i = gi; i < nlist && game_at(i) < t - NEAR; i++) if (!mark[i]) rate(i, OPS, key_of(i));
+    while (gi < nlist && mark[gi]) gi++;
+    if (gi == nlist && t > (int)(length * SLOWER[level]) + 900) {
+        int hit = nlist - marks[OPS];
+        stop(); result = 1;
+        if (getenv("EEE_TIMES")) { printf("game: %d notes, %d played, %+d ms on average\n", nlist, hit, hit ? shift / hit : 0); fflush(stdout); }
+    }
+}
 static void follow(void)                        /* sends up the notes of the song when their time comes */
 {
+    if (mode == GAME) { game_follow(); return; }
     if (mode == IDLE || armed) return;
     int t = now_ms();
     if (!running) return;
@@ -481,11 +543,11 @@ static void make_keys(void)                     /* every key with its letter, up
 }
 static int moving(void)
 {
-    if (mode == PLAY || (mode == REC && !armed)) return 1;
+    if (mode == PLAY || mode == GAME || (mode == REC && !armed)) return 1;
     for (int i = 0; i < NBAR; i++) if (bars[i].used) return 1;
     return 0;
 }
-static int inviting(void) { return mode == IDLE && !staff && !nlist && !nwrote && !moving(); }
+static int inviting(void) { return mode == IDLE && !menu && !staff && !nlist && !nwrote && !moving(); }
 static void clock_text(char *s, size_t n, int ms) { snprintf(s, n, "%d:%02d", ms / 60000, ms / 1000 % 60); }
 
 /* ---------------------------------------------------------------- the staff */
@@ -586,12 +648,81 @@ static void draw_staff(Uint32 now)
     }
 }
 
+/* ---------------------------------------------------------------- the game and the windows over the sky */
+static void draw_note(int k, int y, int h, Uint32 c)
+{
+    SDL_Rect q = key_rect(k);
+    int wide = BLACK[k % 12] ? 20 : 32, x = q.x + (q.w - wide) / 2;
+    box(scr, (SDL_Rect){x, y + 4, wide, h - 8}, c);
+    box(scr, (SDL_Rect){x + 1, y + 2, wide - 2, h - 4}, c);
+    box(scr, (SDL_Rect){x + 3, y, wide - 6, h}, c);
+}
+static void draw_game(int *hint)
+{
+    char s[60];
+    int t = game_ms();
+    for (int pass = 0; pass < 2; pass++) for (int i = gi; i < nlist && game_at(i) < t + FALL; i++) {
+        int k = key_of(i), left = game_at(i) - t;
+        if (BLACK[k % 12] != pass || mark[i]) continue;                 /* played notes disappear */
+        int h = SDL_clamp((int)(list[i].len * SLOWER[level] * SKYH / FALL) - 3, 10, 120);
+        draw_note(k, KY - left * SKYH / FALL - h, h, COL[k % 12]);
+        if (left < 450) hint[k] = 1;
+    }
+    box(scr, (SDL_Rect){KX, KY - 4, 782, 4}, SUN);                      /* where the notes must be when you press */
+    snprintf(s, sizeof s, "%d punti", points);
+    text(f20, s, 14, SKY + 6, WHITE, 0, 0);
+    if (in_row > 2) { snprintf(s, sizeof s, "%d di fila", in_row); text(f20, s, 786, SKY + 6, (SDL_Color){255, 212, 92, 255}, 2, 0); }
+    if (t < 0) { snprintf(s, sizeof s, "%d", -t / 1000 + 1); disc(scr, W / 2 - .5, SKY + 84.5, 34, SUN); text(f28, s, W / 2, SKY + 67, DARK, 1, 0); }
+    Uint32 ago = SDL_GetTicks() - said_at;
+    if (said && ago < 650) {
+        SDL_Rect q = key_rect(said_key);
+        int w = 0;
+        box(scr, (SDL_Rect){q.x + 2, KY - 12, q.w - 4, 12}, RCOL[said]);        /* a flash on the key, the word up where it hides nothing near */
+        TTF_SizeUTF8(f28, RATING[said], &w, NULL);
+        w += 36;
+        rbox(W / 2 - w / 2, SKY + 3, w, 42, 21, RCOL[said]);
+        text(f28, RATING[said], W / 2, SKY + 7, DARK, 1, 0);
+    }
+}
+static int over(int kind, int arg) { return hover >= 0 && hover < nitems && items[hover].kind == kind && items[hover].arg == arg; }
+static SDL_Rect menu_rect(int i) { return (SDL_Rect){147 + i * 102, SKY + 44, 98, 126}; }
+static void draw_menu(void)
+{
+    rbox(133, SKY + 2, 534, 178, 18, MAUVE); rbox(136, SKY + 5, 528, 172, 16, NIGHT);
+    text(f18, "Scegli uno strumento", W / 2, SKY + 14, WHITE, 1, 0);
+    for (int i = 0; i < NINST; i++) {
+        SDL_Rect r = menu_rect(i);
+        rbox(r.x, r.y, r.w, r.h, 14, i == inst ? SUN : over(K_INST, i) ? MAUVE : PLUM);
+        put(bigicon[i], scr, r.x + 21, r.y + 18);
+        text(f16, INST[i], r.x + r.w / 2, r.y + 90, i == inst ? DARK : WHITE, 1, 0);
+    }
+}
+static void draw_result(void)
+{
+    char s[100];
+    int full = SDL_max(1, nlist * 100), won = points >= full * 85 / 100 ? 3 : points >= full * 6 / 10 ? 2 : points >= full * 3 / 10 ? 1 : 0;
+    static const char *CHEER[4] = {"Riprova: ce la fai!", "Buon inizio!", "Molto bene!", "Fantastico!"};
+    rbox(103, SKY + 2, 594, 178, 18, MAUVE); rbox(106, SKY + 5, 588, 172, 16, NIGHT);
+    for (int i = 0; i < 3; i++) put(star[i < won], scr, 126 + i * 50, SKY + 14);
+    text(f20, CHEER[won], 292, SKY + 24, WHITE, 0, 0);
+    snprintf(s, sizeof s, "%d punti", points);
+    text(f20, s, 676, SKY + 24, (SDL_Color){255, 212, 92, 255}, 2, 0);
+    for (int i = PERFETTO; i <= OPS; i++) {
+        int x = 126 + (i - 1) * 111;
+        rbox(x, SKY + 66, 105, 48, 11, PLUM);
+        snprintf(s, sizeof s, "%d", marks[i]);
+        SDL_Color c = {(Uint8)(RCOL[i] >> 16), (Uint8)(RCOL[i] >> 8), (Uint8)RCOL[i], 255};
+        text(f20, s, x + 52, SKY + 67, c, 1, 0);
+        text(f13, i == PERFETTO ? "Perfetto" : i == OPS ? "Mancate" : RATING[i], x + 52, SKY + 92, WHITE, 1, 0);
+    }
+}
+
 /* the part that moves: sky, flying notes and keys */
 static void stage(void)
 {
     Uint32 now = SDL_GetTicks();
     char s[64], t[20];
-    int lit[NKEY] = {0};
+    int lit[NKEY] = {0}, hint[NKEY] = {0}, plain = mode == GAME || result;
     SDL_Rect r = {0, SKY, W, SKYH};
     put(sky, scr, 0, SKY);
     SDL_SetClipRect(scr, &r);
@@ -603,7 +734,7 @@ static void stage(void)
         int y0 = KY - (int)((now - b->a) * SPEED) - 4, y1 = on ? KY : KY - (int)((now - b->b) * SPEED);
         if (on) lit[b->k] = 1;
         if (y1 < SKY) { b->used = 0; continue; }
-        if (staff) continue;
+        if (staff || plain) continue;
         SDL_Rect q = key_rect(b->k);
         int x = q.x + (q.w - wide) / 2, h = y1 - y0;
         if (y0 < SKY - 10) { y0 = SKY - 10; h = y1 - y0; }
@@ -613,15 +744,16 @@ static void stage(void)
         box(scr, (SDL_Rect){x + 1, y0 + 2, wide - 2, h - 4}, c);
         box(scr, (SDL_Rect){x + 3, y0, wide - 6, h}, c);
     }
-    if (staff) draw_staff(now);
-    if (nlist) {                                /* the whole song, small, with a line where we are */
+    if (mode == GAME) draw_game(hint);
+    if (staff && !plain) draw_staff(now);
+    if (nlist && !plain) {                                /* the whole song, small, with a line where we are */
         put(strip, scr, KX, SKY + 6);
         if (mode != IDLE) box(scr, (SDL_Rect){KX + 5 + (int)((double)(strip->w - 12) * SDL_min((Uint32)now_ms(), length) / SDL_max(length, 4000)), SKY + 6, 3, strip->h}, 0xffffff);
     }
     int tx = staff ? 696 : 38, ty = staff ? SHY + 8 : SKY + 40;
     SDL_Color ink = staff ? DARK : WHITE;
     if (mode == REC) { disc(scr, tx - 16, ty + 9, 7, 0xe2263c); clock_text(t, sizeof t, now_ms()); text(f16, t, tx, ty, ink, 0, 0); }
-    else if (nlist) {
+    else if (nlist && !plain) {
         clock_text(t, sizeof t, (int)length);
         if (mode == PLAY) { char u[20]; clock_text(u, sizeof u, SDL_min(now_ms(), (int)length)); snprintf(s, sizeof s, "%s di %s", u, t); } else snprintf(s, sizeof s, "%s", t);
         text(f16, s, staff ? 782 : 14, ty, ink, staff ? 2 : 0, 0);
@@ -629,17 +761,17 @@ static void stage(void)
     int ny = staff ? SKY + 2 : SKY + 70;                                   /* messages leave the staff free */
     if (armed) { rbox(W / 2 - 190, ny, 380, 44, 22, 0xff7a8c); text(f18, "Suona la prima nota e io registro", W / 2, ny + 11, DARK, 1, 0); }
     else if (toast_end) draw_toast(W / 2, ny);
-    else if (mode == IDLE && !nlist && !nwrote && !moving()) text(f18, "Suona con i tasti del computer o con il mouse", W / 2 + staff * 20, staff ? SHY + 114 : SKY + 78, staff ? DARK : WHITE, 1, 0);
+    else if (mode == IDLE && !menu && !nlist && !nwrote && !moving()) text(f18, "Suona con i tasti del computer o con il mouse", W / 2 + staff * 20, staff ? SHY + 114 : SKY + 78, staff ? DARK : WHITE, 1, 0);
+    if (result) draw_result();
+    if (menu) draw_menu();
     SDL_SetClipRect(scr, NULL);
     for (int pass = 0; pass < 2; pass++) for (int k = 0; k < NKEY; k++) if (BLACK[k % 12] == pass) { r = key_rect(k); put(lit[k] ? downp[k] : up[k], scr, r.x, r.y); }
-    if (lesson && mode == IDLE && nlist) {      /* the key to play now has its colour, below the black keys */
-        int k = fold(list[next_note].note - 48 - 12 * oct);
+    if (lesson && mode == IDLE && nlist && !result) hint[key_of(next_note)] = 1;
+    for (int k = 0; k < NKEY; k++) if (hint[k] && !lit[k]) {            /* a key to play now has its colour, below the black keys */
         r = key_rect(k);
-        if (!lit[k]) {
-            if (!BLACK[k % 12]) SDL_SetClipRect(scr, &(SDL_Rect){r.x, KY + BH, KW, KH - BH});
-            put(downp[k], scr, r.x, r.y);
-            SDL_SetClipRect(scr, NULL);
-        }
+        if (!BLACK[k % 12]) SDL_SetClipRect(scr, &(SDL_Rect){r.x, KY + BH, KW, KH - BH});
+        put(downp[k], scr, r.x, r.y);
+        SDL_SetClipRect(scr, NULL);
     }
 }
 static void thumb_page(void)
@@ -687,19 +819,28 @@ static void draw_open(void)
     char s[256];
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    rbox(250, 10, 270, 44, 22, PLUM);
+    rbox(150, 10, 270, 44, 22, PLUM);
     for (int i = 0; i < 2; i++) {
-        int x = 253 + i * 110, w = i ? 154 : 108;
+        int x = 153 + i * 110, w = i ? 154 : 108;
         if (i == tab || is_hover()) rbox(x, 13, w, 38, 19, i == tab ? SUN : MAUVE);
         text(f18, TAB[i], x + w / 2, 21, i == tab ? DARK : WHITE, 1, 0);
         add(K_TAB, i, (SDL_Rect){x, 10, w, 44});
     }
+    if (choosing) {                             /* how hard the game is */
+        rbox(430, 10, 252, 44, 22, PLUM);
+        for (int i = 0; i < 3; i++) {
+            int x = 433 + i * 82;
+            if (i == level || is_hover()) rbox(x, 13, 82, 38, 19, i == level ? SUN : MAUVE);
+            text(f15, LEVEL[i], x + 41, 23, i == level ? DARK : WHITE, 1, 0);
+            add(K_LEVEL, i, (SDL_Rect){x, 10, 82, 44});
+        }
+    }
     if (tab) { lesson_pics(); for (int i = 0; i < NLESSON; i++) show_card(i, lesson_pic[i], LESSON[i].name, K_LESSON, i); return; }
     if (nworks > PER) {
-        button(B_PRIMA, 600, 10, page > 0);
+        button(B_PRIMA, choosing ? 688 : 600, 10, page > 0);
         button(B_DOPO, 736, 10, (page + 1) * PER < nworks);
         snprintf(s, sizeof s, "%d di %d", page + 1, (nworks + PER - 1) / PER);
-        text(f18, s, 690, 21, WHITE, 1, 0);
+        if (!choosing) text(f18, s, 690, 21, WHITE, 1, 0);
     }
     if (!nworks) text(f20, "Qui troverai le canzoni che registri.", W / 2, 210, WHITE, 1, 0);
     for (int i = 0; i < PER && page * PER + i < nworks; i++) {
@@ -723,15 +864,13 @@ static void draw(void)
     button(B_NUOVO, 518, 10, mode != REC);
     button(B_APRI, 570, 10, mode != REC);
     button(B_SALVA, 672, 10, mode != REC);
-    button(mode == REC ? B_FERMAREG : B_REG, 9, 64, mode != PLAY);
+    button(mode == REC ? B_FERMAREG : B_REG, 9, 64, free_ || mode == REC);
     button(mode == PLAY ? B_FERMA : B_ASCOLTA, 149, 64, mode == PLAY || (free_ && nlist));
-    for (int i = 0; i < NINST; i++) {
-        int x = 277 + i * 63;
-        rbox(x, 62, 60, 48, 11, i == inst ? SUN : is_hover() ? MAUVE : PLUM);
-        put(icon[i], scr, x + 30 - icon[i]->w / 2, 64);
-        text(f13, INST[i], x + 30, 92, i == inst ? DARK : WHITE, 1, 0);
-        add(K_INST, i, (SDL_Rect){x - 1, 61, 62, 50});
-    }
+    button(mode == GAME ? B_FERMASUONA : B_SUONA, 281, 64, free_ || mode == GAME);
+    rbox(413, 62, 172, 48, 11, menu ? SUN : is_hover() ? MAUVE : PLUM);
+    put(icon[inst], scr, 428, 72);
+    text(f18, "Strumenti", 466, 75, menu ? DARK : WHITE, 0, 0);
+    add(mode == GAME ? K_NONE : K_MENU, 0, (SDL_Rect){413, 62, 172, 48});
     rbox(594, 62, 135, 48, 11, PLUM);
     for (int i = 0; i < 3; i++) {
         int x = 596 + i * 44;
@@ -748,6 +887,8 @@ static void draw(void)
     if ((!h || h->kind != K_BTN || !BHINT[h->arg]) && strrchr(s, '.')) *strrchr(s, '.') = 0;
     text(f16, s, 278, 22, WHITE, 0, 130);
     stage();
+    if (menu) for (int i = 0; i < NINST; i++) add(K_INST, i, menu_rect(i));
+    else if (result) { button(B_ANCORA, 236, SKY + 124, 1); button(B_ALTRA, 380, SKY + 124, 1); }
     if (inviting()) button(B_CANZONE, 275, SKY + 120, 1);
     SDL_UpdateWindowSurface(win);
 }
@@ -756,6 +897,7 @@ static void frame(void)
 {
     Uint32 t = SDL_GetTicks();
     if (!(scr = SDL_GetWindowSurface(win))) return;
+    if (result) { draw(); return; }             /* its buttons too */
     stage();
     SDL_UpdateWindowSurfaceRects(win, &(SDL_Rect){0, SKY, W, H - SKY}, 1);
     t = SDL_GetTicks() - t;
@@ -785,27 +927,32 @@ static int button_press(int b)
     case B_ANNULLA: if (mode == IDLE && so.shown > (Uint32)!!lesson) { so.shown--; changed(); } break;
     case B_RIFAI: if (mode == IDLE && so.shown < so.takes) { so.shown++; changed(); } break;
     case B_NUOVO: if (mode == REC) break; stop(); if (!save()) { say(FULL); break; } if (*name) say("La canzone di prima è salvata"); blank(); break;
-    case B_APRI: case B_IMPARA: case B_CANZONE: if (mode == REC) break; stop(); let_all_go(); if (!save()) { say(FULL); break; } load_works(is_song); page = 0; opening = 1; tab = b != B_APRI; toast_end = 0; thumb_page(); break;
+    case B_APRI: case B_IMPARA: case B_CANZONE: case B_SUONA: case B_ALTRA: if (mode == REC) break; stop(); let_all_go(); if (!save()) { say(FULL); break; } load_works(is_song); page = 0; opening = 1; menu = 0; tab = b != B_APRI; choosing = b == B_SUONA || b == B_ALTRA; toast_end = 0; thumb_page(); break;
     case B_SALVA: if (mode == REC) break; if (lesson) say("Registra qualcosa sopra, poi salva"); else if (!*name && !so.shown) say("Prima registra qualcosa!"); else say(save() ? "Salvata in I miei lavori" : FULL); break;
     case B_INDIETRO: opening = 0; break;
     case B_PRIMA: page--; thumb_page(); break;
     case B_DOPO: page++; thumb_page(); break;
-    case B_REG: record(); break;
-    case B_ASCOLTA: play(); break;
-    case B_FERMA: case B_FERMAREG: stop(); break;
+    case B_REG: result = menu = 0; record(); break;
+    case B_ASCOLTA: result = menu = 0; play(); break;
+    case B_ANCORA: start_game(); break;
+    case B_FERMA: case B_FERMASUONA: case B_FERMAREG: stop(); break;
     }
     return 1;
 }
 static int press(int i)
 {
+    int was_menu = menu;
+    menu = 0;
     if (i < 0 || i >= nitems) return 1;
     Item it = items[i];
+    if (it.kind == K_MENU) menu = !was_menu;
+    if (it.kind == K_LEVEL) level = it.arg;
     if (it.kind == K_INST) inst = it.arg;
     if (it.kind == K_OCT) oct = it.arg;
     if (it.kind == K_VIEW) staff = !staff;
     if (it.kind == K_TAB) tab = it.arg;
-    if (it.kind == K_LESSON) { open_lesson(it.arg); staff = 1; opening = 0; say("Suona il tasto colorato"); }
-    if (it.kind == K_WORK) { if (load(works[it.arg].name)) opening = 0; else say("Non riesco ad aprire questa canzone"); }
+    if (it.kind == K_LESSON) { open_lesson(it.arg); opening = 0; if (choosing) start_game(); else { staff = 1; say("Suona il tasto colorato"); } }
+    if (it.kind == K_WORK) { if (load(works[it.arg].name)) { opening = 0; if (choosing) start_game(); } else say("Non riesco ad aprire questa canzone"); }
     return it.kind == K_BTN ? button_press(it.arg) : 1;
 }
 /* returns 0 to leave, 1 nothing to draw, 2 redraw all, 3 a note */
@@ -816,6 +963,7 @@ static int key(SDL_KeyboardEvent *k)
     if (k->repeat) return 1;
     if (s == SDLK_ESCAPE) {
         if (opening) { opening = 0; return 2; }
+        if (menu || result) { menu = result = 0; return 2; }
         if (mode != IDLE) { stop(); return 2; }
         return button_press(B_HOME) * 2;
     }
@@ -841,6 +989,8 @@ int main(void)
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) open_sound();
     f13 = font("Rubik-Bold", 13);
     for (int i = 0; i < NBTN; i++) { btn[i][0] = pic(BTN[i]); snprintf(s, sizeof s, "%s_f", BTN[i]); btn[i][1] = pic(s); }
+    star[0] = pic("tastiera_stella_no"); star[1] = pic("tastiera_stella");
+    for (int i = 0; i < NINST; i++) { snprintf(s, sizeof s, "tastiera_g_%s", IPIC[i]); bigicon[i] = pic(s); }
     for (int i = 0; i < NINST; i++) { snprintf(s, sizeof s, "tastiera_i_%s", IPIC[i]); icon[i] = pic(s); }
     sky = pic("tastiera_cielo"); leaf = pic("tastiera_foglio"); card = pic("card"); card_f = pic("card_f"); bg_plain = pic("bg_plain");
     SDL_SetSurfaceBlendMode(sky, SDL_BLENDMODE_NONE);
