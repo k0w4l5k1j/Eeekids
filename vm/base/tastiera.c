@@ -1,5 +1,6 @@
 /* Tastiera: a piano played with the computer's keys or the mouse, with recording. */
 #include "kit.h"
+#include "premi.h"
 
 #define RATE 22050
 #define NKEY 29                         /* two octaves and a bit: Do ... Mi */
@@ -42,7 +43,7 @@ typedef struct { Uint32 a, b; int k, live, used; } Bar;                      /* 
 
 static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "tastiera_nuovo", "b_apri", "b_salva", "b_prima", "b_dopo", "b_indietro",
     "tastiera_registra", "tastiera_fermareg", "tastiera_ascolta", "tastiera_ferma", "tastiera_impara", "tastiera_impara_canzone", "tastiera_suona", "tastiera_fermasuona", "tastiera_ancora", "tastiera_altra"};
-static const char *BHINT[NBTN] = {[B_HOME] = "Chiudi Tastiera", [B_ANNULLA] = "Togli la parte", [B_RIFAI] = "Rimetti la parte", [B_NUOVO] = "Canzone nuova",
+static const char *BHINT[NBTN] = {[B_HOME] = "Chiudi", [B_ANNULLA] = "Togli la parte", [B_RIFAI] = "Rimetti la parte", [B_NUOVO] = "Canzone nuova",
     [B_APRI] = "Le tue canzoni", [B_SALVA] = "Salva adesso", [B_IMPARA] = "Impara a suonare", [B_SUONA] = "Gioca a tempo"};
 static const char *INST[NINST] = {"Piano", "Organo", "Carillon", "Chitarra", "Spazio"};
 static const char *IPIC[NINST] = {"piano", "organo", "carillon", "chitarra", "spazio"};
@@ -93,7 +94,7 @@ static int song_oct = 1;                        /* the octave that holds most no
 static int lesson, next_note, tab;              /* lesson: 1 + the melody being learnt, 0 for none; the note to play now */
 static SDL_Surface *lesson_pic[NLESSON];
 static int menu, result, choosing;              /* the instruments are shown; the marks of the last game; picking a song for the game */
-static int level, gi;                           /* 0 easy, 1 medium, 2 hard; the first note of the game not yet gone */
+static int level, gi;                           /* 0 easy, 1 medium, 2 hard (as written), 3 faster still; the first note of the game not yet gone */
 static Uint8 mark[MAXNOTE];
 static int marks[6], points, in_row, shift;      /* shift: how late all presses were together, for the log */
 static int said, said_key;                      /* the last rating and its key */
@@ -408,7 +409,7 @@ static void strike(Held *h, int k)
     h->note = note; h->voice = i;
     h->bar = new_bar(k, SDL_GetTicks(), 0, i);
     if (lesson && mode == IDLE) {               /* learning: wait for the right key */
-        if (k == fold(list[next_note].note - 48 - 12 * oct) && ++next_note == nlist) { next_note = turned = 0; say("Evviva! L'hai suonata tutta!"); }
+        if (k == fold(list[next_note].note - 48 - 12 * oct) && ++next_note == nlist) { next_note = turned = 0; fatto("tastiera"); say("Evviva! L'hai suonata tutta!"); }
     } else if (mode == IDLE || mode == REC) write_note(note, SDL_GetTicks(), 0, i);
 }
 static void record(void)
@@ -429,8 +430,8 @@ static void play(void)
 /* ---------------------------------------------------------------- the game: notes fall on their key */
 #define FALL 2200                               /* ms from the top to the keys */
 #define NEAR 320                                /* further than this from its moment a key does not count */
-static const float SLOWER[3] = {2, 1.4f, 1};
-static const char *LEVEL[3] = {"Facile", "Medio", "Difficile"};
+static const float SLOWER[4] = {2, 1.4f, 1, .8f};
+static const char *LEVEL[4] = {"Facile", "Medio", "Difficile", "Esperto"};
 static const char *RATING[6] = {"", "Perfetto!", "Buono", "Veloce", "Lento", "Ops!"};
 static const Uint32 RCOL[6] = {0, 0xffd45c, 0x8fdc5a, 0x6fd3ff, 0xff9d4d, 0xff8fd0};
 static const int WORTH[6] = {0, 100, 70, 40, 40, 0};
@@ -474,7 +475,7 @@ static void game_follow(void)
     while (gi < nlist && mark[gi]) gi++;
     if (gi == nlist && t > (int)(length * SLOWER[level]) + 900) {
         int hit = nlist - marks[OPS];
-        stop(); result = 1;
+        stop(); result = 1; if (hit * 2 > nlist) fatto("tastiera");
         if (getenv("EEE_TIMES")) { printf("game: %d notes, %d played, %+d ms on average\n", nlist, hit, hit ? shift / hit : 0); fflush(stdout); }
     }
 }
@@ -819,20 +820,20 @@ static void draw_open(void)
     char s[256];
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    rbox(150, 10, 270, 44, 22, PLUM);
+    rbox(200, 10, 222, 44, 22, PLUM);
     for (int i = 0; i < 2; i++) {
-        int x = 153 + i * 110, w = i ? 154 : 108;
+        int x = 203 + i * 82, w = i ? 134 : 82;
         if (i == tab || is_hover()) rbox(x, 13, w, 38, 19, i == tab ? SUN : MAUVE);
         text(f18, TAB[i], x + w / 2, 21, i == tab ? DARK : WHITE, 1, 0);
         add(K_TAB, i, (SDL_Rect){x, 10, w, 44});
     }
     if (choosing) {                             /* how hard the game is */
-        rbox(430, 10, 252, 44, 22, PLUM);
-        for (int i = 0; i < 3; i++) {
-            int x = 433 + i * 82;
-            if (i == level || is_hover()) rbox(x, 13, 82, 38, 19, i == level ? SUN : MAUVE);
-            text(f15, LEVEL[i], x + 41, 23, i == level ? DARK : WHITE, 1, 0);
-            add(K_LEVEL, i, (SDL_Rect){x, 10, 82, 44});
+        rbox(424, 10, 262, 44, 22, PLUM);
+        for (int i = 0; i < 4; i++) {
+            int x = 427 + i * 64;
+            if (i == level || is_hover()) rbox(x, 13, 64, 38, 19, i == level ? SUN : MAUVE);
+            text(f13, LEVEL[i], x + 32, 24, i == level ? DARK : WHITE, 1, 0);
+            add(K_LEVEL, i, (SDL_Rect){x, 10, 64, 44});
         }
     }
     if (tab) { lesson_pics(); for (int i = 0; i < NLESSON; i++) show_card(i, lesson_pic[i], LESSON[i].name, K_LESSON, i); return; }
@@ -849,6 +850,17 @@ static void draw_open(void)
         show_card(i, thumbs[i], s, K_WORK, page * PER + i);
     }
 }
+static void name_in(const char *s, int x, int cy, int w, TTF_Font *one, TTF_Font *two)          /* a name in one line, or in two smaller ones */
+{
+    int tw, cut = 0;
+    char a[256];
+    TTF_SizeUTF8(one, s, &tw, NULL);
+    if (tw <= w) { text(one, s, x, cy - TTF_FontHeight(one) / 2, WHITE, 0, w); return; }
+    for (int i = 0; s[i] && i < 255; i++) if (s[i] == ' ') { snprintf(a, sizeof a, "%.*s", i, s); TTF_SizeUTF8(two, a, &tw, NULL); if (tw <= w) cut = i; }
+    if (!cut) { text(two, s, x, cy - TTF_FontHeight(two) / 2, WHITE, 0, w); return; }
+    snprintf(a, sizeof a, "%.*s", cut, s);
+    text(two, a, x, cy - 16, WHITE, 0, w); text(two, s + cut + 1, x, cy, WHITE, 0, w);
+}
 static void draw(void)
 {
     char s[256];
@@ -858,7 +870,7 @@ static void draw(void)
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     int free_ = mode == IDLE;
     button(B_HOME, 20, 10, 1);
-    button(B_IMPARA, 146, 10, mode != REC);
+    button(B_IMPARA, 198, 10, mode != REC);
     button(B_ANNULLA, 414, 10, free_ && so.shown > (Uint32)!!lesson);
     button(B_RIFAI, 466, 10, free_ && so.shown < so.takes);
     button(B_NUOVO, 518, 10, mode != REC);
@@ -883,9 +895,9 @@ static void draw(void)
     text(f13, staff ? "Volano" : "Spartito", 762, 92, DARK, 1, 0);
     add(K_VIEW, 0, (SDL_Rect){732, 61, 60, 50});
     Item *h = hover >= 0 && hover < nitems ? &items[hover] : NULL;
-    snprintf(s, sizeof s, "%s", h && h->kind == K_BTN && BHINT[h->arg] ? BHINT[h->arg] : *name ? name : lesson ? LESSON[lesson - 1].name : "Canzone nuova");
+    snprintf(s, sizeof s, "%s", h && h->kind == K_BTN && BHINT[h->arg] ? BHINT[h->arg] : *name ? name : lesson ? LESSON[lesson - 1].name : "Nuova");
     if ((!h || h->kind != K_BTN || !BHINT[h->arg]) && strrchr(s, '.')) *strrchr(s, '.') = 0;
-    text(f16, s, 278, 22, WHITE, 0, 130);
+    name_in(s, 326, 32, 84, f15, f13);
     stage();
     if (menu) for (int i = 0; i < NINST; i++) add(K_INST, i, menu_rect(i));
     else if (result) { button(B_ANCORA, 236, SKY + 124, 1); button(B_ALTRA, 380, SKY + 124, 1); }
@@ -982,10 +994,32 @@ static int key(SDL_KeyboardEvent *k)
     return 1;
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void quiet_now(void) { let_all_go(); if (mode != IDLE) stop(); }
+static void help_tips(void)
+{
+    if (opening) {
+        aiuto_say(choosing ? "Scegli una canzone da suonare nel gioco." : "Clicca una canzone per aprirla.");
+        aiuto_item(K_TAB, -1, "Le tue canzoni, oppure quelle famose da imparare.");
+        aiuto_item(K_LEVEL, -1, "In Difficile la velocità è quella vera. In Facile è la metà, in Esperto è ancora più veloce.");
+    } else if (result) aiuto_say("Più suoni al momento giusto, più punti fai. Prova la stessa canzone a un livello più alto.");
+    else {
+        aiuto_area(0, KY, W, KH, "Suona cliccando i tasti, oppure con le lettere scritte sopra.");
+        aiuto_item(K_BTN, B_IMPARA, "Impara una canzone: suona il tasto colorato.");
+        aiuto_item(K_BTN, B_REG, "Registra quello che suoni. Se registri ancora, si aggiunge sopra: così fai un’orchestra.");
+        aiuto_item(K_BTN, B_ASCOLTA, "Ascolta la canzone. Va bene anche Spazio.");
+        aiuto_item(K_BTN, B_SUONA, "Il gioco: le note cadono, suonale quando arrivano sul tasto.");
+        aiuto_item(K_MENU, -1, "Cambia strumento.");
+        aiuto_item(K_OCT, -1, "Suoni più bassi o più alti.");
+        aiuto_item(K_VIEW, -1, "Vedi le note volare, oppure scritte sullo spartito come i musicisti.");
+    }
+}
+
 int main(void)
 {
     char s[60];
     kit_start("Tastiera");
+    aiuto_tell = help_tips; aiuto_before = quiet_now;
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) open_sound();
     f13 = font("Rubik-Bold", 13);
     for (int i = 0; i < NBTN; i++) { btn[i][0] = pic(BTN[i]); snprintf(s, sizeof s, "%s_f", BTN[i]); btn[i][1] = pic(s); }

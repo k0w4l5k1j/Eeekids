@@ -1,6 +1,8 @@
 /* Corpo umano: a child seen in five layers (skin, muscles, bones, organs, blood) with 48 parts to click, 8 close-ups with numbered points,
    and two puzzles: the skeleton and the organs. Every picture is ready made; for each layer a second, grey picture (corpo_h*) says which part is where. */
 #include "kit.h"
+#include "suoni.h"
+#include "premi.h"
 #include "art/corpo_dati.h"
 
 #define SAVEFILE ".corpo"
@@ -113,6 +115,8 @@ static int seen_count(void) { int n = 0; for (int i = 0; i < NPART; i++) n += bi
 static int fact_count(void) { int n = NPART * NFACT; for (int i = 0; i < NZOOM; i++) n += ZOOM[i].n; return n; }
 static void see(Uint8 *v, int k)
 {
+    static int looked;
+    if (++looked == 3) fatto("corpo");          /* also when everything is already discovered */
     if (*v >> k & 1) return;
     *v |= (Uint8)(1 << k);
     store_keep();
@@ -187,7 +191,7 @@ static void header(const char *title, const char *right, int first)
 {
     put((first ? home : back)[is_hover()], scr, 12, 2);
     add(K_BACK, 0, (SDL_Rect){20, 10, 118, 44});
-    text(f20, title, 154, 20, WHITE, 0, 400);
+    text(f28, title, 204, 14, WHITE, 0, 400);
     if (right) text(f18, right, 780, 21, WHITE, 2, 0);
 }
 static void number(int x, int y, int r, int n, int on, int seen, int kind)
@@ -356,7 +360,7 @@ static void start_game(int g)
 static int stars_now(void) { return errors <= 1 && msec <= 90000 ? 3 : errors <= 5 && msec <= 180000 ? 2 : 1; }
 static void finish(void)
 {
-    mode = END; hover = -1;
+    mode = END; hover = -1; fatto_bene("corpo", stars_now() == 3); suono(SU_WIN);
     score += SDL_max(0, 600 - (int)(msec / 1000) * 4);
     newbest = (Uint32)score > keep.points[game];
     if (newbest) keep.points[game] = (Uint32)score;
@@ -374,8 +378,8 @@ static void drop(void)
         slots[i] |= 1 << side; left_n--; last_piece = i; good_drop = 1;
         score += tries[i] ? 40 : 100;
         tries[i] = 0;
-        if (!left_n) finish();
-    } else if (x + s->w / 2 < 440 && y + s->h / 2 > 60) { tries[i]++; errors++; last_piece = i; good_drop = 0; }     /* put back in the tray by itself: not a mistake */
+        if (!left_n) finish(); else suono(SU_GOOD);
+    } else if (x + s->w / 2 < 440 && y + s->h / 2 > 60) { suono(SU_BAD); tries[i]++; errors++; last_piece = i; good_drop = 0; }     /* put back in the tray by itself: not a mistake */
     if (trace) { printf("drop %d side %d left %d errors %d\n", i, side, left_n, errors); fflush(stdout); }
 }
 static void draw_end(void)
@@ -502,10 +506,34 @@ static SDL_Surface *solid(const char *n)        /* a picture without transparenc
     return d;
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == BODY) {
+        aiuto_say("Com’è fatto il corpo umano, dalla pelle fino alle ossa.");
+        aiuto_item(K_LAYER, -1, "Scegli che cosa vedere: la pelle, i muscoli, le ossa, gli organi o il sangue.");
+        aiuto_area(180, 64, 300, 408, "Clicca una parte del corpo per scoprire a che cosa serve.");
+        aiuto_item(K_FACT, -1, "Ogni parte ha tre scoperte da leggere.");
+        aiuto_item(K_ZOOM, -1, "Guarda questa parte da vicino.");
+        aiuto_item(K_GAMES, -1, "Qui ci sono i giochi.");
+    } else if (mode == NEAR) {
+        aiuto_say("Un organo visto da vicino, com’è fatto dentro.");
+        aiuto_item(K_POINT, -1, "Clicca i numeri per sapere a che cosa serve ogni pezzo.");
+        aiuto_item(K_SOUND, -1, "Fai battere il cuore e ascoltalo.");
+        aiuto_item(K_OTHER, -1, "Passa a un’altra parte.");
+    } else if (mode == MENU) { aiuto_say("Due giochi: ricomponi lo scheletro o rimetti gli organi al loro posto."); aiuto_item(K_GAME, -1, "Clicca un gioco. Le stelle sono il tuo risultato migliore."); }
+    else if (mode == GAME) {
+        aiuto_item(K_PIECE, -1, "Tieni premuto su un pezzo e trascinalo sul corpo.");
+        aiuto_say("Se il posto è giusto il pezzo resta lì. Dopo due errori ti faccio vedere dove va.");
+        aiuto_area(456, 324, 330, 142, "Qui leggi che cosa hai messo e a che cosa serve.");
+    } else aiuto_say("Più sei veloce e meno sbagli, più punti fai.");
+}
+
 int main(void)
 {
     char s[40];
     kit_start("Corpo umano");
+    aiuto_tell = help_tips;
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     plain = solid("corpo_bg"); sky = plain;
     for (int i = 0; i < NLAYER; i++) {

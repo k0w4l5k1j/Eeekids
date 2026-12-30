@@ -1,7 +1,7 @@
 # Draws the pictures of the app "Scacchi" into ../vm/base/art (all named scacchi_*). Every shape is drawn here from scratch.
 import os,subprocess
 from PIL import Image
-OUT='../vm/base/art'; K='#35104f'
+OUT=os.environ.get('OUT','../vm/base/art'); K='#35104f'
 R=lambda x,y,w,h,c,r=0:f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}"/>'
 P=lambda d,c,t='':f'<path d="{d}" fill="{c}" {t}/>'
 L=lambda d,c,w:f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -54,6 +54,7 @@ BULB='<svg width="20" height="24" viewBox="0 0 20 24"><path d="M10 2A7 7 0 0 1 1
 BACK='<svg width="24" height="22" viewBox="0 0 24 22"><path d="M8 3L3 8L8 13M3 8H15A5.500 5.500 0 0 1 15 19H9" fill="none" stroke="#35104f" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 PLAY='<svg width="20" height="22" viewBox="0 0 20 22"><path d="M3 2L18 11L3 20Z" fill="#35104f" stroke="#35104f" stroke-width="3" stroke-linejoin="round"/></svg>'
 AGAIN='<svg width="24" height="24" viewBox="0 0 24 24"><path d="M19 7A9 9 0 1 0 21 13M20 2V8H14" fill="none" stroke="#35104f" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+STAR=lambda f,c,k:f'<svg width="{k}" height="{k}" viewBox="0 0 30 30"><path d="M15 4L18.400 11.200L26 12.200L20.400 17.600L21.800 25.200L15 21.500L8.200 25.200L9.600 17.600L4 12.200L11.600 11.200Z" fill="{f}" stroke="{c}" stroke-width="2.600" stroke-linejoin="round"/></svg>'
 # ---- save
 if __name__=='__main__':
     sp=[]
@@ -79,6 +80,11 @@ if __name__=='__main__':
             sp.append((n+f,w+16,60,f'<div style="position:absolute;left:8px;top:8px;width:{w}px;height:44px;border-radius:22px;background:{bg};color:{K};{o}display:flex;align-items:center;justify-content:center;gap:9px;font:700 18px Rubik">{icon}{label}</div>'))
     pill('b_nuova','','Nuova partita','#fff',150); pill('b_aiuto',BULB,'Aiuto','#ffd45c',150); pill('b_annulla',BACK,'Annulla','#fff',150)
     pill('b_gioca',PLAY,'Gioca','#ffd45c',170); pill('b_continua',PLAY,'Continua','#ffd45c',170); pill('b_ancora',AGAIN,'Ancora','#ffd45c',150)
+    # the problems
+    pill('b_problemi',STAR('#35104f','#35104f',20),'Problemi','#ffd45c',170); pill('b_prossimo',PLAY,'Prossimo','#fff',150)
+    svg('stella_0',30,30,STAR('none','#ffd45c',30)); svg('stella_1',30,30,STAR('#ffd45c','#ffd45c',30))
+    for n,b in (('','#59237c'),('_h','#7d4fa3')): svg('casella'+n,82,47,R(0,0,82,47,'#7d4fa3',12)+R(2,2,78,43,b,10))
+    svg('casella_on',82,47,R(0,0,82,47,'#ffd45c',12)+R(4,4,74,39,'#7d4fa3',9))
     H=['<style>@font-face{font-family:Rubik;font-weight:700;src:url(file://%s/fonts/Rubik-Bold.ttf)}svg{display:block}body{margin:0;background:transparent}</style>'%os.getcwd()]
     x=y=rowh=0; pos=[]
     for n,w,h,b in sp:

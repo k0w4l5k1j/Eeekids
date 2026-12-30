@@ -1,5 +1,7 @@
 /* Italia: the 20 regions and their cities, to explore and to play with. Borders: ISTAT, CC BY 4.0. */
 #include "kit.h"
+#include "suoni.h"
+#include "premi.h"
 #include "art/italia_dati.h"
 
 #define VX 12
@@ -440,17 +442,18 @@ static void draw(void)
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     int inside = mode != EXPLORE && mode != MENU;      /* a game goes back to the games, the first screens end the program */
     put((inside ? back : home)[is_hover()], scr, 12, 2); add(inside ? K_MENU : K_HOME, 0, (SDL_Rect){20, 10, 118, 44});
-    rbox(150, 10, 216, 44, 22, PLUM);
+    rbox(200, 10, 216, 44, 22, PLUM);
     for (int i = 0; i < 2; i++) {
-        int on = (mode != EXPLORE) == i, x = 153 + i * 105;
+        int on = (mode != EXPLORE) == i, x = 203 + i * 105;
         if (on || is_hover()) rbox(x, 13, 105, 38, 19, on ? SUN : MAUVE);
         text(f18, i ? "Gioca" : "Esplora", x + 52, 21, on ? DARK : WHITE, 1, 0);
         add(K_TAB, i, (SDL_Rect){x, 13, 105, 38});
     }
     if (mode == QUIZ) {
-        text(f18, GNAME[game], 384, 21, WHITE, 0, 170);
+        int w; TTF_SizeUTF8(f18, GNAME[game], &w, NULL);
+        text(w <= 134 ? f18 : f15, GNAME[game], 430, w <= 134 ? 21 : 23, WHITE, 0, 136);
         for (int i = 0; i < ROUND; i++) disc(scr, 576 + i * 22, 32, i == turn ? 9 : 7, i < turn || (i == turn && solved) ? (right[i] ? GOOD : BAD) : i == turn ? SUN : MAUVE);
-    } else text(f20, mode == EXPLORE ? "Italia" : mode == LIGHT || (mode == END && game == ACCENDI) ? GNAME[game] : "Giochi con la mappa", 384, 20, WHITE, 0, 380);
+    } else text(f20, mode == EXPLORE ? "Italia" : mode == LIGHT || (mode == END && game == ACCENDI) ? GNAME[game] : "Giochi con la mappa", 434, 20, WHITE, 0, 340);
     if (mode == MENU) draw_menu();
     else if (mode == END && game != ACCENDI) draw_end();
     else {
@@ -538,11 +541,13 @@ static void finish(void)
         if (newbest) keep.best[game] = (Uint8)points;
     }
     if (newbest || n > keep.stars[game]) { keep.stars[game] = (Uint8)SDL_max(n, keep.stars[game]); store_keep(); }
+    fatto_bene("italia", n == 3); suono(SU_WIN);
     mode = END;
 }
 static void try_answer(int r, int opt)
 {
     if (solved) return;
+    suono(r == answer ? SU_GOOD : SU_BAD);
     if (r == answer) { solved = 1; wrong = 0; if (!tries) { points++; right[turn] = 1; } }
     else {
         if (opt >= 0) gone[opt] = 1;
@@ -560,11 +565,11 @@ static void go_on(void)
 static void try_light(int r)
 {
     if (lit[r]) return;
-    if (r != answer) { if (tries > 1) return; wrong = r; tries++; errors++; streak = 0; last_found = 0; return; }
+    if (r != answer) { if (tries > 1) return; suono(SU_BAD); wrong = r; tries++; errors++; streak = 0; last_found = 0; return; }
     int took = (int)(SDL_GetTicks() - asked_at) / 100;                          /* tenths of a second */
     if (!tries) { streak++; gain = (100 + SDL_clamp(120 - took, 0, 100)) * SDL_min(streak, 5); }
     else gain = tries == 1 ? 20 : 0;
-    score += gain;
+    score += gain; suono(tries ? SU_CLICK : streak % 5 ? SU_GOOD : SU_STAR);
     lit[r] = tries ? 2 : 1;
     last_found = r;
     seconds = (int)(SDL_GetTicks() - started) / 1000;
@@ -597,7 +602,7 @@ static void click_map(int x, int y)
 {
     int r = region_at(x - VX, y - VY), c = city_at(x, y);
     if (mode == EXPLORE) {
-        if (c >= 0) { city = c; if (!keep.seen[c]) { keep.seen[c] = 1; store_keep(); if (seen_count(sel) == city_count(sel)) say("Hai scoperto tutte le città!"); } }
+        if (c >= 0) { city = c; if (!keep.seen[c]) { suono(SU_POP); keep.seen[c] = 1; store_keep(); if (seen_count(sel) == city_count(sel)) say("Hai scoperto tutte le città!"); } }
         else if (zoom) { if (r && r != sel) pick(r); }
         else if (r && r == sel) zoom = 1;
         else pick(r);
@@ -650,9 +655,31 @@ static void follow(int x, int y)                /* what is under the pointer */
     if (in_view(x, y) && (mode == EXPLORE || mode == LIGHT || (mode == QUIZ && !solved && (game == TROVA || game == CITTA))) && over_city < 0) { use_map(want_dots() ? sel : 0); over = region_at(x - VX, y - VY); }
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == EXPLORE) {
+        aiuto_say("Una carta dell’Italia da esplorare: venti regioni e le loro città.");
+        aiuto_area(VX, VY, VW, VH, zoom ? "Clicca i puntini per scoprire le città. Il puntino più grande è il capoluogo." : "Clicca una regione per conoscerla.");
+        aiuto_area(PX, VY, PW, VH, "Qui leggi com’è fatta: abitanti, grandezza, mare e una curiosità.");
+        aiuto_item(K_ZOOM, -1, "Avvicinati alla regione e vedi le sue città.");
+        aiuto_item(K_ALL, -1, "Torna a tutta l’Italia.");
+        aiuto_item(K_NEXT, -1, "Le frecce passano da una regione all’altra.");
+        aiuto_item(K_TAB, 1, "Quando ti senti pronto, qui ci sono i giochi.");
+    } else if (mode == MENU) { aiuto_say("Cinque giochi con la mappa."); aiuto_item(K_GAME, -1, "Clicca un gioco. Prima di giocare puoi ripassare in Esplora."); }
+    else if (mode == QUIZ) {
+        aiuto_area(PX, VY, PW, VH, "Leggi la domanda qui.");
+        if (game == TROVA || game == CITTA) aiuto_area(VX, VY, VW, VH, "Clicca il posto giusto sulla mappa.");
+        aiuto_item(K_ANSWER, -1, "Clicca la risposta giusta.");
+        aiuto_say("Sono dieci domande. Se sbagli non perdi niente: ti faccio vedere qual era.");
+    } else if (mode == LIGHT) aiuto_say("Accendi tutte le regioni: clicca quella che ti chiedo. Più sei veloce e meno sbagli, più punti fai.");
+    else aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
+}
+
 int main(void)
 {
     kit_start("Italia");
+    aiuto_tell = help_tips;
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     const char *seed = getenv("EEE_SEED");
     if (seed) srand((unsigned)atoi(seed));

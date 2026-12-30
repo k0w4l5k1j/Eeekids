@@ -2,6 +2,48 @@
 
 What changed in each version, newest first. The packages are on the [releases page](https://github.com/k0w4l5k1j/eeekids/releases). How versions are numbered is in [Updates](docs/updates.md#version-numbers).
 
+## 0.4.1 – 30 December 2026
+
+There was no public 0.4.0: everything in it is here. All six planets are now full of apps, 25 in all.
+
+**New: create**
+
+- *Fumetti*: comics of up to 8 pages, with 14 characters, places, balloons and sound words.
+- *Mattoncini*: toy bricks. Build freely with 72 pieces, or copy 32 models step by step.
+- *Cartoni animati*: small films of up to 60 sheets. Draw sheet by sheet, or drag a character while it records. A film is an animated PNG, so a browser plays it too.
+- *Canzoni*: write a song with two instruments, chords, rhythm and words, and hear a band play it. With 16 well-known melodies.
+- *Ritmi*: a drum machine with 7 instruments, and rhythms to hear and rebuild.
+
+**New: learn**
+
+- *Tabelline*: a car race with the times tables. Results that are hard to remember come up more often.
+- *Geometria*: mirror, angles, areas and perimeters on squared paper.
+- *Robot*: first programming with blocks, in 30 gardens.
+- *Pizzeria*: fractions, in 12 days of work.
+- *Animali*: 36 animals to find in six places, and games about them.
+- *Circuiti*: a lab for electric circuits, with 12 challenges. It starts with the rules about mains sockets.
+- *Bandiere*: the flags of 197 countries to recognise, colour and invent.
+
+**New: play**
+
+- *Sudoku*, *Memoria*, *Labirinto* and *Parole*.
+
+**Everywhere**
+
+- A **?** button, or F1, in every app and menu shows what each part does.
+- *Missioni*: three small missions a day. Each gives an envelope with a sticker for the album.
+- The home screen has a button back to the last app. A line under each planet says what one does in the chosen app, and *Nuovo!* marks apps that were never opened.
+- Same buttons, colours and level names in every app, small sounds, and the volume keys.
+
+**Better**
+
+- *Architetto* asks first whether to build a house or a castle. The land is bigger, with zoom, and objects have better sizes.
+- *Disegno* has 12 pages to colour, 12 drawings to learn step by step, and a mirror. Works of other apps open as a copy, so they can't be overwritten.
+- *Scacchi* teaches the pieces, and has 96 problems with checkmate in one or two moves.
+- *Mondo*: in *Viaggio* the whole trip stays in view and the next country is chosen by its name. The magnifier opens with a click.
+
+**Good to know:** houses and castles saved with 0.4.1 don't open in 0.3.0 or older. Older works open in 0.4.1. The update needs about 171 MB free on the card.
+
 ## 0.3.0 – 30 December 2026
 
 - **The parents' page is always there at home.** Once the home Wi-Fi is saved, a phone in the same network opens it at `eeekids.local`, without going to the child's computer first.

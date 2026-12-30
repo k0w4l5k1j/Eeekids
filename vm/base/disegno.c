@@ -1,5 +1,8 @@
 /* Disegno: the drawing app. */
 #include "kit.h"
+#include "premi.h"
+#include "suoni.h"
+#include "passi.h"
 
 #define CX 112
 #define CY 72
@@ -10,15 +13,15 @@
 
 enum { PENNELLO, PASTELLO, ARCOBALENO, SPRAY, GOMMA, SECCHIELLO, LINEA, FORME, TIMBRI, CONTAGOCCE, NTOOL };
 enum { B_HOME, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, NBTN };
-enum { DRAW, PICK_SHAPE, PICK_STICKER, OPEN };
-enum { K_BTN, K_TOOL, K_SIZE, K_COLOR, K_SHAPE, K_STICKER, K_WORK, K_NONE };
+enum { DRAW, PICK_SHAPE, PICK_STICKER, OPEN, NEW };
+enum { K_BTN, K_TOOL, K_SIZE, K_COLOR, K_SHAPE, K_STICKER, K_WORK, K_PAGE, K_MIRROR, K_TAB, K_GUIDE, K_NONE };
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 
 static const char *TOOL[NTOOL] = {"pennello", "pastello", "arcobaleno", "spray", "gomma", "secchiello", "linea", "forme", "timbri", "contagocce"};
 static const char *TNAME[NTOOL] = {"Pennello", "Pastello", "Arcobaleno", "Spray", "Gomma", "Secchiello", "Linea", "Forme", "Timbri", "Contagocce"};
 static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_nuovo", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
-static const char *BHINT[NBTN] = {"Chiudi Disegno", "Annulla", "Rifai", "Foglio nuovo", "I tuoi disegni", "Salva adesso", "", "", ""};
+static const char *BHINT[NBTN] = {"Chiudi Disegno", "Annulla", "Rifai", "Bianco o da colorare", "I tuoi disegni", "Salva adesso", "", "", ""};
 static const char *SHAPE[5] = {"rett", "ovale", "triangolo", "stella", "cuore"};
 #define NSTICK 15
 static const char *STICK[NSTICK] = {"stella", "cuore", "faccina", "sole", "nuvola", "fiore", "albero", "gatto", "pesce", "farfalla", "razzo", "pianeta", "auto", "casa", "corona"};
@@ -27,6 +30,19 @@ static const Uint32 COL[NCOL] = {0x1d1d2b, 0x7a7f92, 0xffffff, 0x8a5a2b, 0xe23c3
     0x12b8a6, 0x6fd3ff, 0x2f6df4, 0x2c2f8f, 0x8b5cf0, 0xff8fd0, 0xd6337f, 0xf6c9a4};
 static const double RAD[4] = {1.5, 4.5, 10, 21};
 static const int SSIZE[4] = {40, 72, 112, 160};
+
+/* pages to colour: their lines stay on top of every colour */
+#define NPAGE 12
+static const char *PAGE[NPAGE] = {"razzo", "dinosauro", "robot", "auto", "castello", "pirati", "drago", "sottomarino", "gatto", "farfalla", "mandala1", "mandala2"};
+static const char *PNAME[NPAGE] = {"Razzo", "Dinosauro", "Robot", "Auto da corsa", "Castello", "Nave dei pirati", "Drago", "Sottomarino", "Gatto", "Farfalla", "Mandala tondo", "Mandala stella"};
+#define MARK "EEEDIS01"
+static Uint8 lines[CW * CH];                    /* 0 no line, 255 line */
+static int colouring = -1;                      /* which page, -1 for a white sheet */
+static int from = -1;                           /* the page a saved drawing has inside */
+/* the mirror repeats everything around the middle: off, 2, 4 or 12 times */
+static const char *MNAME[4] = {"Specchio", "Specchio a due", "Specchio a quattro", "Caleidoscopio"};
+static int mirror;
+static SDL_Surface *mirrors[4];
 
 static SDL_Surface *paper, *under, *undo[UNDO + 1], *tools[NTOOL], *shapes[5][2], *btn[NBTN][2], *tile, *tile_h, *tile_on, *big, *big_h, *card, *card_f, *bg_plain, *ghost;
 static SDL_Surface *thumbs[PER];
@@ -47,6 +63,10 @@ static Item items[64];
 static int nitems, edited, saved = 1;
 static Uint32 changed_at;
 static char name[256];
+/* learning a drawing step by step: the lines of the step are dots on the screen only, and pull the brush towards them */
+static int guide = -1, gstep, learn;            /* which drawing, which step; the page "Passo passo" of Foglio nuovo */
+static const char *made = "Disegno";            /* the first part of the file name */
+static int pen(void) { return tool == PENNELLO || tool == PASTELLO || tool == ARCOBALENO; }
 
 /* ---------------------------------------------------------------- paper */
 static Uint32 *row(SDL_Surface *s, int y) { return (Uint32 *)((Uint8 *)s->pixels + y * s->pitch); }
@@ -91,12 +111,12 @@ static void fresh_undo(void) { uat = ulow = uhigh = 0; if (!undo[0]) undo[0] = s
 static int save(void)
 {
     if (saved || !edited) return 1;
-    if (!*name) free_name(name, sizeof name, "Disegno", "png");
+    if (!*name) free_name(name, sizeof name, made, "png");
     Uint32 t = SDL_GetTicks();
-    if (!save_png(paper, name)) { changed_at = SDL_GetTicks() + 20000; return 0; }
+    if (!(colouring < 0 ? save_png(paper, name) : save_work(paper, name, &colouring, sizeof colouring, MARK))) { changed_at = SDL_GetTicks() + 20000; return 0; }
     printf("saved in %u ms\n", SDL_GetTicks() - t);
     fflush(stdout);
-    saved = 1;
+    saved = 1; fatto("disegno");
     return 1;
 }
 #define FULL "Non riesco a salvare: forse il disco è pieno"
@@ -117,8 +137,22 @@ static Uint32 rainbow(double h)
 }
 static Uint32 ink(void) { return tool == GOMMA ? 0xffffff : tool == ARCOBALENO ? rainbow(hue) : color; }
 
+static Uint32 under_lines(Uint32 c, int i) { return lines[i] ? mix(c, 0x1d1d2b, lines[i]) : 0xff000000 | c; }
+/* the same point seen in the mirror, n = 0 is the point itself */
+static int copies(void) { return mirror == 3 ? 12 : mirror == 2 ? 4 : mirror == 1 ? 2 : 1; }
+static void reflect(int n, double *x, double *y, double *turn)
+{
+    double u = *x - CW / 2., v = *y - CH / 2., t = turn ? *turn : 0;
+    if (n & 1) { u = -u; t = -t; }
+    n >>= 1;
+    if (mirror == 2 && n) { v = -v; t = -t; }
+    if (mirror == 3 && n) { double c = cos(n * M_PI / 3), z = sin(n * M_PI / 3), a = u * c - v * z; v = u * z + v * c; u = a; t += n * M_PI / 3; }
+    *x = CW / 2. + u; *y = CH / 2. + v;
+    if (turn) *turn = t;
+}
+
 /* one short piece of a thick round line; the mask keeps a stroke even where it crosses itself */
-static void piece(double ax, double ay, double bx, double by, double r, Uint32 c, int rough)
+static void piece1(double ax, double ay, double bx, double by, double r, Uint32 c, int rough)
 {
     SDL_Rect q = clip((SDL_Rect){(int)floor(SDL_min(ax, bx) - r - 1), (int)floor(SDL_min(ay, by) - r - 1),
                                  (int)(fabs(ax - bx) + 2 * r + 4), (int)(fabs(ay - by) + 2 * r + 4)});
@@ -136,10 +170,18 @@ static void piece(double ax, double ay, double bx, double by, double r, Uint32 c
             int a = d <= ri2 ? 255 : (int)((ro - sqrtf(d)) * 255);
             if (a > 255) a = 255;
             if (rough) a = a * grain[(y & 127) << 7 | (x & 127)] >> 8;
-            if (a > m[x]) { m[x] = (Uint8)a; o[x] = mix(u[x], c, a); }
+            if (a > m[x]) { m[x] = (Uint8)a; o[x] = mix(u[x], under_lines(c, y * CW + x), a); }
         }
     }
     touch(q);
+}
+static void piece(double ax, double ay, double bx, double by, double r, Uint32 c, int rough)
+{
+    for (int n = 0; n < copies(); n++) {
+        double a = ax, b = ay, u = bx, v = by;
+        reflect(n, &a, &b, NULL); reflect(n, &u, &v, NULL);
+        piece1(a, b, u, v, r, c, rough);
+    }
 }
 static void line(double ax, double ay, double bx, double by, double r)
 {
@@ -198,18 +240,23 @@ static void stretch(double x, double y)
     if (tool == LINEA) { p[0][0] = sx; p[0][1] = sy; p[1][0] = x; p[1][1] = y; }
     else n = points(x, y, p);
     for (int i = 0; i < (tool == LINEA ? 1 : n); i++) line(p[i][0], p[i][1], p[(i + 1) % n][0], p[(i + 1) % n][1], r);
-    if (tool == FORME && filled) for (int v = 0; v < CH; v++) {
-        double c[16];
-        int k = 0;
-        for (int i = 0; i < n && k < 16; i++) {
-            double *a = p[i], *b = p[(i + 1) % n], q = v + .5;
-            if ((a[1] <= q) != (b[1] <= q)) c[k++] = a[0] + (q - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+    if (tool == FORME && filled) for (int w = 0; w < copies(); w++) {
+        double g[80][2];
+        for (int i = 0; i < n; i++) { g[i][0] = p[i][0]; g[i][1] = p[i][1]; reflect(w, &g[i][0], &g[i][1], NULL); }
+        for (int v = 0; v < CH; v++) {
+            double c[16];
+            int k = 0;
+            for (int i = 0; i < n && k < 16; i++) {
+                double *a = g[i], *b = g[(i + 1) % n], q = v + .5;
+                if ((a[1] <= q) != (b[1] <= q)) c[k++] = a[0] + (q - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+            }
+            qsort(c, k, sizeof *c, upwards);
+            for (int i = 0; i + 1 < k; i += 2) for (int u = SDL_max(0, (int)ceil(c[i] - .5)); u + .5 <= c[i + 1] && u < CW; u++) { mask[v * CW + u] = 255; row(paper, v)[u] = under_lines(color, v * CW + u); }
         }
-        qsort(c, k, sizeof *c, upwards);
-        for (int i = 0; i + 1 < k; i += 2) for (int u = SDL_max(0, (int)ceil(c[i] - .5)); u + .5 <= c[i + 1] && u < CW; u++) { mask[v * CW + u] = 255; row(paper, v)[u] = 0xff000000 | color; }
     }
     int m = (int)r + 3;
     last = (SDL_Rect){(int)SDL_min(sx, x) - m, (int)SDL_min(sy, y) - m, (int)fabs(x - sx) + 2 * m + 2, (int)fabs(y - sy) + 2 * m + 2};
+    if (mirror) last = (SDL_Rect){0, 0, CW, CH};
     touch(last);
 }
 
@@ -219,19 +266,19 @@ static int far(Uint32 a, Uint32 b)
     return SDL_max(abs(r), SDL_max(abs(g), abs(l)));
 }
 /* returns 1 when something changed */
-static int fill(int x, int y)
+static int fill1(int x, int y)
 {
     static int stack[CW * CH];
     Uint32 old = row(paper, y)[x] & 0xffffff;
     int n = 0;
-    if (old == color) return 0;
+    if (old == color || lines[y * CW + x] > 100) return 0;      /* the lines of a page stay as they are */
     copy(paper, under);
     memset(mask, 0, sizeof mask);
     mask[y * CW + x] = 1; stack[n++] = y * CW + x;
-    #define TRY(i) if (!mask[i] && far(row(under, (i) / CW)[(i) % CW], old) <= 40) { mask[i] = 1; stack[n++] = i; }
+    #define TRY(i) if (!mask[i] && lines[i] < 100 && far(row(under, (i) / CW)[(i) % CW], old) <= 40) { mask[i] = 1; stack[n++] = i; }
     while (n) {
         int i = stack[--n], u = i % CW, v = i / CW;
-        row(paper, v)[u] = 0xff000000 | color;
+        row(paper, v)[u] = under_lines(color, i);
         if (u) TRY(i - 1)
         if (u < CW - 1) TRY(i + 1)
         if (v) TRY(i - CW)
@@ -255,8 +302,19 @@ static int fill(int x, int y)
     return 1;
 }
 
+static int fill(int x, int y)
+{
+    int any = 0;
+    for (int n = 0; n < copies(); n++) {
+        double a = x + .5, b = y + .5;
+        reflect(n, &a, &b, NULL);
+        if (a >= 0 && b >= 0 && a < CW && b < CH) any |= fill1((int)a, (int)b);
+    }
+    return any;
+}
+
 /* draws the chosen sticker on the paper, centre (cx,cy), any size and turned by "turn" */
-static void stamp(double cx, double cy, double side, double turn)
+static void stamp1(double cx, double cy, double side, double turn)
 {
     int l = 0;
     while (l + 1 < NLEVEL && level[l + 1]->w >= side) l++;
@@ -281,6 +339,14 @@ static void stamp(double cx, double cy, double side, double turn)
         }
     }
 }
+static void stamp(double cx, double cy, double side, double turn)
+{
+    for (int n = copies() - 1; n >= 0; n--) {   /* the one under the pointer goes on top */
+        double x = cx, y = cy, t = turn;
+        reflect(n, &x, &y, &t);
+        stamp1(x, y, side, t);
+    }
+}
 static int is_live(void) { return live.on && tool == TIMBRI && mode == DRAW && (down || live.at == uat); }
 static void corner(double i, double j, double *x, double *y)    /* i and j from -1 to 1 */
 {
@@ -291,6 +357,7 @@ static void corner(double i, double j, double *x, double *y)    /* i and j from 
 static SDL_Rect live_box(void)
 {
     double h = live.side * .7072 + 18;
+    if (mirror) return (SDL_Rect){0, 0, CW, CH};
     return (SDL_Rect){(int)(live.x - h), (int)(live.y - h), (int)(2 * h) + 2, (int)(2 * h) + 2};
 }
 static int on_handle(int mx, int my)
@@ -345,14 +412,39 @@ static void button(int id, int x, int y, int on)
 }
 static void small_tile(int x, int y, int on) { put(on ? tile_on : is_hover() ? tile_h : tile, scr, x, y); }
 
+static void name_in(const char *s, int x, int cy, int w, TTF_Font *one, TTF_Font *two)          /* a name in one line, or in two smaller ones */
+{
+    int tw, cut = 0;
+    char a[256];
+    TTF_SizeUTF8(one, s, &tw, NULL);
+    if (tw <= w) { text(one, s, x, cy - TTF_FontHeight(one) / 2, WHITE, 0, w); return; }
+    for (int i = 0; s[i] && i < 255; i++) if (s[i] == ' ') { snprintf(a, sizeof a, "%.*s", i, s); TTF_SizeUTF8(two, a, &tw, NULL); if (tw <= w) cut = i; }
+    if (!cut) { text(two, s, x, cy - TTF_FontHeight(two) / 2, WHITE, 0, w); return; }
+    snprintf(a, sizeof a, "%.*s", cut, s);
+    text(two, a, x, cy - 16, WHITE, 0, w); text(two, s + cut + 1, x, cy, WHITE, 0, w);
+}
 static void title(void)
 {
     char s[256];
-    box(scr, (SDL_Rect){148, 8, 192, 50}, NIGHT);
+    box(scr, (SDL_Rect){196, 2, 148, 60}, NIGHT);
     Item *h = hover >= 0 && hover < nitems ? &items[hover] : NULL;
-    snprintf(s, sizeof s, "%s", h && h->kind == K_TOOL ? TNAME[h->arg] : h && h->kind == K_BTN && *BHINT[h->arg] ? BHINT[h->arg] : *name ? name : "Foglio nuovo");
-    if ((!h || (h->kind != K_TOOL && h->kind != K_BTN)) && strrchr(s, '.')) *strrchr(s, '.') = 0;
-    text(f20, s, 152, 20, WHITE, 0, 184);
+    snprintf(s, sizeof s, "%s", h && h->kind == K_TOOL ? TNAME[h->arg] : h && h->kind == K_BTN && *BHINT[h->arg] ? BHINT[h->arg] : h && h->kind == K_MIRROR ? MNAME[mirror] : *name ? name : colouring >= 0 ? PNAME[colouring] : strcmp(made, "Disegno") ? made : "Foglio nuovo");
+    if (guide >= 0 && (!h || (h->kind != K_TOOL && h->kind != K_BTN && h->kind != K_MIRROR))) {
+        const char *w = GUIDE[guide].step[gstep][0], *from[4] = {w};    /* at most three short lines */
+        int lines = 1, tw;
+        for (const char *c = w; *c && lines < 4; c++) if (c[1] == ' ' || !c[1]) {
+            snprintf(s, sizeof s, "%.*s", (int)(c + 1 - from[lines - 1]), from[lines - 1]);
+            TTF_SizeUTF8(f15, s, &tw, NULL);
+            if (tw > 142) { const char *b = c; while (b > from[lines - 1] && *b != ' ') b--; from[lines++] = b + 1; }
+        }
+        for (int i = 0; i < lines; i++) {
+            snprintf(s, sizeof s, "%.*s", i + 1 < lines ? (int)(from[i + 1] - 1 - from[i]) : 99, from[i]);
+            text(f15, s, 200, 23 - (lines - 1) * 8 + i * 16, WHITE, 0, 0);
+        }
+        return;
+    }
+    if ((!h || (h->kind != K_TOOL && h->kind != K_BTN && h->kind != K_MIRROR)) && strrchr(s, '.')) *strrchr(s, '.') = 0;
+    name_in(s, 200, 32, 142, f16, f15);
 }
 
 static SDL_Rect show_paper(SDL_Rect r)          /* paper, floating sticker and message, only inside r */
@@ -361,6 +453,14 @@ static SDL_Rect show_paper(SDL_Rect r)          /* paper, floating sticker and m
     SDL_Rect to = {CX + r.x, CY + r.y, r.w, r.h}, d = to;
     SDL_BlitSurface(paper, &r, scr, &d);
     SDL_SetClipRect(scr, &to);
+    if (mirror) for (int k = 0; k < (mirror == 3 ? 6 : mirror); k++) {      /* where the mirrors are: only on the screen */
+        double a = mirror == 3 ? k * M_PI / 6 + M_PI / 2 : (k + 1) * M_PI / 2, c = cos(a), z = sin(a);
+        for (int t = -350; t <= 350; t += 10) {
+            int x = CX + CW / 2 + (int)lround(c * t), y = CY + CH / 2 + (int)lround(z * t);
+            if (SDL_PointInRect(&(SDL_Point){x, y}, &to)) box(scr, (SDL_Rect){x - 1, y - 1, 2, 2}, 0xa98fc4);
+        }
+    }
+    if (guide >= 0) for (int i = 0; i < ngp; i++) if (!gdone[i] && (gfirst[i] || i % 5 == 0) && gp[i][0] > r.x - 4 && gp[i][0] < r.x + r.w + 4 && gp[i][1] > r.y - 4 && gp[i][1] < r.y + r.h + 4) disc(scr, CX + gp[i][0], CY + gp[i][1], 2.6, 0x2f8df4);
     if (ghost_on && ghost) put(ghost, scr, CX + gx - ghost->w / 2, CY + gy - ghost->h / 2);
     if (is_live()) draw_frame();
     SDL_SetClipRect(scr, NULL);
@@ -386,7 +486,7 @@ static void draw_open(void)
     char s[256];
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    text(f28, "I tuoi disegni", 156, 14, WHITE, 0, 260);
+    text(f28, "I tuoi disegni", 204, 14, WHITE, 0, 260);
     if (nworks > PER) {
         button(B_PRIMA, 600, 10, page > 0);
         button(B_DOPO, 736, 10, (page + 1) * PER < nworks);
@@ -407,17 +507,76 @@ static void draw_open(void)
     }
 }
 
+static SDL_Surface *mini[NPAGE], *gmini[NGUIDE];
+static void tab(int x, int w, const char *t, int k)
+{
+    int on = learn == k;
+    if (!on && is_hover()) { disc(scr, x + 22, 32, 25, SUN); disc(scr, x + w - 22, 32, 25, SUN); box(scr, (SDL_Rect){x + 22, 7, w - 44, 50}, SUN); }
+    Uint32 c = on ? SUN : PLUM;
+    disc(scr, x + 22, 32, 21.5, c); disc(scr, x + w - 22, 32, 21.5, c); box(scr, (SDL_Rect){x + 22, 10, w - 44, 44}, c);
+    text(f18, t, x + w / 2, 21, on ? DARK : WHITE, 1, 0);
+    add(K_TAB, k, (SDL_Rect){x, 10, w, 44});
+}
+static void draw_learn(void)
+{
+    for (int i = 0; i < PER && page * PER + i < NGUIDE; i++) {
+        int x = 24 + i % 4 * 192, y = 78 + i / 4 * 200, n = page * PER + i;
+        if (!gmini[n]) {
+            gmini[n] = SDL_CreateRGBSurfaceWithFormat(0, 156, 108, 32, SDL_PIXELFORMAT_ARGB8888);
+            SDL_FillRect(gmini[n], NULL, 0xffffffff);
+            for (int k = 0; k < NSTEP; k++) { g_load(GUIDE[n].step[k][1]); for (int j = 0; j < ngp; j += 2) disc(gmini[n], gp[j][0] * .267, 1 + gp[j][1] * .265, .8, 0x1d1d2b); }
+        }
+        put(card, scr, x, y);
+        if (is_hover()) put(card_f, scr, x - 8, y - 8);
+        box(scr, (SDL_Rect){x + 8, y + 10, 160, 112}, CREAM);
+        put(gmini[n], scr, x + 10, y + 12);
+        text(f18, GUIDE[n].name, x + 88, y + 136, DARK, 1, 160);
+        add(K_GUIDE, n, (SDL_Rect){x, y, 176, 180});
+    }
+}
+static void draw_new(void)
+{
+    put(bg_plain, scr, 0, 0);
+    button(B_INDIETRO, 20, 10, 1);
+    tab(200, 180, "Da colorare", 0); tab(390, 180, "Passo passo", 1);
+    button(B_PRIMA, 600, 10, page > 0);
+    button(B_DOPO, 736, 10, (page + 1) * PER < (learn ? NGUIDE : NPAGE + 1));
+    char s[60];
+    snprintf(s, sizeof s, "%d di %d", page + 1, learn ? (NGUIDE + PER - 1) / PER : NPAGE / PER + 1);
+    text(f18, s, 690, 21, WHITE, 1, 0);
+    if (learn) { draw_learn(); return; }
+    for (int i = 0; i < PER && page * PER + i <= NPAGE; i++) {
+        int x = 24 + i % 4 * 192, y = 78 + i / 4 * 200, n = page * PER + i - 1;
+        put(card, scr, x, y);
+        if (is_hover()) put(card_f, scr, x - 8, y - 8);
+        box(scr, (SDL_Rect){x + 8, y + 10, 160, 112}, CREAM);
+        if (n < 0) box(scr, (SDL_Rect){x + 10, y + 12, 156, 108}, 0xffffff);
+        else {
+            if (!mini[n]) { snprintf(s, sizeof s, "p_%s_s", PAGE[n]); mini[n] = pic(s); }
+            put(mini[n], scr, x + 10, y + 12);
+        }
+        text(f18, n < 0 ? "Foglio bianco" : PNAME[n], x + 88, y + 136, DARK, 1, 160);
+        add(K_PAGE, n, (SDL_Rect){x, y, 176, 180});
+    }
+}
+
 static void draw(void)
 {
     if (!(scr = SDL_GetWindowSurface(win))) return;
     nitems = 0;
+    if (mode == NEW) { draw_new(); draw_toast(W / 2, 424); SDL_UpdateWindowSurface(win); return; }
     if (mode == OPEN) { draw_open(); draw_toast(W / 2, 424); SDL_UpdateWindowSurface(win); return; }
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
-    button(B_HOME, 20, 10, 1);
+    button(guide >= 0 ? B_INDIETRO : B_HOME, 20, 10, 1);
     button(B_ANNULLA, 348, 10, uat > ulow);
     button(B_RIFAI, 400, 10, uat < uhigh);
-    button(B_NUOVO, 452, 10, 1);
-    button(B_APRI, 570, 10, 1);
+    if (guide >= 0) {
+        char s[30];
+        button(B_PRIMA, 456, 10, gstep > 0);
+        snprintf(s, sizeof s, "Passo %d di %d", gstep + 1, NSTEP);
+        text(f16, s, 561, 22, WHITE, 1, 0);
+        button(B_DOPO, 622, 10, 1);
+    } else { button(B_NUOVO, 452, 10, 1); button(B_APRI, 570, 10, 1); }
     button(B_SALVA, 672, 10, 1);
     for (int i = 0; i < NTOOL; i++) {
         int x = 8 + i % 2 * 50, y = CY + i / 2 * 50;
@@ -431,8 +590,11 @@ static void draw(void)
         disc(scr, x + 21.5, y + 21.5, 2.5 + i * 4, i == size ? NIGHT : 0xffffff);
         add(K_SIZE, i, (SDL_Rect){x - 2, y - 2, 49, 49});
     }
-    disc(scr, 53, 452, 19, 0xffffff);           /* the colour in use */
-    disc(scr, 53, 452, 16, color);
+    disc(scr, 30, 454, 19, 0xffffff);           /* the colour in use */
+    disc(scr, 30, 454, 16, color);
+    small_tile(58, 432, mirror > 0);
+    put(mirrors[mirror], scr, 63, 437);
+    add(K_MIRROR, 0, (SDL_Rect){56, 430, 49, 49});
     for (int i = 0; i < NCOL; i++) {
         double x = 726 + i % 2 * 46, y = CY + 21 + i / 2 * 44.5;
         if (COL[i] == color) { disc(scr, x, y, 21, SUN); disc(scr, x, y, 18, NIGHT); }
@@ -509,7 +671,8 @@ static int at(int x, int y)
 
 static void move_ghost(int x, int y)
 {
-    SDL_Rect l = live_box();                    /* no floating sticker over the one that can still be changed */
+    double e = live.side * .7072 + 18;
+    SDL_Rect l = {(int)(live.x - e), (int)(live.y - e), (int)(2 * e) + 2, (int)(2 * e) + 2};     /* no floating sticker over the one that can still be changed */
     int on = tool == TIMBRI && on_paper(x, y) && !(is_live() && SDL_PointInRect(&(SDL_Point){x - CX, y - CY}, &l));
     if (!ghost || (!on && !ghost_on)) return;
     int w = ghost->w, h = ghost->h;
@@ -518,6 +681,8 @@ static void move_ghost(int x, int y)
     if (on) touch((SDL_Rect){gx - w / 2, gy - h / 2, w, h});
 }
 
+static void pull(double *x, double *y);
+static void tick_off(double ax, double ay, double bx, double by);
 static void press_paper(int mx, int my)
 {
     double x = mx - CX + .5, y = my - CY + .5;
@@ -541,10 +706,28 @@ static void press_paper(int mx, int my)
     copy(paper, under);
     memset(mask, 0, sizeof mask);
     down = 1; moved = 0;
+    if (tool != LINEA && tool != FORME && tool != SPRAY) { pull(&x, &y); tick_off(x, y, x, y); }
     lx = sx = x; ly = sy = y;
     last = (SDL_Rect){0, 0, 0, 0};
     if (tool == SPRAY) { spray(x, y); moved = 1; }
     else if (tool != LINEA && tool != FORME) { line(x, y, x, y, brush()); moved = 1; }
+}
+/* near a dotted line the brush follows it */
+static void pull(double *x, double *y)
+{
+    double best = 17 * 17; int b = -1;
+    if (guide < 0 || !pen() || mirror) return;
+    for (int i = 0; i < ngp; i++) { double d = (gp[i][0] - *x) * (gp[i][0] - *x) + (gp[i][1] - *y) * (gp[i][1] - *y); if (d < best) { best = d; b = i; } }
+    if (b >= 0) { *x = gp[b][0]; *y = gp[b][1]; }
+}
+static void tick_off(double ax, double ay, double bx, double by)
+{
+    if (guide < 0 || !pen()) return;
+    double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, r = 5 + RAD[size] / 2;
+    for (int i = 0; i < ngp; i++) if (!gdone[i]) {
+        double u = gp[i][0] - ax, v = gp[i][1] - ay, t = l2 > 0 ? SDL_clamp((u * dx + v * dy) / l2, 0, 1) : 0;
+        if (hypot(u - t * dx, v - t * dy) < r) gdone[i] = 1;
+    }
 }
 static void drag(int mx, int my)
 {
@@ -564,22 +747,69 @@ static void drag(int mx, int my)
     }
     if (tool == LINEA || tool == FORME) { if (moved || hypot(x - sx, y - sy) > 3) { stretch(x, y); moved = 1; } }
     else if (tool == SPRAY) spray(x, y);
-    else line(lx, ly, x, y, brush());
+    else { pull(&x, &y); line(lx, ly, x, y, brush()); tick_off(lx, ly, x, y); }
     lx = x; ly = y;
+}
+static void go_step(int k)
+{
+    if (k >= NSTEP) {
+        guide = -1; tool = SECCHIELLO;
+        if (color == 0x1d1d2b || color == 0xffffff) color = COL[4];
+        say("L’hai disegnato tu! Adesso coloralo"); suono(SU_WIN);
+        return;
+    }
+    gstep = k;
+    g_load(GUIDE[guide].step[k][1]);
+}
+/* nearly the whole step is drawn: the small holes close by themselves, then the next step comes */
+static void step_done(void)
+{
+    int n = 0;
+    if (guide < 0 || !ngp || !pen()) return;
+    for (int i = 0; i < ngp; i++) n += gdone[i];
+    if (n < ngp * .9) return;
+    for (int i = 1; i < ngp; i++) if (!gfirst[i] && !(gdone[i] && gdone[i - 1])) line(gp[i - 1][0], gp[i - 1][1], gp[i][0], gp[i][1], brush());
+    if (gstep < NSTEP - 1) suono(SU_GOOD);
+    go_step(gstep + 1);
 }
 static void release(void)
 {
     if (!down) return;
     down = 0;
+    if (moved && !mirror) step_done();
     if (moved) { remember(); live.at = uat; draw(); }
 }
 
 /* ---------------------------------------------------------------- actions */
-static void blank(void)
+static void take_lines(int n)                   /* the page n, or -1 for none */
 {
-    SDL_FillRect(paper, NULL, 0xffffffff);
+    char f[60];
+    colouring = n;
+    memset(lines, 0, sizeof lines);
+    if (n < 0) return;
+    snprintf(f, sizeof f, "p_%s", PAGE[n]);
+    SDL_Surface *p = pic(f);
+    for (int y = 0; y < CH && y < p->h; y++) for (int x = 0; x < CW && x < p->w; x++) lines[y * CW + x] = (Uint8)SDL_clamp((255 - (int)(row(p, y)[x] >> 8 & 255)) * 255 / 226, 0, 255);
+    SDL_FreeSurface(p);
+}
+static void blank(int n)
+{
+    take_lines(n);
+    for (int i = 0; i < CW * CH; i++) row(paper, i / CW)[i % CW] = under_lines(0xffffff, i);
+    mirror = 0;
     fresh_undo();
     *name = 0; edited = 0; saved = 1; live.on = 0;
+    guide = -1; made = "Disegno";
+}
+/* a film, a maze, a house…: its own data stands at the end of the file and must not be lost */
+static int other_app(const char *n)
+{
+    char p[1024], m[8];
+    snprintf(p, sizeof p, "%s/%s", workdir, n);
+    FILE *f = fopen(p, "rb");
+    int ok = f && !fseek(f, -8, SEEK_END) && fread(m, 1, 8, f) == 8 && !memcmp(m, "EEE", 3) && memcmp(m, MARK, 8);
+    if (f) fclose(f);
+    return ok;
 }
 static void open_work(const char *n)
 {
@@ -587,9 +817,12 @@ static void open_work(const char *n)
     snprintf(p, sizeof p, "%s/%s", workdir, n);
     SDL_Surface *s = IMG_Load(p), *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
     if (!c) { SDL_FreeSurface(s); say("Non riesco ad aprire questo disegno"); return; }
-    blank();
+    from = -1;
+    if (c->w != CW || c->h != CH || !work_data(n, &from, sizeof from, MARK) || from < 0 || from >= NPAGE) from = -1;
+    blank(from);
     const char *x = strrchr(n, '.');
-    if (c->w == CW && c->h == CH && x && !strcasecmp(x, ".png") && !work_data(n, NULL, 0, "EEECASA1")) snprintf(name, sizeof name, "%s", n);   /* ours: keep working on it */
+    if (c->w == CW && c->h == CH && x && !strcasecmp(x, ".png") && !other_app(n)) snprintf(name, sizeof name, "%s", n);   /* ours: keep working on it */
+    if (from < 0) SDL_FillRect(paper, NULL, 0xffffffff);
     SDL_Surface *k = smaller(c, CW, CH);                       /* another picture: its changes become a new drawing */
     if (k) put(k, paper, (CW - k->w) / 2, (CH - k->h) / 2);
     SDL_FreeSurface(k); SDL_FreeSurface(c); SDL_FreeSurface(s);
@@ -614,17 +847,33 @@ static int press(int i)
     case K_COLOR: color = COL[it.arg]; if (tool == GOMMA || tool == ARCOBALENO || tool == CONTAGOCCE) tool = PENNELLO; break;
     case K_SHAPE: shape = it.arg % 5; filled = it.arg / 5; mode = DRAW; break;
     case K_STICKER: sticker = it.arg; make_ghost(); mode = DRAW; say("Clicca per metterlo, trascina per ingrandirlo e girarlo"); break;
+    case K_PAGE:
+        if (*name) say("Il disegno di prima è salvato");
+        blank(it.arg);
+        mode = DRAW;
+        if (it.arg >= 0) { tool = SECCHIELLO; if (color == 0x1d1d2b || color == 0xffffff) color = COL[4]; say("Clicca dentro le linee per colorare"); }
+        else if (tool == SECCHIELLO) tool = PENNELLO;
+        break;
+    case K_TAB: learn = it.arg; page = 0; break;
+    case K_GUIDE:
+        if (*name) say("Il disegno di prima è salvato");
+        blank(-1);
+        guide = it.arg; made = GUIDE[guide].name; go_step(0);
+        mode = DRAW; tool = PENNELLO; size = 1; color = COL[0];
+        say("Ripassa i puntini blu tenendo premuto");
+        break;
+    case K_MIRROR: mirror = (mirror + 1) % 4; live.on = 0; if (mirror) say(MNAME[mirror]); break;
     case K_WORK: open_work(works[it.arg].name); break;
     case K_BTN: switch (it.arg) {
         case B_HOME: if (save()) return 0; say(FULL); break;
         case B_ANNULLA: step(-1); break;
         case B_RIFAI: step(1); break;
-        case B_NUOVO: if (!save()) { say(FULL); break; } if (*name) say("Il disegno di prima è salvato"); blank(); break;
+        case B_NUOVO: if (!save()) { say(FULL); break; } page = 0; mode = NEW; toast_end = 0; break;
         case B_APRI: if (!save()) { say(FULL); break; } load_works(is_picture); page = 0; mode = OPEN; toast_end = 0; thumb_page(); break;
         case B_SALVA: if (!edited && !*name) say("Prima disegna qualcosa!"); else say(save() ? "Salvato in I miei lavori" : FULL); break;
-        case B_INDIETRO: mode = DRAW; break;
-        case B_PRIMA: page--; thumb_page(); break;
-        case B_DOPO: page++; thumb_page(); break;
+        case B_INDIETRO: if (mode != DRAW || guide < 0) mode = DRAW; else if (save()) { learn = 1; page = guide / PER; mode = NEW; toast_end = 0; } else say(FULL); break;
+        case B_PRIMA: if (mode == DRAW) { go_step(gstep - 1); break; } page--; if (mode == OPEN) thumb_page(); break;
+        case B_DOPO: if (mode == DRAW) { go_step(gstep + 1); break; } page++; if (mode == OPEN) thumb_page(); break;
     } break;
     }
     return 1;
@@ -636,7 +885,7 @@ static int key(SDL_KeyboardEvent *k)
     int ctrl = k->keysym.mod & KMOD_CTRL, b = -1;
     if (s == SDLK_ESCAPE && !k->repeat && !down) {
         if (mode != DRAW) { mode = DRAW; return 1; }
-        b = B_HOME;
+        b = guide >= 0 ? B_INDIETRO : B_HOME;
     }
     if (mode != DRAW || down) return 1;
     if (ctrl && s == SDLK_z) b = k->keysym.mod & KMOD_SHIFT ? B_RIFAI : B_ANNULLA;
@@ -648,15 +897,38 @@ static int key(SDL_KeyboardEvent *k)
     return 1;
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == NEW) {
+        aiuto_say(learn ? "Scegli un disegno: ti faccio vedere come si fa, un passo alla volta. Più avanti ce ne sono di più difficili." : "Scegli un foglio bianco, oppure un disegno già pronto da colorare.");
+        aiuto_item(K_TAB, -1, "Da colorare o Passo passo: qui cambi pagina.");
+    } else if (mode == OPEN) {
+        aiuto_say("Clicca un disegno per riaprirlo e continuarlo.");
+    } else {
+        if (guide >= 0) aiuto_area(CX, CY, CW, CH, "Segui i puntini blu tenendo premuto. Quando il passo è finito arriva il prossimo.");
+        else aiuto_area(CX, CY, CW, CH, "Questo è il foglio: tieni premuto e muovi il mouse per disegnare.");
+        aiuto_item(K_TOOL, -1, "Gli strumenti: pennelli, gomma, secchiello, linee, forme e adesivi. Passaci sopra e leggi il nome in alto.");
+        aiuto_item(K_SIZE, -1, "Quanto è grosso il tratto.");
+        if (guide < 0) aiuto_item(K_MIRROR, -1, "Lo specchio ripete quello che disegni: prova a fare una farfalla o un fiocco di neve.");
+        aiuto_item(K_COLOR, -1, "I colori.");
+        aiuto_item(K_BTN, B_ANNULLA, "Hai sbagliato? Annulla torna indietro. La freccia accanto rifà.");
+        aiuto_item(K_BTN, B_NUOVO, "Nuovo: un foglio bianco, un disegno da colorare o uno da imparare passo passo.");
+        aiuto_item(K_BTN, B_SALVA, "Salva mette il disegno in I miei lavori. Succede anche da solo quando esci.");
+    }
+}
+
 int main(void)
 {
     char s[40];
     kit_start("Disegno");
+    aiuto_tell = help_tips;
     paper = sheet(); under = sheet();
     fresh_undo();
     for (int i = 0; i < NTOOL; i++) { snprintf(s, sizeof s, "t_%s", TOOL[i]); tools[i] = pic(s); }
     for (int i = 0; i < 10; i++) { snprintf(s, sizeof s, "t_f_%s_%d", SHAPE[i % 5], i / 5); shapes[i % 5][i / 5] = pic(s); }
     for (int i = 0; i < NBTN; i++) { btn[i][0] = pic(BTN[i]); snprintf(s, sizeof s, "%s_f", BTN[i]); btn[i][1] = pic(s); }
+    for (int i = 0; i < 4; i++) { snprintf(s, sizeof s, "t_specchio_%d", i); mirrors[i] = pic(s); }
     tile = pic("tile"); tile_h = pic("tile_h"); tile_on = pic("tile_on"); big = pic("big"); big_h = pic("big_h");
     card = pic("card"); card_f = pic("card_f"); bg_plain = pic("bg_plain");
     for (int i = 0; i < 128 * 128; i++) { int v = 70 + rand() % 330; grain[i] = (Uint8)SDL_min(255, v); }     /* paper grain for the crayon */

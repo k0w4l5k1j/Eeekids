@@ -4,9 +4,13 @@ An app is one C file that includes [`kit.h`](../vm/base/kit.h). `disegno.c` is a
 
 ## Rules every app follows
 
-- It fits in 800×480, with **Esci** at the top left on its main screens, and **Indietro** on the inner ones. Nothing may cover the drawing or the game.
+- It fits in 800×480, with **Esci** at the top left on its main screens, **Indietro** on the inner ones, and the **?** button next to it, which `kit_start` adds. Nothing may cover the drawing or the game.
 - All texts are in Italian, short, and written for a child.
 - It looks like the others: Rubik, the *Spazio* colours in `kit.h`, round buttons.
+- One yellow button per screen, for the main action. White is for other actions, green for *Aiuto* (a hint), red only for deleting and turning off.
+- Levels are called *Facile*, *Medio*, *Difficile* and *Esperto*, and none is locked.
+- `aiuto_tell` points to a function that explains the screen of the moment. See the top of [`aiuto.h`](../vm/base/aiuto.h).
+- It calls `fatto("prova")` from `premi.h` when something is finished, if it should be part of the missions. Then it also needs a row in `missioni.c`.
 - It works with the touchpad and with the keyboard.
 - It draws again only what changed. On the Eee PC a full screen costs time.
 - Works go to *I miei lavori* through `save_work` or `save_png`.
@@ -37,7 +41,7 @@ int main(void)
 ## Add it to the launcher
 
 1. Save it as `vm/base/prova.c` and add `prova` to the list in `build.sh`.
-2. Add a line to `apps.conf`: `planet|picture|name|command`, for example `5|prova|Prova|/usr/local/lib/eee/prova`. A planet holds at most five apps.
+2. Add a line to `apps.conf`: `planet|picture|name|command`, for example `5|prova|Prova|/usr/local/lib/eee/prova`. A planet holds at most five apps. A line `#=prova|A few words` under it says what one does there.
 3. Put its picture in `art/moon_prova.png`, in the same size as the other `moon_` files.
 4. Run `install-base.bat` to see it in the virtual machine.
 
@@ -56,4 +60,4 @@ Works are saved in `I miei lavori` in your home folder. To try it without one, s
 
 ## Pictures
 
-The scripts in `launcher-design` draw the pictures and write them to `vm/base/art`. They need Python 3, Google Chrome and ImageMagick, and are run from their own folder: `art.py` for the launcher, `art_<app>.py` for each app. `art_corpo.py` takes its shapes from `corpo_art.py` and needs Pillow. The maps, flags and texts of *Mondo* come from `launcher-design/mondo`: `paesi.txt` holds the texts, `dati.py` and `figure.py` make the files. `art_italia.py` also needs NumPy, Pillow, Shapely and the map files named at its top. You only need them to change a picture, not to build the system.
+The scripts in `launcher-design` draw the pictures and write them to `vm/base/art`. They need Python 3, Google Chrome and ImageMagick, and are run from their own folder: `art.py` for the launcher, `art_<app>.py` for each app. `art_colora.py` makes the pages to colour of *Disegno*, and most of the newer scripts need Pillow. `art_fumetti.py` and `art_animali.py` take shapes from `art_cartoni.py` and `animali_disegni.py`. `modelli_mattoncini.py` holds the models of *Mattoncini*, and `art_bandiere.py` needs the npm package `flag-icons`. `art_corpo.py` takes its shapes from `corpo_art.py` and needs Pillow. The maps, flags and texts of *Mondo* come from `launcher-design/mondo`: `paesi.txt` holds the texts, `dati.py` and `figure.py` make the files. `art_italia.py` also needs NumPy, Pillow, Shapely and the map files named at its top. The chess problems come from `launcher-design/scacchi`, which needs the Python package `chess`. You only need these scripts to change a picture, not to build the system.

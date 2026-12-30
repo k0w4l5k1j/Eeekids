@@ -1,6 +1,8 @@
 /* Sistema solare: fly a rocket among the planets, look at 22 places from the cabin to discover facts, and play three games against the clock.
    While flying, only the small parts of the window that move are drawn again, so a slow computer is enough. */
 #include "kit.h"
+#include "suoni.h"
+#include "premi.h"
 #include "art/sistema_dati.h"
 
 #define TOP 62                                  /* the header is above, the sky below */
@@ -165,9 +167,9 @@ static void home_button(void)                     /* the cabin and the games go 
 }
 static void tabs(void)
 {
-    rbox(150, 10, 216, 44, 22, PLUM);
+    rbox(200, 10, 216, 44, 22, PLUM);
     for (int i = 0; i < 2; i++) {
-        int on = (mode != FLY && mode != CABIN) == i, x = 153 + i * 105;
+        int on = (mode != FLY && mode != CABIN) == i, x = 203 + i * 105;
         if (on || is_hover()) rbox(x, 13, 105, 38, 19, on ? SUN : MAUVE);
         text(f18, i ? "Gioca" : "Esplora", x + 52, 21, on ? DARK : WHITE, 1, 0);
         add(K_TAB, i, (SDL_Rect){x, 13, 105, 38});
@@ -187,14 +189,15 @@ static void still_header(void)
     SDL_BlitSurface(mappa, &r, scr, &(SDL_Rect){0, 0, 0, 0});
     nitems = 0;
     home_button();
-    if (mode == FLY) { tabs(); text(f20, "Sistema solare", 780, 20, WHITE, 2, 0); }
+    if (mode == FLY) { tabs(); text(f20, "Sistema solare", 434, 20, WHITE, 0, 0); }
     else {
-        rbox(150, 8, 630, 48, 24, tries ? BAD : SUN);
+        rbox(200, 8, 580, 48, 24, tries ? BAD : SUN);
         snprintf(s, sizeof s, "%d di %d", turn + 1, ROUND);
-        text(f16, s, 170, 22, DARK, 0, 0);
+        text(f16, s, 218, 22, DARK, 0, 0);
         if (tries > 1) snprintf(s, sizeof s, "%s: vola nel cerchio giallo", BODY[answer].name);
         else snprintf(s, sizeof s, "%s", CLUE[answer][clue]);
-        text(f20, s, 496, 20, DARK, 1, 520);
+        int w; TTF_SizeUTF8(f20, s, &w, NULL);
+        text(w <= 480 ? f20 : f16, s, 528, w <= 480 ? 20 : 22, DARK, 1, 490);
     }
     mark(0, r);
 }
@@ -450,7 +453,7 @@ static void draw_cabin(void)
     int n = seen_of(here), x, y, w;
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     home_button();
-    text(f20, "Cabina", 156, 20, WHITE, 0, 0);
+    text(f28, "Cabina", 204, 14, WHITE, 0, 0);
     snprintf(s, sizeof s, "Scoperte: %d di %d", seen_count(), fact_count());
     text(f18, s, 780, 21, WHITE, 2, 0);
     window();
@@ -543,7 +546,7 @@ static void draw_quiz(void)
     put(sky, scr, 0, 0);
     home_button();
     snprintf(s, sizeof s, "Quiz: %d di %d", turn + 1, ROUND);
-    text(f20, s, 154, 20, WHITE, 0, 0);
+    text(f20, s, 204, 20, WHITE, 0, 0);
     score_line();
     rbox(40, 76, 720, 76, 20, PLUM);
     TTF_SizeUTF8(f28, q->q, &w, NULL);
@@ -576,7 +579,7 @@ static void draw_order(void)
     put(sky, scr, 0, 0);
     home_button();
     snprintf(s, sizeof s, "Fila %d di 3", sort_round + 1);
-    text(f20, s, 154, 20, WHITE, 0, 0);
+    text(f20, s, 204, 20, WHITE, 0, 0);
     score_line();
     rbox(40, 68, 720, 40, 20, SUN);
     text(f20, SORT[sort_round].title, W / 2, 76, DARK, 1, 700);
@@ -615,7 +618,7 @@ static void draw_end(void)
     int n = stars_now();
     put(sky, scr, 0, 0);
     home_button();
-    text(f20, GNAME[game], 154, 20, WHITE, 0, 0);
+    text(f28, GNAME[game], 204, 14, WHITE, 0, 0);
     rbox(150, 76, 500, 384, 26, PLUM);
     text(f28, !errors && n == 3 ? "Perfetto!" : n == 3 ? "Fantastico!" : n == 2 ? "Molto bene!" : "Ben fatto!", W / 2, 90, WHITE, 1, 0);
     for (int k = 0; k < 3; k++) put(star[k < n], scr, W / 2 - 124 + k * 88, 134);
@@ -692,7 +695,7 @@ static void finish(void)
     newbest = (Uint32)score > keep.points[game];
     if (newbest) keep.points[game] = (Uint32)score;
     if (n > keep.stars[game]) keep.stars[game] = (Uint8)n;
-    store_keep();
+    store_keep(); fatto_bene("sistema", n == 3); suono(SU_WIN);
     mode = END; hover = -1; ncomet = 0; aiming = 0; aim_body = -1;
     if (trace) { printf("end score %d errors %d ms %u stars %d\n", score, errors, msec, n); fflush(stdout); }
 }
@@ -703,8 +706,9 @@ static void win_points(int full, Uint32 quick, Uint32 slow)
     if (!tries) { streak++; gain = (full + (took <= quick ? full : took >= slow ? 0 : (int)(full * (slow - took) / (slow - quick)))) * SDL_min(streak, 5); right++; }
     else gain = tries == 1 ? full / 5 : 0;
     score += gain;
+    suono(SU_GOOD);
 }
-static void mistake(void) { tries++; errors++; streak = 0; }
+static void mistake(void) { suono(SU_BAD); tries++; errors++; streak = 0; }
 
 static void land(int b)
 {
@@ -791,7 +795,7 @@ static void step(double dt)
         c->x += c->vx * dt; c->y += c->vy * dt;
         if (c->x < -260 || c->x > W + 260 || c->y < TOP - 40 || c->y > H + 40) new_comet(c, 0);
         else if (!c->hit && now > stun_until + 1 && hypot(c->x - sx, c->y - sy) < 26) {
-            c->hit = 1; stun_until = now + 1; aiming = 0; aim_body = -1;
+            c->hit = 1; suono(SU_BUMP); stun_until = now + 1; aiming = 0; aim_body = -1;
             announce("Ahi, una cometa!", BAD, 1.2);
             if (trace) { printf("comet\n"); fflush(stdout); }
         }
@@ -813,7 +817,7 @@ static int body_at(int x, int y)
 }
 static void open_point(int k)
 {
-    point = k;
+    point = k; fatto("sistema"); suono(SU_POP);
     if (keep.seen[here] >> k & 1) return;
     keep.seen[here] |= (Uint8)(1 << k);
     store_keep();
@@ -879,10 +883,33 @@ static SDL_Surface *flip(SDL_Surface *s, int fx, int fy)
     return d;
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == FLY) {
+        aiuto_say("Vola nel sistema solare. Le orbite sono i sentieri che i pianeti seguono intorno al Sole.");
+        aiuto_say("Muovi l’astronave con le frecce, oppure clicca dove vuoi andare.");
+        aiuto_say("Quando sei vicino a un pianeta premi la barra spaziatrice, o cliccalo, per fermarti a guardarlo.");
+        aiuto_area(580, 424, 200, 44, "Qui vedi quante scoperte hai fatto.");
+        aiuto_item(K_TAB, 1, "Qui ci sono i giochi nello spazio.");
+    } else if (mode == CABIN) {
+        aiuto_area(VX, VY, VW, VH, "Questo è il finestrino. Trascina il mouse per girare il pianeta.");
+        aiuto_item(K_POINT, -1, "Ogni numero è una scoperta da leggere. Quelli gialli li hai già letti.");
+        aiuto_area(524, 66, 262, 166, "I dati più importanti: grandezza, giorno, anno, temperatura.");
+        aiuto_item(K_NEAR, -1, "Da qui passi direttamente ai suoi vicini.");
+        aiuto_area(684, 366, 96, 46, "Avvicinati o allontanati.");
+    } else if (mode == MENU) { aiuto_say("Tre giochi. Le risposte si trovano tutte volando ed esplorando."); aiuto_item(K_GAME, -1, "Clicca un gioco. Le stelle sono il tuo risultato migliore."); }
+    else if (mode == MISSION) { aiuto_area(200, 8, 580, 48, "Leggi l’indizio: quale posto è?"); aiuto_say("Volaci dentro con l’astronave. Se sbagli, arriva un altro indizio."); }
+    else if (mode == QUIZ) { aiuto_item(K_ANSWER, -1, "Clicca la risposta giusta, o premi i tasti da 1 a 4."); aiuto_area(330, 10, 450, 44, "Tante risposte giuste di fila fanno valere di più i punti."); aiuto_item(K_GO, -1, "Leggi la spiegazione, poi vai avanti."); }
+    else if (mode == ORDER) { aiuto_area(40, 68, 720, 40, "Leggi in che ordine vanno messi."); aiuto_item(K_CARD, -1, "Clicca i pianeti uno dopo l’altro, cominciando dal primo."); aiuto_item(K_GO, -1, "Passa alla prossima fila."); }
+    if (!aiuto_n) aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
+}
+
 int main(void)
 {
     char s[40];
     kit_start("Sistema solare");
+    aiuto_tell = help_tips;
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     const char *seed = getenv("EEE_SEED");
     srand(seed ? (unsigned)atoi(seed) : (unsigned)time(NULL) ^ (unsigned)getpid() << 8);

@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "aiuto.h"       /* the "?" button; it also wraps SDL_PollEvent, SDL_WaitEventTimeout and SDL_GetTicks */
 
 #define W 800
 #define H 480
@@ -54,11 +55,16 @@ KIT Uint32 mix(Uint32 below, Uint32 top, unsigned a)
 /* a smooth filled circle on a 32-bit surface */
 KIT void disc(SDL_Surface *to, double cx, double cy, double r, Uint32 c)
 {
+    double out = (r + .5) * (r + .5), in = r > .5 ? (r - .5) * (r - .5) : -1;       /* soft only between the two */
     for (int y = SDL_max(0, (int)(cy - r - 1)); y <= SDL_min(to->h - 1, (int)(cy + r + 1)); y++) {
         Uint32 *o = (Uint32 *)((Uint8 *)to->pixels + y * to->pitch);
-        for (int x = SDL_max(0, (int)(cx - r - 1)); x <= SDL_min(to->w - 1, (int)(cx + r + 1)); x++) {
-            double a = r + .5 - hypot(x - cx, y - cy);
-            if (a > 0) o[x] = mix(o[x], c, a >= 1 ? 255 : (unsigned)(a * 255));
+        double dy = (y - cy) * (y - cy);
+        if (dy >= out) continue;
+        double wide = sqrt(out - dy);
+        for (int x = SDL_max(0, (int)ceil(cx - wide)); x <= SDL_min(to->w - 1, (int)floor(cx + wide)); x++) {
+            double d = (x - cx) * (x - cx) + dy;
+            if (d <= in) o[x] = 0xff000000 | c;
+            else if (d < out) o[x] = mix(o[x], c, (unsigned)(int)((r + .5 - sqrt(d)) * 255));
         }
     }
 }
@@ -210,10 +216,16 @@ KIT void kit_start(const char *title)
     SDL_SetWindowInputFocus(win);
     f28 = font("Rubik-Bold", 28); f20 = font("Rubik-Bold", 20); f18 = font("Rubik-Bold", 18);
     f16 = font("Rubik-Medium", 16); f15 = font("Rubik-Medium", 15);
+    aiuto_init(win, f28, f20, f18, title);
 }
 /* keys that work in every app; returns 1 when used */
 KIT int kit_key(SDL_KeyboardEvent *k)
 {
+    int v = k->keysym.scancode == SDL_SCANCODE_VOLUMEUP ? 1 : k->keysym.scancode == SDL_SCANCODE_VOLUMEDOWN ? 2 : k->keysym.scancode == SDL_SCANCODE_MUTE || k->keysym.scancode == SDL_SCANCODE_AUDIOMUTE ? 3 : 0;
+    if (v) {                                    /* the volume keys of the keyboard; amixer goes on by itself, nothing waits for it */
+        if (!(v == 3 && k->repeat) && system(v == 1 ? "amixer -q sset Master 5%+ unmute 2>/dev/null &" : v == 2 ? "amixer -q sset Master 5%- 2>/dev/null &" : "amixer -q sset Master toggle 2>/dev/null &")) { }
+        return 1;
+    }
     if (!(k->keysym.mod & KMOD_CTRL) || !(k->keysym.mod & KMOD_ALT)) return 0;
     if (k->keysym.sym == SDLK_a && !k->repeat && system("sudo -n /usr/local/lib/eee/admin-console")) { }
     return 1;

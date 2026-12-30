@@ -10,19 +10,30 @@ There is no desktop. The computer starts straight into a launcher where every pl
 
 ## Apps
 
+25 apps on six planets, and small missions for every day.
+
+| | | |
+|---|---|---|
+| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, rainbow, bucket, shapes and stickers, a mirror, pages to colour and drawings to learn step by step | ![Mattoncini](docs/images/mattoncini.png) **Mattoncini**: build with toy bricks, freely or from 32 models | ![Cartoni animati](docs/images/cartoni.png) **Cartoni animati**: make a small film sheet by sheet, or drag a character while it records |
+| ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model, with furniture and garden | ![Castles in Architetto](docs/images/architetto-castle.png) **Castles in Architetto**: draw the walls and the towers grow at the corners; then a gate, a moat and a dragon | ![Fumetti](docs/images/fumetti.png) **Fumetti**: comics of up to 8 pages, with characters, places, balloons and sound words |
+| ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Tabelline](docs/images/tabelline.png) **Tabelline**: a car race where right answers of the times tables give speed | ![Geometria](docs/images/geometria.png) **Geometria**: mirror a figure, read angles, measure areas |
+| ![Robot](docs/images/robot.png) **Robot**: first programming: blocks tell a robot gardener what to do, in 30 gardens | ![Pizzeria](docs/images/pizzeria.png) **Pizzeria**: cut pizzas and serve fractions to the customers | ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets and look at 22 places from the cabin |
+| ![Corpo umano](docs/images/corpo.png) **Corpo umano**: the body layer by layer, from the skin to the blood | ![Animali](docs/images/animali.png) **Animali**: find 36 animals in six places, dinosaurs too, then play with what you learned | ![Circuiti](docs/images/circuiti.png) **Circuiti**: join batteries, bulbs, switches and motors in a lab, with 12 challenges |
+| ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them | ![Mondo](docs/images/mondo.png) **Mondo**: 197 countries to explore, find, travel between or guess from clues | ![Bandiere](docs/images/bandiere.png) **Bandiere**: recognise the flags of the world, colour them from memory, invent one |
+| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff, songs to learn and a rhythm game | ![Canzoni](docs/images/canzoni.png) **Canzoni**: write a song on a grid, with words, and hear a band of animals play it | ![Ritmi](docs/images/ritmi.png) **Ritmi**: build drum rhythms with 7 instruments, or hear one and copy it |
+| ![Scacchi](docs/images/scacchi.png) **Scacchi**: learn the pieces, solve 96 problems, play against four robots or a friend | ![Sudoku](docs/images/sudoku.png) **Sudoku**: three sizes, with help that says where to look and why | ![Memoria](docs/images/memoria.png) **Memoria**: find pairs of pictures, sums or flags, and repeat lights and sounds |
+| ![Labirinto](docs/images/labirinto.png) **Labirinto**: 40 mazes with keys, caves, robots and portals, a race for two, and mazes of one's own | ![Parole](docs/images/parole.png) **Parole**: the secret word, mixed-up letters, and words hidden in a grid | ![Missioni](docs/images/missioni.png) **Missioni**: three small missions a day, with stickers for an album. Skipping a day costs nothing |
+
 | | |
 |---|---|
-| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, spray, rainbow, bucket, shapes, and stickers to resize and turn | ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, with balconies, many roofs and furniture, then see it as a model |
-| ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them |
-| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff, songs to learn and a rhythm game | ![Scacchi](docs/images/scacchi.png) **Scacchi**: chess against four robots, with hints that explain why, or for two players |
-| ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets, look at 22 places from the cabin, and play three games | ![Corpo umano](docs/images/corpo.png) **Corpo umano**: look at the body layer by layer, from the skin to the blood, zoom in on 8 parts, and put a skeleton together |
-| ![Castles](docs/images/architetto-castle.png) **Castles in Architetto**: draw the walls, and the towers grow at the corners; then add a gate, a moat, buildings and a dragon | ![Mondo](docs/images/mondo.png) **Mondo**: explore the 197 countries of the world, then find them on the map, travel between them or guess them from clues |
+| ![The planet Giochi](docs/images/giochi.png) A planet and its apps | ![The help of Sudoku](docs/images/aiuto.png) The **?** button explains one part at a time |
 
-More apps are planned. The ones that are not ready yet are already on their planet, marked "in arrivo" ("coming soon").
+Most games have four levels, *Facile*, *Medio*, *Difficile* and *Esperto*. All of them are open from the start, so a game can grow with the child.
 
 ## What makes it different
 
 - **Made for this machine.** C and SDL2 with plain software drawing, no window manager, no browser. Pictures are drawn in advance, and apps redraw only what changes.
+- **Easy to find the way.** Every screen has the same buttons in the same place. The **?** button lights up one part at a time and says what it does.
 - **One place for everything.** Works are saved in *I miei lavori* ("My works"). Copying them to a USB stick takes one button.
 - **Parents use their phone.** A phone is introduced once with a QR code. After that, at home, it opens a page at any time to download works, set the minutes per day and choose which apps are visible. See [Parents' page](docs/parents-page.md).
 - **Updates from far away.** Small signed packages arrive over the home Wi-Fi. If a new version doesn't work, the computer goes back to the one before. See [Updates](docs/updates.md).

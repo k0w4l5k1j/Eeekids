@@ -1,6 +1,9 @@
 /* Scacchi: chess against one of four robots, or two people at the same computer.
    The robot thinks in a second thread with the lowest priority, so the window always answers. */
 #include "kit.h"
+#include "suoni.h"
+#include "premi.h"
+#include "scacchi_problemi.h"
 #include <stdint.h>
 
 /* ================================================================ the rules
@@ -443,18 +446,19 @@ static int robot_thread(void *x)
 static void stop_thinking(void) { SDL_LockMutex(lock); has_job = 0; job_id++; SDL_AtomicSet(&halt, 1); SDL_UnlockMutex(lock); busy = 0; }
 
 /* ================================================================ the game */
-enum { B_HOME, B_NUOVA, B_AIUTO, B_ANNULLA, B_GIOCA, B_CONTINUA, B_ANCORA, NBTN };
-enum { MENU, PLAY };
-enum { K_BTN, K_WHO, K_COLOUR, K_PROMO };
+enum { B_HOME, B_NUOVA, B_AIUTO, B_ANNULLA, B_GIOCA, B_CONTINUA, B_ANCORA, B_PROBLEMI, B_PROSSIMO, B_BACK, NBTN };
+enum { MENU, PLAY, LIST, LESSONS };
+enum { K_BTN, K_WHO, K_COLOUR, K_PROMO, K_PAGE, K_TILE, K_LESSONS, K_LESSON };
 enum { GOING, WON_WHITE, WON_BLACK, STALE, THREE, FIFTY, FEW, LONG };
 #define BX 20
 #define BY 68
 #define SQ 50
 #define PX 440                                  /* the panel */
 #define FRIEND 4
+#define PUZZLE 5                                /* a chess problem instead of a game */
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
-static const char *BTN[NBTN] = {"b_esci", "scacchi_b_nuova", "scacchi_b_aiuto", "scacchi_b_annulla", "scacchi_b_gioca", "scacchi_b_continua", "scacchi_b_ancora"};
+static const char *BTN[NBTN] = {"b_esci", "scacchi_b_nuova", "scacchi_b_aiuto", "scacchi_b_annulla", "scacchi_b_gioca", "scacchi_b_continua", "scacchi_b_ancora", "scacchi_b_problemi", "scacchi_b_prossimo", "b_indietro"};
 static const char *WHO[5] = {"Bip", "Zeta", "Orion", "Nova", "In due"};
 static const char *HOW[5] = {"facilissimo", "facile", "medio", "difficile", "con un amico"};
 static const char *NAME[7] = {"", "Pedone", "Cavallo", "Alfiere", "Torre", "Regina", "Re"};
@@ -468,9 +472,9 @@ static const char *TELL[7] = {"",
     "Va in tutte le direzioni quanto vuole. È il pezzo più forte.",
     "Si muove di una casella. Proteggilo: senza re la partita è persa!"};
 
-static SDL_Surface *btn[NBTN][2], *piece[16], *small[16], *face[4][4], *two, *card[3], *strip[3], *panel, *dot, *ring, *cursor_pic, *frame_pic, *bg_plain;
+static SDL_Surface *btn[NBTN][2], *piece[16], *small[16], *face[4][4], *two, *card[3], *strip[3], *panel, *dot, *ring, *cursor_pic, *frame_pic, *bg_plain, *tile[3], *star[2], *goal_pic;
 static TTF_Font *f11;
-static Item items[16];
+static Item items[64];
 static int nitems, hover = -1, mode = MENU;
 static int who = 0, colour = 0;                 /* choices in the menu; colour: 0 white, 1 black, 2 by chance */
 static int foe = -1, mine;                      /* the game on the table: robot or FRIEND (-1 = none), my colour */
@@ -529,10 +533,53 @@ static int danger(const Pos *p, int side)
     return worst;
 }
 
+/* a problem borrows the board; the unfinished game waits here */
+static struct { Pos past[MAXG + 2]; int played[MAXG + 2], taken[MAXG + 2], n, counted, foe, mine; } apart;
+static int pz = -1, pz_step, pz_help, pz_wrong, pz_reply, pz_cur; /* problem on the board, moves already found, helps used, black's answer that is coming, chosen tile */
+static Uint32 pz_at;
+static char solved[96];                         /* 0 not yet, 1 with help, 2 alone */
+#define MATE_IN (pz / 48 + 1)
+
+/* a lesson: one piece and some stars to reach, or a small position with the kings. It borrows the board like a problem */
+enum { REACH, CHECK, SAVE, CASTLE };
+typedef struct { const char *board, *say; int kind; } Lesson;
+#define NLES 24
+static const struct { const char *name; int piece; } LCHAP[NLES / 3] = {{"Torre", R}, {"Alfiere", B}, {"Regina", Q}, {"Re", KING}, {"Cavallo", N}, {"Pedone", P}, {"Dai scacco", Q | 8}, {"Salva il re", KING | 8}};
+static const Lesson LESSON[NLES] = {
+    {"8/8/8/8/3*3*/8/8/3R4", "Porta la torre sulle stelle. Va sempre dritta.", REACH},
+    {"*6*/8/8/P7/8/8/8/R6*", "Un tuo pedone chiude la strada: passa da un’altra parte!", REACH},
+    {"4p3/8/8/1p2p3/8/8/8/1R6", "Mangia i tre pedoni neri: basta andare sulla loro casella.", REACH},
+    {"8/8/3*4/8/5*2/8/8/2B5", "Porta l’alfiere sulle stelle. Va solo in diagonale.", REACH},
+    {"8/8/7*/8/3*4/8/8/B5*1", "Guarda i colori: un alfiere resta sempre sullo stesso colore!", REACH},
+    {"8/1p6/8/3p4/8/7p/8/5B2", "Mangia i tre pedoni neri con l’alfiere.", REACH},
+    {"3*4/8/8/7*/8/8/8/3Q4", "La regina va dritta come la torre e in diagonale come l’alfiere.", REACH},
+    {"7*/8/8/8/*7/8/8/3Q3*", "Prendi tutte le stelle. Cerca la strada più corta!", REACH},
+    {"p6p/8/8/3p4/8/8/8/3Q4", "Mangia tutti e tre i pedoni con la regina.", REACH},
+    {"8/8/8/8/8/4*3/8/4K3", "Il re fa un passo solo, in ogni direzione. Portalo sulla stella.", REACH},
+    {"8/8/8/8/2*2*2/8/8/4K3", "Due stelle, un passo alla volta.", REACH},
+    {"4k3/8/8/8/8/8/5PPP/4K2R", "Fai l’arrocco! Clicca il re, poi due caselle verso la torre.", CASTLE},
+    {"8/8/8/8/4*3/2*5/8/1N6", "Il cavallo si muove a L: due caselle dritte e poi una di lato.", REACH},
+    {"8/8/8/4*3/6*1/5*2/5PPP/6N1", "Il cavallo è l’unico che salta sopra gli altri pezzi!", REACH},
+    {"8/8/2p1p3/8/3N4/1p6/8/8", "Mangia i tre pedoni con il cavallo.", REACH},
+    {"8/8/8/4*3/4*3/8/4P3/8", "Il pedone va avanti di uno. La prima volta può farne due.", REACH},
+    {"8/8/8/5p2/4p3/8/3P4/8", "Il pedone va dritto, ma mangia in diagonale. Prendili tutti e due!", REACH},
+    {"*7/8/8/P7/8/8/8/7*", "Se il pedone arriva in fondo diventa una regina!", REACH},
+    {"4k3/8/8/8/8/8/8/R5K1", "Dai scacco: muovi la torre dove può mangiare il re nero.", CHECK},
+    {"6k1/8/8/8/8/8/8/4KB2", "Dai scacco al re nero con l’alfiere.", CHECK},
+    {"4k3/8/8/8/4N3/8/8/4K3", "Dai scacco al re nero con il cavallo.", CHECK},
+    {"4k3/8/8/8/8/8/8/K6r", "La torre nera dà scacco! Porta il re dove non può mangiarlo.", SAVE},
+    {"4k3/8/B7/8/8/8/5PPP/r5K1", "Il re non può scappare. Metti un pezzo in mezzo!", SAVE},
+    {"4k3/8/8/8/8/2N5/5PPP/3r2K1", "Questa volta mangia tu il pezzo che dà scacco!", SAVE},
+};
+static int ls = -1, ls_moves, ls_par, ls_done, ls_wrong;  /* the lesson on the board, moves made, the fewest possible */
+static Uint8 goal[128];                         /* the stars still to reach */
+static char learned[NLES];                      /* 0 not yet, 1 done, 2 in the fewest moves */
+
 static void file_path(char *p, size_t len, const char *x) { const char *h = getenv("HOME"); snprintf(p, len, "%s/.scacchi%s", h ? h : "/tmp", x); }
 static void save(int sure)                      /* sure = also wait until it is on the card */
 {
     char p[600], t[600];
+    if (pz >= 0 || ls >= 0) return;             /* the game is apart and was saved before */
     file_path(p, sizeof p, ""); file_path(t, sizeof t, ".tmp");
     FILE *f = fopen(t, "w");
     if (!f) { fprintf(stderr, "game not saved\n"); return; }
@@ -608,10 +655,16 @@ static void next_turn(void)
     else if (human()) say_turn();
     else { mood = 1; talk(n ? "Fammi pensare…" : "Ciao! Comincio io, sono il bianco."); ask(0); }
 }
+static void problem_move(int m, int travel);
+static void lesson_move(int m, int travel);
 static void play(int m, int travel)
 {
+    if (pz >= 0) { problem_move(m, travel); return; }
+    if (ls >= 0) { lesson_move(m, travel); return; }
     int q = NOW->b[FROM(m)];
     push_move(m);
+    suono(state >= STALE ? SU_BELL : state == GOING ? taken[n] ? SU_TAKE : SU_WOOD : foe == FRIEND || (state == WON_WHITE) == (mine == 0) ? SU_WIN : SU_LOSE);
+    if (state != GOING) fatto_bene("scacchi", foe != FRIEND && foe >= 1 && (state == WON_WHITE) == (mine == 0) && state != STALE);
     if (trace) { char a[3], b[3]; square_name(a, FROM(m)); square_name(b, TO(m)); printf("move %s%s%c state %d\n", a, b, " .nbrq"[PROMO(m)], state); fflush(stdout); }
     if (travel) { fly.on = 1; fly.q = q; fly.from = FROM(m); fly.to = TO(m); fly.t = SDL_GetTicks(); fly_was.w = 0; }
     next_turn();
@@ -633,7 +686,7 @@ static int can_undo(void)
 }
 static void undo(void)
 {
-    if (!can_undo()) return;
+    if (pz >= 0 || ls >= 0 || !can_undo()) return;
     stop_thinking();
     fly.on = 0;
     do n--; while (foe != FRIEND && n && NOW->side != mine);
@@ -660,6 +713,320 @@ static void load(void)
         if (k < v[9]) { foe = -1; n = 0; }      /* a damaged file: keep the wins only */
     }
     fclose(f);
+}
+
+/* ================================================================ problems: mate in one or two moves */
+static void save_solved(void)
+{
+    char p[600], t[600];
+    file_path(p, sizeof p, ".problemi"); file_path(t, sizeof t, ".problemi.tmp");
+    FILE *f = fopen(t, "w");
+    if (!f) { fprintf(stderr, "problems not saved\n"); return; }
+    fprintf(f, "PROBLEMI1 ");
+    for (int i = 0; i < 96; i++) fputc('0' + solved[i], f);
+    fputc('\n', f);
+    int ok = !fflush(f) && !fsync(fileno(f));
+    ok = !fclose(f) && ok;
+    if (!ok || rename(t, p)) { fprintf(stderr, "problems not saved\n"); unlink(t); }
+}
+static void next_unsolved(int i)                /* the tile that is offered next, from i on */
+{
+    pz_cur = i % 96;
+    for (int k = 0; k < 96; k++) if (!solved[(i + k) % 96]) { pz_cur = (i + k) % 96; return; }
+}
+static void load_solved(void)
+{
+    char p[600], s[100] = "";
+    file_path(p, sizeof p, ".problemi");
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "PROBLEMI1 %96[012]", s) == 1 && strlen(s) == 96) for (int i = 0; i < 96; i++) solved[i] = s[i] - '0';
+        fclose(f);
+    }
+    next_unsolved(0);
+}
+static int read_problem(Pos *p, int i)          /* gives the right first move */
+{
+    static const char LETTER[] = " pnbrqk";
+    const char *c = PROBLEM[i], *m = strchr(c, ' ') + 1;
+    memset(p, 0, sizeof *p);
+    for (int s = 0x70; *c != ' '; c++) {
+        if (*c == '/') s = (s & 0x70) - 16;
+        else if (*c <= '8') s += *c - '0';
+        else { int black = *c >= 'a', k = (int)(strchr(LETTER, *c | 32) - LETTER); p->b[s] = k | black << 3; if (k == KING) p->king[black] = s; s++; }
+    }
+    p->ep = -1;
+    set_key(p);
+    return MOVE((m[1] - '1') << 4 | (m[0] - 'a'), (m[3] - '1') << 4 | (m[2] - 'a'), 0);
+}
+/* how many moves of the side to play give mate at once; *first = one of them */
+static int mates(const Pos *p, int *first)
+{
+    int m[MAXMOVES], r[MAXMOVES], k = legal(p, m), hits = 0;
+    for (int i = 0; i < k; i++) {
+        Pos q = *p;
+        make(&q, m[i]);
+        if (in_check(&q) && !legal(&q, r)) { if (!hits++ && first) *first = m[i]; }
+    }
+    return hits;
+}
+/* black's best answer to white's move: 1 = black escapes with it, 0 = there is mate after every answer */
+static int answer_to(const Pos *p, int left, int *best)
+{
+    int m[MAXMOVES], k = legal(p, m), fewest = 999;
+    *best = k ? m[0] : 0;
+    if (left < 1) return 1;
+    if (!k) return 1;
+    for (int i = 0; i < k; i++) {
+        Pos q = *p;
+        make(&q, m[i]); settle(&q);
+        int h = mates(&q, NULL);
+        if (h < fewest) { fewest = h; *best = m[i]; }
+    }
+    return !fewest;
+}
+static void open_problem(int i)
+{
+    stop_thinking();
+    if (pz < 0) {
+        memcpy(apart.past, past, sizeof past); memcpy(apart.played, played, sizeof played); memcpy(apart.taken, taken, sizeof taken);
+        apart.n = n; apart.counted = counted; apart.foe = foe; apart.mine = mine;
+    }
+    pz = pz_cur = i; pz_step = pz_help = pz_wrong = pz_reply = 0;
+    foe = PUZZLE; mine = n = counted = 0; played[0] = taken[0] = 0; fly.on = 0; dragging = 0;
+    from = want = cur = hover = -1; hint = 0; mood = 0; mode = PLAY;
+    read_problem(&past[0], i);
+    judge_state();
+    talk(MATE_IN == 1 ? "Tu sei il bianco. Dai scacco matto con una mossa sola!" : "Tu sei il bianco. Dai scacco matto in due mosse!");
+}
+static void close_problem(void)
+{
+    if (pz < 0) return;
+    pz = -1; pz_reply = 0;
+    memcpy(past, apart.past, sizeof past); memcpy(played, apart.played, sizeof played); memcpy(taken, apart.taken, sizeof taken);
+    n = apart.n; counted = apart.counted; foe = apart.foe; mine = apart.mine;
+    fly.on = 0; dragging = 0; from = want = cur = hover = -1; hint = 0;
+    judge_state();
+}
+static void travel_to(int q, int a, int b) { fly.on = 1; fly.q = q; fly.from = a; fly.to = b; fly.t = SDL_GetTicks(); fly_was.w = 0; }
+static void problem_move(int m, int travel)
+{
+    int q = NOW->b[FROM(m)], r, k, hit;
+    char b[3], what[90];
+    push_move(m);
+    from = want = -1; hint = 0; dragging = 0; mood = 0;
+    if (travel) travel_to(q, FROM(m), TO(m));
+    if (state == WON_WHITE) {
+        int now = pz_help || pz_wrong > 2 ? 1 : 2;      /* trying every move is not solving */
+        if (now > solved[pz]) { solved[pz] = now; save_solved(); }
+        mood = 2; fatto_bene("scacchi", MATE_IN == 2 && now == 2); suono(SU_WIN);
+        talk(pz_help ? "Scacco matto! Prova a rifarlo da solo: la stella diventa piena." : now == 1 ? "Scacco matto! Con meno tentativi la stella diventa piena." : MATE_IN == 1 ? "Scacco matto! Bravissimo!" : "Scacco matto in due mosse! Bravissimo!");
+    } else if (state == GOING && !answer_to(NOW, MATE_IN - 1 - pz_step, &r)) {
+        suono(SU_GOOD); pz_reply = r; pz_at = SDL_GetTicks() + 900; mood = 1;
+        talk("Giusto! Adesso muove il nero…");
+    } else {                                    /* not the way: the piece goes back and the reason is told */
+        if (state != GOING) talk("Così è patta, non è matto. Prova un’altra mossa!");
+        else {
+            answer_to(NOW, MATE_IN - 1 - pz_step, &r);
+            square_name(b, TO(r)); k = NOW->b[FROM(r)] & 7; hit = NOW->b[TO(r)] & 7;
+            if (hit) snprintf(what, sizeof what, "%s mangia %s", THE[k], THE[hit]);
+            else if (k == KING) snprintf(what, sizeof what, "il re scappa in %s", b);
+            else snprintf(what, sizeof what, "%s va in %s", THE[k], b);
+            if (MATE_IN - pz_step == 1 && !in_check(NOW)) talk("Così il re nero non è sotto scacco. Prova un’altra mossa!");
+            else if (MATE_IN - pz_step == 1) snprintf(speech, sizeof speech, "È scacco, ma non matto: %s.", what);
+            else snprintf(speech, sizeof speech, "Così il nero si salva: %s. Prova un’altra mossa!", what);
+        }
+        pz_wrong++; suono(SU_BAD);
+        n--; judge_state();
+        travel_to(q, TO(m), FROM(m));
+    }
+    if (trace) { printf("problem %d state %d reply %d: %s\n", pz, state, pz_reply != 0, speech); fflush(stdout); }
+}
+static void black_answers(void)
+{
+    int m = pz_reply, q = NOW->b[FROM(m)];
+    pz_reply = 0; pz_step++;
+    push_move(m);
+    travel_to(q, FROM(m), TO(m));
+    mood = 0; talk(in_check(NOW) ? "Scacco al tuo re! Adesso dai matto lo stesso." : "Tocca a te: adesso dai scacco matto!");
+}
+static void problem_help(void)
+{
+    Pos p;
+    int m;
+    char b[3];
+    if (!human()) return;
+    if (pz_step || MATE_IN == 1) { if (!mates(NOW, &m)) return; } else m = read_problem(&p, pz);
+    from = want = -1; mood = 0;
+    if (++pz_help == 1) { hint = MOVE(FROM(m), FROM(m), 0); snprintf(speech, sizeof speech, "Guarda bene %s: è il pezzo da muovere.", THE[NOW->b[FROM(m)] & 7]); return; }
+    hint = m; square_name(b, TO(m));
+    snprintf(speech, sizeof speech, pz_step || MATE_IN == 1 ? "Muovi %s in %s: è scacco matto!" : "Muovi %s in %s: poi il matto arriva sempre.", THE[NOW->b[FROM(m)] & 7], b);
+}
+
+/* ================================================================ lessons */
+static void save_learned(void)
+{
+    char p[600], t[600];
+    file_path(p, sizeof p, ".lezioni"); file_path(t, sizeof t, ".lezioni.tmp");
+    FILE *f = fopen(t, "w");
+    if (!f) { fprintf(stderr, "lessons not saved\n"); return; }
+    fprintf(f, "LEZIONI1 ");
+    for (int i = 0; i < NLES; i++) fputc('0' + learned[i], f);
+    fputc('\n', f);
+    int ok = !fflush(f) && !fsync(fileno(f));
+    ok = !fclose(f) && ok;
+    if (!ok || rename(t, p)) { fprintf(stderr, "lessons not saved\n"); unlink(t); }
+}
+static void load_learned(void)
+{
+    char p[600], s[NLES + 1] = "";
+    file_path(p, sizeof p, ".lezioni");
+    FILE *f = fopen(p, "r");
+    if (f) { if (fscanf(f, "LEZIONI1 %24[012]", s) == 1 && strlen(s) == NLES) for (int i = 0; i < NLES; i++) learned[i] = s[i] - '0'; fclose(f); }
+}
+static void read_lesson(Pos *p, Uint8 *g, int i)
+{
+    static const char LETTER[] = " pnbrqk";
+    const char *c = LESSON[i].board;
+    memset(p, 0, sizeof *p); memset(g, 0, 128);
+    for (int s = 0x70; *c; c++) {
+        if (*c == '/') s = (s & 0x70) - 16;
+        else if (*c == '*') g[s++] = 1;
+        else if (*c <= '8') s += *c - '0';
+        else { int black = *c >= 'a', k = (int)(strchr(LETTER, *c | 32) - LETTER); p->b[s] = k | black << 3; if (k == KING) p->king[black] = s; s++; }
+    }
+    p->ep = -1;
+    if (LESSON[i].kind == CASTLE) p->castle = 1;
+    set_key(p);
+}
+/* the moves of the lesson's own piece, without looking at kings: there may be none on the board */
+static int hero_moves(const Pos *p, int at_, int *m)
+{
+    int all[MAXMOVES], k = moves(p, all, 0), c = 0;
+    for (int i = 0; i < k; i++) if (FROM(all[i]) == at_ && (!PROMO(all[i]) || PROMO(all[i]) == Q)) m[c++] = all[i];
+    return c;
+}
+static int hero_at(int i)                       /* where that piece stands at the start: the one the chapter is about */
+{
+    Pos p; Uint8 g[128];
+    read_lesson(&p, g, i);
+    for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) if (p.b[s] == LCHAP[i / 3].piece) return s;
+    return -1;
+}
+static void step_piece(Pos *p, Uint8 *g, int m)
+{
+    int q = p->b[FROM(m)];
+    p->b[FROM(m)] = 0; p->b[TO(m)] = PROMO(m) ? PROMO(m) : q; g[TO(m)] = 0;
+}
+static int nothing_left(const Pos *p, const Uint8 *g) { for (int s = 0; s < 128; s++) if (!EDGE(s) && (g[s] || p->b[s] >> 3 == 1)) return 0; return 1; }
+/* the fewest moves for a "reach" lesson, or -1: breadth first over the piece's square, what is taken, and whether the pawn is a queen */
+static int fewest(int i)
+{
+    static Uint8 been[128 * 64 * 2];
+    static struct { Uint8 at, mask, queen, d; } line_[128 * 64 * 2];
+    int list[6], nl = 0, a = 0, b = 0, m[MAXMOVES];
+    Pos p0; Uint8 g0[128];
+    read_lesson(&p0, g0, i);
+    for (int s = 0; s < 128; s++) if (!EDGE(s) && (g0[s] || p0.b[s] >> 3 == 1) && nl < 6) list[nl++] = s;
+    memset(been, 0, sizeof been);
+    int h = hero_at(i);
+    line_[b].at = (Uint8)h; line_[b].mask = 0; line_[b].queen = 0; line_[b++].d = 0;
+    been[h * 128] = 1;
+    while (a < b) {
+        int at_ = line_[a].at, mask = line_[a].mask, qn = line_[a].queen, d = line_[a++].d;
+        if (mask == (1 << nl) - 1) return d;
+        Pos p = p0;
+        int q = qn ? Q : p.b[h];
+        p.b[h] = 0;
+        for (int k = 0; k < nl; k++) if (mask >> k & 1) p.b[list[k]] = 0;
+        p.b[at_] = q;
+        int c = hero_moves(&p, at_, m);
+        for (int k = 0; k < c; k++) {
+            int to = TO(m[k]), mk = mask, qq = qn || PROMO(m[k]);
+            for (int j = 0; j < nl; j++) if (list[j] == to) mk |= 1 << j;
+            int id = (to * 64 + mk) * 2 + qq;
+            if (been[id] || b >= (int)SDL_arraysize(line_)) continue;
+            been[id] = 1; line_[b].at = (Uint8)to; line_[b].mask = (Uint8)mk; line_[b].queen = (Uint8)qq; line_[b++].d = (Uint8)(d + 1);
+        }
+    }
+    return -1;
+}
+static void lesson_moves(void)                  /* what may be done now */
+{
+    if (LESSON[ls].kind == REACH) { ncan = 0; for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) if (NOW->b[s] == LCHAP[ls / 3].piece || (LCHAP[ls / 3].piece == P && NOW->b[s] == Q)) ncan += hero_moves(NOW, s, can + ncan); }
+    else ncan = legal(NOW, can);
+    state = GOING;                              /* two kings and one piece would be a draw in a real game */
+}
+static void open_lesson(int i)
+{
+    stop_thinking();
+    if (ls < 0) {
+        memcpy(apart.past, past, sizeof past); memcpy(apart.played, played, sizeof played); memcpy(apart.taken, taken, sizeof taken);
+        apart.n = n; apart.counted = counted; apart.foe = foe; apart.mine = mine;
+    }
+    ls = i; ls_moves = ls_done = ls_wrong = 0;
+    foe = PUZZLE; mine = n = counted = 0; played[0] = taken[0] = 0; fly.on = 0; dragging = 0;
+    from = want = cur = hover = -1; hint = 0; mood = 0; mode = PLAY;
+    read_lesson(&past[0], goal, i);
+    ls_par = LESSON[i].kind == REACH ? fewest(i) : 1;
+    lesson_moves();
+    talk(LESSON[i].say);
+}
+static void close_lesson(void)
+{
+    if (ls < 0) return;
+    ls = -1;
+    memcpy(past, apart.past, sizeof past); memcpy(played, apart.played, sizeof played); memcpy(taken, apart.taken, sizeof taken);
+    n = apart.n; counted = apart.counted; foe = apart.foe; mine = apart.mine;
+    fly.on = 0; dragging = 0; from = want = cur = hover = -1; hint = 0;
+    judge_state();
+}
+static void lesson_won(void)
+{
+    int best = ls_moves <= ls_par && !ls_wrong && !hint;
+    ls_done = 1; mood = 2;
+    if (learned[ls] < 1 + best) { learned[ls] = (char)(1 + best); save_learned(); }
+    fatto("scacchi"); suono(SU_WIN);
+    if (LESSON[ls].kind == REACH) talk(best ? "Perfetto, meno mosse di così non si può!" : "Ce l’hai fatta! Con meno mosse la stella diventa piena.");
+    else talk(LESSON[ls].kind == CHECK ? "Scacco! Se il re non può più scappare, è scacco matto e hai vinto." : LESSON[ls].kind == SAVE ? "Bravo, il re è al sicuro!" : "Ecco l’arrocco: il re è al riparo e la torre entra in gioco.");
+    state = STALE; ncan = 0;                    /* nothing more to move */
+    if (trace) { printf("lesson %d done in %d of %d\n", ls, ls_moves, ls_par); fflush(stdout); }
+}
+static void lesson_move(int m, int travel)
+{
+    int q = NOW->b[FROM(m)], ate = NOW->b[TO(m)], star_ = goal[TO(m)];
+    from = want = -1; dragging = 0; mood = 0;
+    ls_moves++;
+    if (travel) travel_to(q, FROM(m), TO(m));
+    if (LESSON[ls].kind == REACH) {
+        step_piece(NOW, goal, m);
+        if (nothing_left(NOW, goal)) { lesson_won(); return; }
+        suono(star_ ? SU_STAR : ate ? SU_TAKE : SU_WOOD);
+        lesson_moves();
+        if (ncan) from = TO(m);                 /* the same piece again: it stays chosen */
+        if (PROMO(m)) talk("È diventato una regina! Adesso va in tutte le direzioni: prendi quello che manca.");
+        else if (!ncan) { talk("Il pedone non può più prenderle tutte: non torna mai indietro! Premi Ancora."); suono(SU_BAD); }
+        return;
+    }
+    past[n + 1] = past[n]; n++; make(NOW, m); settle(NOW); played[n] = m; taken[n] = ate;
+    if (LESSON[ls].kind == SAVE || (LESSON[ls].kind == CHECK && in_check(NOW)) || (LESSON[ls].kind == CASTLE && (q & 7) == KING && abs(TO(m) - FROM(m)) == 2)) { lesson_won(); return; }
+    n--; ls_wrong++; suono(SU_BAD);
+    lesson_moves();
+    travel_to(q, TO(m), FROM(m));
+    talk(LESSON[ls].kind == CHECK ? "Da lì non può mangiare il re. Prova un’altra casella!" : "Questo non è l’arrocco. Clicca il re: può saltare di due caselle verso la torre.");
+}
+static void lesson_help(void)                   /* the first move of one of the shortest ways from here */
+{
+    if (!human()) return;
+    from = -1;
+    for (int i = 0; i < ncan; i++) {
+        Pos p = *NOW;
+        int good = 0;
+        if (LESSON[ls].kind == REACH) good = goal[TO(can[i])] || p.b[TO(can[i])] >> 3 == 1;
+        else { make(&p, can[i]); settle(&p); good = LESSON[ls].kind == SAVE || (LESSON[ls].kind == CHECK ? in_check(&p) : (NOW->b[FROM(can[i])] & 7) == KING && abs(TO(can[i]) - FROM(can[i])) == 2); }
+        if (good) { hint = can[i]; talk("Guarda le caselle azzurre: da qui a lì."); return; }
+    }
+    talk("Da qui non arrivi subito su una stella: ti serve una mossa in mezzo.");
 }
 
 /* why the move is good, in words for a child */
@@ -710,7 +1077,7 @@ static void wrapped(TTF_Font *f, const char *s, int x, int y, int w, int step, S
 static void draw_board(void)
 {
     static const Uint32 PLAIN[2] = {0x9a76c2, 0xe6daf5}, LAST[2] = {0xf0bd3c, 0xffd45c}, HINT[2] = {0x3f9be8, 0x74c0ff};
-    int bad = state != STALE && in_check(NOW) ? NOW->king[NOW->side] : -1, m = n ? played[n] : 0;
+    int bad = state != STALE && (ls < 0 || LESSON[ls].kind != REACH) && in_check(NOW) ? NOW->king[NOW->side] : -1, m = n ? played[n] : 0;
     for (int s = 0; s < 120; s = (s & 7) == 7 ? s + 9 : s + 1) {
         int x, y, light = ((s >> 4) + s) & 1, q = NOW->b[s];
         Uint32 c = PLAIN[light];
@@ -723,6 +1090,7 @@ static void draw_board(void)
         char t[2] = {0, 0};
         if (y == BY + 7 * SQ) { t[0] = 'a' + (s & 7); text(f11, t, x + SQ - 3, y + SQ - 15, DARK, 2, 0); }
         if (x == BX) { t[0] = '1' + (s >> 4); text(f11, t, x + 3, y + 1, DARK, 0, 0); }
+        if (ls >= 0 && goal[s]) put(goal_pic, scr, x + (SQ - goal_pic->w) / 2, y + (SQ - goal_pic->h) / 2);
         if (q && !(fly.on && s == fly.to) && !(dragging == 2 && s == from) && !(want >= 0 && (s == FROM(want) || s == TO(want)))) put(piece[q], scr, x, y);
         if (want >= 0 && s == TO(want)) put(piece[P | NOW->side << 3], scr, x, y);
         if (s == cur) put(cursor_pic, scr, x, y);
@@ -730,7 +1098,7 @@ static void draw_board(void)
     if (from >= 0 && want < 0) for (int i = 0; i < ncan; i++) if (FROM(can[i]) == from && (!PROMO(can[i]) || PROMO(can[i]) == Q)) {
         int x, y, t = TO(can[i]);
         spot(t, &x, &y);
-        if (NOW->b[t] || (t == NOW->ep && (NOW->b[from] & 7) == P)) put(ring, scr, x, y); else put(dot, scr, x + 15, y + 15);
+        if (NOW->b[t] || (ls >= 0 && goal[t]) || (t == NOW->ep && (NOW->b[from] & 7) == P)) put(ring, scr, x, y); else put(dot, scr, x + 15, y + 15);
     }
 }
 static void draw_taken(int colour_of, int x)    /* pawns first, then the others */
@@ -745,19 +1113,29 @@ static void draw_play(void)
     char s[200];
     put(bg_plain, scr, 0, 0);
     nitems = 0;
-    button(B_HOME, 20, 10);
-    button(B_NUOVA, 150, 10);
-    text(f20, state != GOING ? "Partita finita" : foe == FRIEND ? NOW->side ? "Tocca al nero" : "Tocca al bianco" : human() ? "Tocca a te" : "Tocca al robot", 786, 20, WHITE, 2, 0);
+    if (pz >= 0 || ls >= 0) button(B_BACK, 20, 10); else { button(B_HOME, 20, 10); button(B_NUOVA, 200, 10); }
+    if (ls >= 0) { snprintf(s, sizeof s, "%s, lezione %d di 3", LCHAP[ls / 3].name, ls % 3 + 1); text(f20, s, 786, 20, WHITE, 2, 0); }
+    else if (pz >= 0) text(f20, MATE_IN == 1 ? "Matto in 1 mossa" : "Matto in 2 mosse", 786, 20, WHITE, 2, 0);
+    else text(f20, state != GOING ? "Partita finita" : foe == FRIEND ? NOW->side ? "Tocca al nero" : "Tocca al bianco" : human() ? "Tocca a te" : "Tocca al robot", 786, 20, WHITE, 2, 0);
     put(frame_pic, scr, BX - 6, BY - 6);
     draw_board();
     put(panel, scr, PX, 68);
-    put(foe == FRIEND ? two : face[foe][mood], scr, 454, 82);
-    text(f18, foe == FRIEND ? "In due" : WHO[foe], 498, 174, WHITE, 1, 0);
+    put(foe == FRIEND ? two : face[pz >= 0 ? 2 : ls >= 0 ? 0 : foe][mood], scr, 454, 82);
+    text(f18, foe == FRIEND ? "In due" : WHO[pz >= 0 ? 2 : ls >= 0 ? 0 : foe], 498, 174, WHITE, 1, 0);
     wrapped(f16, speech, 575, 88, 188, 22, DARK);
+    if (ls >= 0) {
+        if (LESSON[ls].kind == REACH) { snprintf(s, sizeof s, "Mosse: %d", ls_moves); text(f20, s, 456, 236, WHITE, 0, 0); snprintf(s, sizeof s, ls_par == 1 ? "ne basta 1" : "ne bastano %d", ls_par); text(f15, s, 768, 240, LILAC, 2, 0); }
+    } else if (pz >= 0) {
+        snprintf(s, sizeof s, "Problema %d", pz % 48 + 1);
+        text(f20, s, 456, 236, WHITE, 0, 0);
+        if (solved[pz]) { put(star[solved[pz] - 1], scr, 738, 234); text(f15, "Risolto", 730, 240, LILAC, 2, 0); }
+        else text(f15, "Non ancora risolto", 768, 240, LILAC, 2, 0);
+    } else {
     text(f15, foe == FRIEND ? "Presi dal bianco" : "Hai preso", 456, 222, LILAC, 0, 0);
     text(f15, foe == FRIEND ? "Presi dal nero" : "Ha preso", 620, 222, LILAC, 0, 0);
     draw_taken(foe == FRIEND ? 1 : !mine, 454);
     draw_taken(foe == FRIEND ? 0 : mine, 618);
+    }
     if (want >= 0) {
         text(f18, "In che cosa si trasforma?", 613, 290, (SDL_Color){255, 212, 92, 255}, 1, 0);
         for (int i = 0; i < 4; i++) {
@@ -768,7 +1146,14 @@ static void draw_play(void)
         }
     } else {
         const char *t = "Che cosa faccio?", *b = "Scegli un pezzo: ti mostro dove può andare. Se non sai che cosa fare, premi Aiuto.";
-        if (state != GOING) {
+        if (pz >= 0) {
+            t = MATE_IN - pz_step == 1 ? "Trova il matto" : "Trova la prima mossa";
+            b = MATE_IN - pz_step == 1 ? "Il re nero deve essere sotto scacco e non avere nessuna via di fuga." : "Dopo la tua mossa giusta il nero può fare quello che vuole: il matto arriva lo stesso.";
+        }
+        if (ls >= 0 && ls_done) { t = "Fatto!"; b = ls + 1 < NLES ? "Premi Prossimo per la lezione che viene dopo." : "Hai finito le lezioni! Adesso prova una partita con Bip."; }
+        else if (ls >= 0 && from < 0) { t = NAME[LCHAP[ls / 3].piece & 7]; b = LESSON[ls].kind == CHECK ? "Scacco vuol dire: alla prossima mossa potrei mangiare il re." : LESSON[ls].kind == SAVE ? "Sotto scacco si può scappare, mettere un pezzo in mezzo o mangiare chi attacca." : TELL[LCHAP[ls / 3].piece & 7]; if (LESSON[ls].kind == CHECK) t = "Scacco!"; else if (LESSON[ls].kind == SAVE) t = "Tre modi per salvarsi"; }
+        else if (pz >= 0 && state != GOING) { t = "Risolto!"; b = pz_help ? "Con un aiuto. Lo puoi rifare quando vuoi." : pz_wrong > 2 ? "Prova a pensare bene prima di muovere, poi rifallo." : "Tutto da solo: la stella è piena."; }
+        else if (state != GOING) {
             t = state >= STALE ? "Patta" : foe == FRIEND ? "Scacco matto!" : (state == WON_WHITE) == !mine ? "Hai vinto!" : "Hai perso";
             if (state < STALE && foe != FRIEND && (state == WON_WHITE) == !mine) { snprintf(s, sizeof s, wins[foe] == 1 ? "È la tua prima vittoria contro %s." : "Hai battuto %s %d volte.", WHO[foe], wins[foe]); b = s; }
             else b = "Premi Annulla per provare un’altra mossa, o Ancora per ricominciare.";
@@ -781,12 +1166,79 @@ static void draw_play(void)
                 if (k == P && TO(can[i]) == NOW->ep) b = "Può mangiare al passaggio il pedone che ha appena fatto due passi.";
             }
             if (!any) b = in_check(NOW) ? "Non può aiutare il re, che è sotto scacco. Scegli un altro pezzo." : "Adesso non si può muovere. Scegli un altro pezzo.";
-        } else if (human() && in_check(NOW)) { t = "Scacco!"; b = "Sposta il re, metti un pezzo in mezzo, o mangia chi lo minaccia."; }
+        } else if (pz < 0 && human() && in_check(NOW)) { t = "Scacco!"; b = "Sposta il re, metti un pezzo in mezzo, o mangia chi lo minaccia."; }
         text(f20, t, 472, 291, (SDL_Color){255, 212, 92, 255}, 0, 0);
         wrapped(f16, b, 472, 318, 284, 21, WHITE);
     }
-    button(state == GOING ? B_AIUTO : B_ANCORA, 456, 406);
-    button(B_ANNULLA, 620, 406);
+    button(ls >= 0 && (ls_done || !ncan || ls_moves > ls_par) ? B_ANCORA : state == GOING ? B_AIUTO : B_ANCORA, 456, 406);
+    if (ls < 0 || ls + 1 < NLES) button(pz >= 0 || ls >= 0 ? B_PROSSIMO : B_ANNULLA, 620, 406);
+}
+static void draw_list(void)
+{
+    static const char *PAGE[2] = {"Matto in 1", "Matto in 2"};
+    char s[60];
+    int page = pz_cur / 48, done = 0;
+    put(bg_plain, scr, 0, 0);
+    nitems = 0;
+    button(B_BACK, 20, 10);
+    text(f28, "Problemi", 204, 14, WHITE, 0, 0);
+    for (int i = 0; i < 48; i++) done += solved[page * 48 + i] > 0;
+    snprintf(s, sizeof s, "Risolti %d di 48", done);
+    text(f20, s, 760, 20, WHITE, 2, 0);
+    for (int i = 0; i < 2; i++) {
+        SDL_Rect r = {190 + i * 220, 64, 200, 60};
+        put(strip[i == page ? 2 : hover == nitems], scr, r.x, r.y);
+        text(f20, PAGE[i], r.x + 100, r.y + 18, i == page ? DARK : WHITE, 1, 0);
+        add(K_PAGE, i, r);
+    }
+    for (int i = 0; i < 48; i++) {
+        SDL_Rect r = {40 + i % 8 * 91, 138 + i / 8 * 55, 82, 47};
+        int k = page * 48 + i;
+        put(tile[k == pz_cur ? 2 : hover == nitems], scr, r.x, r.y);
+        snprintf(s, sizeof s, "%d", i + 1);
+        text(f20, s, r.x + (solved[k] ? 26 : 41), r.y + 12, WHITE, 1, 0);
+        if (solved[k]) put(star[solved[k] - 1], scr, r.x + 44, r.y + 9);
+        add(K_TILE, k, r);
+    }
+}
+static void lesson_pill(const char *s, int x, int y, int w, Uint32 c, int kind, int arg)     /* a round button without a picture */
+{
+    int on = hover == nitems;
+    if (on) { disc(scr, x + 21.5, y + 21.5, 26, 0xffffff); disc(scr, x + w - 22.5, y + 21.5, 26, 0xffffff); box(scr, (SDL_Rect){x + 22, y - 4, w - 44, 52}, 0xffffff); }
+    disc(scr, x + 21.5, y + 21.5, 22, c); disc(scr, x + w - 22.5, y + 21.5, 22, c); box(scr, (SDL_Rect){x + 22, y, w - 44, 44}, c);
+    text(f18, s, x + w / 2, y + 11, DARK, 1, 0);
+    add(kind, arg, (SDL_Rect){x, y, w, 44});
+}
+static void draw_lessons(void)
+{
+    char s[60];
+    int done = 0, next = 0;
+    put(bg_plain, scr, 0, 0);
+    nitems = 0;
+    button(B_BACK, 20, 10);
+    text(f28, "Impara a giocare", 204, 14, WHITE, 0, 0);
+    for (int i = 0; i < NLES; i++) done += learned[i] > 0;
+    while (next < NLES && learned[next]) next++;
+    snprintf(s, sizeof s, "%d di %d", done, NLES);
+    text(f20, s, 780, 20, WHITE, 2, 0);
+    for (int c = 0; c < NLES / 3; c++) {
+        int x = 20 + c % 4 * 192, y = 72 + c / 4 * 200;
+        box(scr, (SDL_Rect){x + 8, y, 168, 190}, PLUM); box(scr, (SDL_Rect){x, y + 8, 184, 174}, PLUM);
+        for (int k = 0; k < 4; k++) disc(scr, x + 7.5 + k % 2 * 168, y + 7.5 + k / 2 * 174, 8, PLUM);
+        box(scr, (SDL_Rect){x + 62, y + 12, 60, 60}, 0x9a76c2);
+        put(piece[LCHAP[c].piece], scr, x + 67, y + 17);
+        text(f20, LCHAP[c].name, x + 92, y + 80, WHITE, 1, 0);
+        for (int k = 0; k < 3; k++) {
+            int i = c * 3 + k, bx = x + 10 + k * 56, by = y + 118;
+            SDL_Rect r = {bx, by, 52, 60};
+            if (hover == nitems || i == next) box(scr, (SDL_Rect){bx - 3, by - 3, 58, 66}, hover == nitems ? 0xffffff : SUN);
+            box(scr, r, hover == nitems ? 0x9a76c2 : MAUVE);
+            snprintf(s, sizeof s, "%d", k + 1);
+            text(f20, s, bx + 26, by + 5, WHITE, 1, 0);
+            if (learned[i]) put(star[learned[i] - 1], scr, bx + 26 - star[0]->w / 2, by + 30);
+            add(K_LESSON, i, r);
+        }
+    }
 }
 static void draw_menu(void)
 {
@@ -795,7 +1247,11 @@ static void draw_menu(void)
     put(bg_plain, scr, 0, 0);
     nitems = 0;
     button(B_HOME, 20, 10);
-    text(f28, "Scacchi", 154, 14, WHITE, 0, 0);
+    text(f28, "Scacchi", 204, 14, WHITE, 0, 0);
+    button(B_PROBLEMI, 610, 10);
+    int any = 0;
+    for (int i = 0; i < NLES; i++) any |= learned[i];
+    lesson_pill("Impara i pezzi", 414, 10, 180, any ? 0xffffff : 0x6fd38b, K_LESSONS, 0);
     text(f18, "Con chi vuoi giocare?", W / 2, 74, WHITE, 1, 0);
     for (int i = 0; i < 5; i++) {
         int x = 28 + i * 152, y = 108;
@@ -814,7 +1270,8 @@ static void draw_menu(void)
             text(f20, COL[i], x + (i == 2 ? 138 : 122), y + 18, on ? DARK : WHITE, 1, 0);
             add(K_COLOUR, i, (SDL_Rect){x, y, 200, 60});
         }
-        if (!wins[who]) snprintf(s, sizeof s, "Non hai ancora battuto %s", WHO[who]);
+        if (!any && !wins[0] && !wins[1] && !wins[2] && !wins[3]) snprintf(s, sizeof s, "È la prima volta? Comincia da Impara i pezzi.");
+        else if (!wins[who]) snprintf(s, sizeof s, "Non hai ancora battuto %s", WHO[who]);
         else snprintf(s, sizeof s, wins[who] == 1 ? "Hai battuto %s una volta" : "Hai battuto %s %d volte", WHO[who], wins[who]);
         text(f18, s, W / 2, 360, WHITE, 1, 0);
     } else text(f18, "Si gioca in due su questo computer, una mossa a testa.", W / 2, 300, WHITE, 1, 0);
@@ -824,7 +1281,7 @@ static void draw_menu(void)
 static void draw(void)
 {
     if (!(scr = SDL_GetWindowSurface(win))) return;
-    if (mode == MENU) draw_menu(); else draw_play();
+    if (mode == MENU) draw_menu(); else if (mode == LIST) draw_list(); else if (mode == LESSONS) draw_lessons(); else draw_play();
     fly_was.w = 0;
     SDL_UpdateWindowSurface(win);
 }
@@ -856,10 +1313,15 @@ static int press_btn(int b)                     /* returns 0 to leave the app */
     case B_HOME: return 0;
     case B_NUOVA: if (mode == PLAY) go_menu(); else begin(); break;
     case B_GIOCA: begin(); break;
-    case B_ANCORA: who = foe; begin(); break;
+    case B_ANCORA: if (pz >= 0) { open_problem(pz); break; } if (ls >= 0) { open_lesson(ls); break; } who = foe; begin(); break;
+    case B_PROBLEMI: mode = LIST; hover = -1; break;
+    case B_PROSSIMO: if (ls >= 0) { if (ls + 1 < NLES) open_lesson(ls + 1); break; } { int i = (pz + 1) % 96; if (state != GOING) { next_unsolved(i); i = pz_cur; } open_problem(i); break; }
+    case B_BACK: hover = -1; if (ls >= 0) { close_lesson(); mode = LESSONS; } else if (pz >= 0) { close_problem(); mode = LIST; } else mode = MENU; break;
     case B_CONTINUA: mode = PLAY; hover = -1; next_turn(); break;
     case B_ANNULLA: undo(); break;
     case B_AIUTO:
+        if (pz >= 0) { problem_help(); break; }
+        if (ls >= 0) { lesson_help(); break; }
         if (!human() || busy) break;
         from = want = -1; hint = 0;
         talk("Fammi pensare…"); mood = 1; ask(1);
@@ -876,6 +1338,10 @@ static int press(int i)
     case K_BTN: return press_btn(a);
     case K_WHO: who = a; break;
     case K_COLOUR: colour = a; break;
+    case K_PAGE: if (pz_cur / 48 != a) { int k = a * 48; while (k < a * 48 + 47 && solved[k]) k++; pz_cur = k; } break;
+    case K_TILE: open_problem(a); break;
+    case K_LESSONS: mode = LESSONS; hover = -1; break;
+    case K_LESSON: open_lesson(a); break;
     case K_PROMO: { int m = MOVE(FROM(want), TO(want), a); want = -1; if (is_allowed(m)) play(m, 0); hover = -1; break; }
     }
     draw();
@@ -887,7 +1353,7 @@ static int try_move(int t, int travel)
     if (from < 0 || !human()) return 0;
     for (int i = 0; i < ncan; i++) if (FROM(can[i]) == from && TO(can[i]) == t) {
         if (busy) stop_thinking();
-        if (PROMO(can[i])) { want = MOVE(from, t, 0); from = -1; hint = 0; }
+        if (PROMO(can[i]) && ls < 0) { want = MOVE(from, t, 0); from = -1; hint = 0; }
         else play(can[i], travel);
         return 1;
     }
@@ -917,6 +1383,20 @@ static int key(SDL_KeyboardEvent *k)
         draw();
         return 1;
     }
+    if (mode == LESSONS) {
+        if (s == SDLK_ESCAPE && !k->repeat) return press_btn(B_BACK);
+        if (enter && !k->repeat) { int i = 0; while (i < NLES - 1 && learned[i]) i++; open_lesson(i); draw(); }
+        return 1;
+    }
+    if (mode == LIST) {
+        if (s == SDLK_ESCAPE && !k->repeat) return press_btn(B_BACK);
+        if (enter && !k->repeat) open_problem(pz_cur);
+        else if (dx) pz_cur = SDL_max(0, SDL_min(95, pz_cur + dx));
+        else if (dy && pz_cur - 8 * dy >= 0 && pz_cur - 8 * dy < 96) pz_cur -= 8 * dy;
+        else return 1;
+        draw();
+        return 1;
+    }
     if (dx || dy) {
         if (dragging) return 1;
         if (cur < 0) cur = from >= 0 ? from : turned() ? 0x64 : 0x14;
@@ -935,7 +1415,7 @@ static int key(SDL_KeyboardEvent *k)
     if (enter) { if (cur >= 0) { touch(cur); draw(); } return 1; }
     if (s == SDLK_BACKSPACE || s == SDLK_z) return press_btn(B_ANNULLA);
     if (s == SDLK_a || s == SDLK_h) return press_btn(B_AIUTO);
-    if (s == SDLK_ESCAPE) { if (from >= 0) { from = -1; dragging = 0; draw(); return 1; } return press_btn(B_NUOVA); }
+    if (s == SDLK_ESCAPE) { if (from >= 0) { from = -1; dragging = 0; draw(); return 1; } return press_btn(pz >= 0 || ls >= 0 ? B_BACK : B_NUOVA); }
     return 1;
 }
 static void answered(int id, int m)
@@ -950,10 +1430,63 @@ static void answered(int id, int m)
     if (trace) { printf("hint %s\n", speech); fflush(stdout); }
 }
 
-int main(void)
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == MENU) {
+        aiuto_say("Gli scacchi: due eserciti, e vince chi mette in trappola il re dell’altro.");
+        aiuto_item(K_LESSONS, -1, "Non sai come si muovono i pezzi? Comincia da qui: sono lezioni corte.");
+        aiuto_item(K_WHO, -1, "Scegli contro chi giocare: da Bip, che sbaglia spesso, a Nova, che sbaglia poco. O gioca in due.");
+        aiuto_item(K_COLOUR, -1, "Il bianco muove per primo.");
+        aiuto_item(K_BTN, B_PROBLEMI, "Nei problemi devi trovare lo scacco matto: 96 posizioni da risolvere.");
+        aiuto_item(K_BTN, B_CONTINUA, "Riprende la partita lasciata a metà.");
+    } else if (mode == LESSONS) { aiuto_say("Tre lezioni per ogni pezzo, poi lo scacco e come difendersi."); aiuto_item(K_LESSON, -1, "Clicca una lezione. La stella piena vuol dire: fatta con meno mosse possibili."); }
+    else if (mode == LIST) { aiuto_item(K_PAGE, -1, "Matto in 1 mossa, oppure in 2: più difficile."); aiuto_item(K_TILE, -1, "Clicca un problema. Puoi farli nell’ordine che vuoi."); }
+    else {
+        aiuto_area(BX, BY, 400, 400, ls >= 0 ? "Clicca il tuo pezzo, poi la casella dove vuoi andare." : "Clicca un pezzo: i segni mostrano dove può andare. Poi clicca la casella, o trascina il pezzo.");
+        aiuto_area(570, 78, 200, 116, pz >= 0 || ls >= 0 ? "Qui leggi che cosa devi fare." : foe == FRIEND ? "Qui leggi a chi tocca." : "Qui parla il robot e ti dice a chi tocca.");
+        aiuto_item(K_PROMO, -1, "Il pedone è arrivato in fondo: scegli in che cosa si trasforma. Di solito conviene la regina.");
+        aiuto_item(K_BTN, B_AIUTO, "Aiuto ti suggerisce una mossa.");
+        aiuto_item(K_BTN, B_ANNULLA, "Annulla torna indietro, così puoi provare un’altra mossa.");
+        aiuto_item(K_BTN, B_PROSSIMO, ls >= 0 ? "Passa alla prossima lezione." : "Passa al prossimo problema.");
+    }
+}
+
+int main(int argc, char **argv)
 {
     char s[60];
+    if (argc > 1 && !strcmp(argv[1], "problemi")) {      /* checks every problem without a window */
+        int bad = 0;
+        chess_start();
+        for (int i = 0; i < 96; i++) {
+            Pos p, q; int m[MAXMOVES], right = read_problem(&p, i), k = legal(&p, m), good = 0, seen_right = 0, r;
+            for (int j = 0; j < k; j++) {
+                q = p; make(&q, m[j]); settle(&q);
+                int mate = in_check(&q) && !legal(&q, (int[MAXMOVES]){0});
+                if (i < 48 ? mate : !mate && !answer_to(&q, 1, &r)) { good++; seen_right |= m[j] == right; }
+                if (i >= 48 && mate) good = 99;
+            }
+            if (good != 1 || !seen_right) { bad++; printf("problem %d: %d right moves\n", i, good); }
+        }
+        printf("96 problems, %d wrong\n", bad);
+        return bad != 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lezioni")) {       /* every lesson can be done */
+        int bad = 0;
+        chess_start();
+        for (int i = 0; i < NLES; i++) {
+            Pos p, q; Uint8 g[128]; int m[MAXMOVES], good = 0, k;
+            if (LESSON[i].kind == REACH) { good = fewest(i); printf("lesson %d: %d moves\n", i, good); bad += good < 1 || hero_at(i) < 0; continue; }
+            read_lesson(&p, g, i); k = legal(&p, m);
+            for (int j = 0; j < k; j++) { q = p; make(&q, m[j]); settle(&q); good += LESSON[i].kind == SAVE || (LESSON[i].kind == CHECK ? in_check(&q) : (p.b[FROM(m[j])] & 7) == KING && abs(TO(m[j]) - FROM(m[j])) == 2); }
+            printf("lesson %d: %d of %d moves are right, in check %d\n", i, good, k, in_check(&p));
+            bad += !good || (LESSON[i].kind == SAVE) != in_check(&p);
+        }
+        printf("%d lessons, %d wrong\n", NLES, bad);
+        return bad != 0;
+    }
     kit_start("Scacchi");
+    aiuto_tell = help_tips;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     dice = (unsigned)rand();
     trace = getenv("EEE_TRACE") != NULL;
@@ -969,19 +1502,22 @@ int main(void)
     for (int i = 0; i < 3; i++) { snprintf(s, sizeof s, "scacchi_carta%s", ST[i]); card[i] = pic(s); snprintf(s, sizeof s, "scacchi_colore%s", ST[i]); strip[i] = pic(s); }
     two = pic("scacchi_due"); panel = pic("scacchi_pannello"); dot = pic("scacchi_punto"); ring = pic("scacchi_presa");
     cursor_pic = pic("scacchi_cursore"); frame_pic = pic("scacchi_cornice"); bg_plain = pic("bg_plain");
+    for (int i = 0; i < 3; i++) { snprintf(s, sizeof s, "scacchi_casella%s", ST[i]); tile[i] = pic(s); }
+    star[0] = pic("scacchi_stella_0"); star[1] = pic("scacchi_stella_1");
+    { SDL_Surface *g = pic("labirinto_stella"); goal_pic = smaller(g, 38, 38); SDL_FreeSurface(g); if (!goal_pic) return 1; }
     SDL_Surface *b = SDL_ConvertSurface(bg_plain, scr->format, 0);
     if (b) { SDL_FreeSurface(bg_plain); bg_plain = b; SDL_SetSurfaceBlendMode(b, SDL_BLENDMODE_NONE); }
     seen = malloc(TTSIZE * sizeof *seen);
     lock = SDL_CreateMutex(); bell = SDL_CreateCond(); answer_event = SDL_RegisterEvents(1);
     SDL_Thread *robot = seen && lock && bell ? SDL_CreateThread(robot_thread, "robot", NULL) : NULL;
     if (!robot) { fprintf(stderr, "no memory\n"); return 1; }
-    load();
+    load(); load_solved(); load_learned();
     printf("scacchi ready after %u ms\n", SDL_GetTicks()); fflush(stdout);
     draw();
     for (int on = 1; on; ) {
         SDL_Event ev;
         int again = 0;
-        if (SDL_WaitEventTimeout(&ev, fly.on ? 15 : 500)) do {
+        if (SDL_WaitEventTimeout(&ev, fly.on ? 15 : pz_reply ? 60 : 500)) do {
             if (ev.type == answer_event) { answered(ev.user.code, (int)(intptr_t)ev.user.data1); again = 1; continue; }
             switch (ev.type) {
             case SDL_QUIT: on = 0; break;
@@ -1020,6 +1556,7 @@ int main(void)
             }
         } while (on && SDL_PollEvent(&ev));
         if (!on) break;
+        if (pz_reply && !fly.on && SDL_TICKS_PASSED(SDL_GetTicks(), pz_at)) { black_answers(); again = 1; }
         if (again) draw();
         if (mode == PLAY && fly.on) {
             int x0, y0, x1, y1;
@@ -1034,6 +1571,7 @@ int main(void)
         }
     }
     stop_thinking();
+    close_problem(); close_lesson();
     save(1);
     SDL_LockMutex(lock); quitting = 1; SDL_CondSignal(bell); SDL_UnlockMutex(lock);
     SDL_WaitThread(robot, NULL);

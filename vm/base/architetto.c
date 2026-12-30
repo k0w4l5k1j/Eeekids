@@ -1,15 +1,16 @@
 /* Architetto: draw the plan of a house or a castle on a grid, then see it as a model from a fixed angle.
    Nothing moves by itself: the picture is made again only after a change, so a slow computer is enough. */
 #include "kit.h"
+#include "premi.h"
 #include <stddef.h>
 
 #define VX 104                                  /* the drawing area in the window */
 #define VY 72
 #define VW 584
 #define VH 400
-#define GX 12                                   /* the land, in metres */
-#define GY 8
-#define GM 12
+#define GX 18                                   /* the land, in metres */
+#define GY 12
+#define GM 18
 #define MAXIT 150
 #define UNDO 60
 #define MARK "EEECASA1"
@@ -25,9 +26,18 @@ typedef struct {
     Uint8 ext[2], roof[2], n;
     Piece it[MAXIT];
 } House;                                                    /* only bytes: saved exactly as it is, so new things go in front: old houses start at "cell" */
-#define TAG "CASA-02"
-#define CTAG "CAST-01"                         /* the same block, but it holds a castle */
-#define OLDPART offsetof(House, cell)
+#define TAG "CASA-03"
+#define CTAG "CAST-02"                         /* the same block, but it holds a castle */
+#define GX1 12                                  /* until version 0.2 the land was smaller: those works are put in the middle */
+#define GY1 8
+typedef struct {
+    Uint8 bal[GY1][GX1], shape[2], dir[2], rail, ctop, cstone, croof, cflag, moat, spare[6], tag[8];
+    Uint8 cell[2][GY1][GX1], paint[2][GY1][GX1], h[2][GY1 + 1][GX1], v[2][GY1][GX1 + 1], ext[2], roof[2], n;
+    Piece it[MAXIT];
+} House1;
+#define TAG1 "CASA-02"
+#define CTAG1 "CAST-01"
+#define OLDPART offsetof(House1, cell)
 enum { NONE, WALL, DOOR, WINDOW };
 
 typedef struct {                                            /* the house as seen after turning it */
@@ -39,7 +49,7 @@ typedef struct {                                            /* the house as seen
 
 enum { STANZA, MURO, PORTA, FINESTRA, MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA, CMURA, CTORRI, CPORTE, CFOSSATO, NTOOL };
 enum { B_HOME, B_ANNULLA, B_RIFAI, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, NBTN };
-enum { K_NONE, K_BTN, K_TOOL, K_MODE, K_LEVEL, K_TURN, K_MORE, K_FLOOR, K_COLOR, K_ROOF, K_PICK, K_WORK, K_NEW, K_SPIN, K_TAB, K_SHAPE, K_RAIL, K_WHICH, K_ONROOF, K_TOP, K_ALLTOP, K_GATEK, K_MOAT, K_PAIR, K_PART, K_CCOL };
+enum { K_NONE, K_BTN, K_TOOL, K_MODE, K_LEVEL, K_TURN, K_MORE, K_FLOOR, K_COLOR, K_ROOF, K_PICK, K_WORK, K_NEW, K_SPIN, K_TAB, K_SHAPE, K_RAIL, K_WHICH, K_ONROOF, K_TOP, K_ALLTOP, K_GATEK, K_MOAT, K_PAIR, K_PART, K_CCOL, K_ZOOM };
 enum { ID_CELL = 1, ID_ITEM, ID_H, ID_V, ID_EXT, ID_ROOF, ID_NODE };
 #define ID(k, l, i) ((Uint32)(k) << 24 | (Uint32)(l) << 16 | (Uint32)(i))
 
@@ -49,7 +59,7 @@ static const char *TOOL[NTOOL] = {"Stanza", "Muro", "Porta", "Finestra", "Mobili
 static const char *ICON[NTOOL] = {"a_stanza", "a_muro", "a_porta", "a_finestra", "a_mobili", "a_giardino", "a_pavimento", "a_colore", "a_tetto", "a_balcone", "a_sposta", "a_gomma"};
 static const char *HELP[NTOOL] = {"Trascina sul foglio per fare una stanza.", "Trascina lungo le righe per fare un muro.", "Clicca su un muro per mettere una porta.",
     "Clicca su un muro per mettere una finestra.", "", "", "Clicca su una stanza.", "Clicca su una stanza o sui muri fuori.", "", "Scegli la ringhiera.",
-    "Clicca una cosa per girarla, trascinala per spostarla.", "Clicca su una cosa per toglierla."};
+    "Clicca una cosa per girarla, trascinala per spostarla. Se è ingrandito, trascina il prato.", "Clicca su una cosa per toglierla."};
 static const int INPLAN[] = {STANZA, MURO, PORTA, FINESTRA, BALCONE, MOBILI, GIARDINO, SPOSTA, GOMMA};
 static const int INMODEL[] = {MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA};
 static const int CPLAN[] = {CMURA, CTORRI, CPORTE, CFOSSATO, MOBILI, GIARDINO, COLORE, SPOSTA, GOMMA};      /* the same for a castle; in the model without the first */
@@ -245,30 +255,41 @@ static void coccodrillo(void) { B(.35, .14, .02, 1, .36, .16, 0x5f9a3a); B(.05, 
 
 enum { R_LIV = 1, R_BED, R_KIT, R_BATH, R_STUDY };          /* what a piece says about its room */
 enum { FLAT = 1, OUT = 2, ONROOF = 4, SLOPE = 8, WET = 16 };         /* lies on the floor; only outside; stands on the roof; lies on its slope; swims in the moat */
-enum { C_LIV, C_BED, C_KIT, C_BATH, C_MORE, C_PLANT, C_PLAY, C_GARDEN, C_ROOF, C_CBUILD, C_COURT, C_PEOPLE, C_WAR, C_WATER, C_CPLANT, NCAT };
+enum { C_LIV, C_BED, C_KIT, C_BATH, C_MORE, C_PLANT, C_PLAY, C_GARDEN, C_ROOF, C_CBUILD, C_COURT, C_PEOPLE, C_WAR, C_WATER, C_CPLANT, NCAT, C_OLD = 99 };     /* C_OLD: not in the menus any more */
 static const char *CAT[NCAT] = {"Soggiorno", "Camera", "Cucina", "Bagno", "Altro", "Piante", "Giochi", "Giardino", "Sul tetto", "Edifici", "Cortile", "Gente", "Battaglia", "Acqua", "Piante"};
-typedef struct { const char *name; Uint8 w, l, flags, room; void (*make)(void); Uint8 cat; } Kind;
+typedef struct { const char *name; Uint8 w, l, flags, room; void (*make)(void); Uint8 cat, pct; } Kind;
 static const Kind KIND[] = {                    /* saved houses keep the number of a piece: new ones only at the end */
     {"Divano", 4, 2, 0, R_LIV, divano, C_LIV}, {"Poltrona", 2, 2, 0, R_LIV, poltrona, C_LIV}, {"Tavolo", 3, 2, 0, 0, tavolo, C_KIT}, {"Sedia", 1, 1, 0, 0, sedia, C_KIT}, {"Tappeto", 4, 3, FLAT, 0, tappeto, C_LIV},
     {"Letto", 2, 4, 0, R_BED, letto, C_BED}, {"Lettone", 3, 4, 0, R_BED, lettone, C_BED}, {"Armadio", 2, 1, 0, 0, armadio, C_BED}, {"Libreria", 2, 1, 0, 0, libreria, C_LIV}, {"Scrivania", 3, 2, 0, R_STUDY, scrivania, C_BED},
     {"Cucina", 2, 1, 0, R_KIT, cucina, C_KIT}, {"Fornelli", 2, 1, 0, R_KIT, fornelli, C_KIT}, {"Frigo", 1, 1, 0, R_KIT, frigo, C_KIT}, {"Televisore", 3, 1, 0, R_LIV, tele, C_LIV}, {"Scala", 2, 6, 0, 0, scala, C_MORE},
     {"Vasca", 2, 4, 0, R_BATH, vasca, C_BATH}, {"Doccia", 2, 2, 0, R_BATH, doccia, C_BATH}, {"Water", 1, 2, 0, R_BATH, water, C_BATH}, {"Lavandino", 1, 1, 0, R_BATH, lavandino, C_BATH}, {"Lampada", 1, 1, 0, 0, lampada, C_LIV},
-    {"Albero", 2, 2, OUT, 0, albero, C_PLANT}, {"Abete", 2, 2, OUT, 0, abete, C_PLANT}, {"Cespuglio", 1, 1, 0, 0, cespuglio, C_PLANT}, {"Fiori", 1, 1, 0, 0, fiori, C_PLANT}, {"Pianta", 1, 1, 0, 0, pianta, C_PLANT},
-    {"Piscina", 6, 4, OUT | FLAT, 0, piscina, C_GARDEN}, {"Vialetto", 2, 2, OUT | FLAT, 0, vialetto, C_GARDEN}, {"Steccato", 2, 1, OUT, 0, steccato, C_GARDEN}, {"Panchina", 3, 1, 0, 0, panchina, C_GARDEN}, {"Macchina", 4, 2, OUT, 0, macchina, C_GARDEN}, {"Altalena", 4, 2, OUT, 0, altalena, C_PLAY},
+    {"Albero", 2, 2, OUT, 0, albero, C_OLD}, {"Abete", 2, 2, OUT, 0, abete, C_OLD}, {"Cespuglio", 1, 1, 0, 0, cespuglio, C_PLANT}, {"Fiori", 1, 1, 0, 0, fiori, C_PLANT}, {"Pianta", 1, 1, 0, 0, pianta, C_PLANT},
+    {"Piscina", 6, 4, OUT | FLAT, 0, piscina, C_OLD}, {"Vialetto", 2, 2, OUT | FLAT, 0, vialetto, C_GARDEN}, {"Steccato", 2, 1, OUT, 0, steccato, C_GARDEN}, {"Panchina", 3, 1, 0, 0, panchina, C_GARDEN}, {"Macchina", 4, 2, OUT, 0, macchina, C_OLD}, {"Altalena", 4, 2, OUT, 0, altalena, C_OLD},
     {"Tavolino", 2, 1, 0, 0, tavolino, C_LIV}, {"Camino", 3, 1, 0, R_LIV, camino, C_LIV}, {"Pianoforte", 3, 1, 0, 0, piano, C_LIV}, {"Acquario", 2, 1, 0, 0, acquario, C_LIV}, {"Orologio", 1, 1, 0, 0, orologio, C_LIV}, {"Pouf", 1, 1, 0, 0, pouf, C_LIV},
     {"Comodino", 1, 1, 0, R_BED, comodino, C_BED}, {"A castello", 2, 4, 0, R_BED, castello, C_BED}, {"Cassettiera", 2, 1, 0, 0, cassetti, C_BED}, {"Specchio", 1, 1, 0, 0, specchio, C_BED}, {"Orsetto", 1, 1, 0, 0, orsetto, C_BED},
     {"Tavolo grande", 4, 2, 0, 0, tavolone, C_KIT}, {"Sgabello", 1, 1, 0, 0, sgabello, C_KIT}, {"Isola", 4, 2, 0, R_KIT, isola, C_KIT}, {"Credenza", 2, 1, 0, 0, credenza, C_KIT}, {"Lavastoviglie", 1, 1, 0, R_KIT, lavapiatti, C_KIT},
     {"Lavatrice", 1, 1, 0, R_BATH, lavatrice, C_BATH}, {"Bidet", 1, 2, 0, R_BATH, bidet, C_BATH}, {"Mobile bagno", 2, 1, 0, R_BATH, mobagno, C_BATH}, {"Asciugamani", 2, 1, 0, R_BATH, asciugamani, C_BATH},
     {"Chiocciola", 2, 2, 0, 0, chiocciola, C_MORE}, {"Ping pong", 5, 3, 0, 0, pingpong, C_MORE}, {"Tenda", 3, 3, 0, 0, tenda, C_MORE}, {"Baule giochi", 2, 1, 0, 0, baule, C_MORE}, {"Robot", 1, 1, 0, 0, robot, C_MORE}, {"Batteria", 3, 3, 0, 0, batteria, C_MORE}, {"Cavalletto", 2, 1, 0, 0, cavalletto, C_MORE}, {"Telescopio", 1, 1, 0, 0, telescopio, C_MORE},
-    {"Palma", 2, 2, OUT, 0, palma, C_PLANT}, {"Melo", 2, 2, OUT, 0, melo, C_PLANT}, {"Ciliegio", 2, 2, OUT, 0, ciliegio, C_PLANT}, {"Siepe", 2, 1, 0, 0, siepe, C_PLANT}, {"Orto", 3, 2, OUT, 0, orto, C_PLANT}, {"Girasoli", 1, 1, 0, 0, girasoli, C_PLANT}, {"Cactus", 1, 1, 0, 0, cactus, C_PLANT}, {"Fioriera", 2, 1, 0, 0, fioriera, C_PLANT},
-    {"Scivolo", 5, 2, OUT, 0, scivolo, C_PLAY}, {"Sabbiera", 3, 3, OUT, 0, sabbiera, C_PLAY}, {"Canestro", 2, 2, OUT, 0, canestro, C_PLAY}, {"Trampolino", 4, 4, OUT, 0, salterello, C_PLAY}, {"Casetta", 3, 3, OUT, 0, casetta, C_PLAY}, {"Porta calcio", 4, 2, OUT, 0, porta_calcio, C_PLAY}, {"Bicicletta", 3, 1, 0, 0, bici, C_PLAY}, {"Cuccia", 2, 2, OUT, 0, cuccia, C_PLAY},
-    {"Laghetto", 4, 3, OUT | FLAT, 0, laghetto, C_GARDEN}, {"Muretto", 2, 1, OUT, 0, muretto, C_GARDEN}, {"Cancello", 4, 1, OUT, 0, cancello, C_GARDEN}, {"Tavolo fuori", 3, 3, 0, 0, tavolo_fuori, C_GARDEN}, {"Sdraio", 1, 3, 0, 0, sdraio, C_GARDEN}, {"Ombrellone", 3, 3, 0, 0, ombrellone, C_GARDEN}, {"Barbecue", 2, 1, 0, 0, barbecue, C_GARDEN}, {"Fontana", 3, 3, OUT, 0, fontana, C_GARDEN}, {"Lampione", 1, 1, OUT, 0, lampione, C_GARDEN}, {"Gazebo", 5, 5, OUT, 0, gazebo, C_GARDEN},
+    {"Palma", 2, 2, OUT, 0, palma, C_OLD}, {"Melo", 2, 2, OUT, 0, melo, C_OLD}, {"Ciliegio", 2, 2, OUT, 0, ciliegio, C_OLD}, {"Siepe", 2, 1, 0, 0, siepe, C_PLANT}, {"Orto", 3, 2, OUT, 0, orto, C_PLANT}, {"Girasoli", 1, 1, 0, 0, girasoli, C_PLANT}, {"Cactus", 1, 1, 0, 0, cactus, C_PLANT}, {"Fioriera", 2, 1, 0, 0, fioriera, C_PLANT},
+    {"Scivolo", 5, 2, OUT, 0, scivolo, C_PLAY}, {"Sabbiera", 3, 3, OUT, 0, sabbiera, C_PLAY}, {"Canestro", 2, 2, OUT, 0, canestro, C_OLD}, {"Trampolino", 4, 4, OUT, 0, salterello, C_PLAY}, {"Casetta", 3, 3, OUT, 0, casetta, C_PLAY}, {"Porta calcio", 4, 2, OUT, 0, porta_calcio, C_OLD}, {"Bicicletta", 3, 1, 0, 0, bici, C_PLAY}, {"Cuccia", 2, 2, OUT, 0, cuccia, C_PLAY},
+    {"Laghetto", 4, 3, OUT | FLAT, 0, laghetto, C_OLD}, {"Muretto", 2, 1, OUT, 0, muretto, C_GARDEN}, {"Cancello", 4, 1, OUT, 0, cancello, C_GARDEN}, {"Tavolo fuori", 3, 3, 0, 0, tavolo_fuori, C_GARDEN}, {"Sdraio", 1, 3, 0, 0, sdraio, C_GARDEN}, {"Ombrellone", 3, 3, 0, 0, ombrellone, C_GARDEN}, {"Barbecue", 2, 1, 0, 0, barbecue, C_GARDEN}, {"Fontana", 3, 3, OUT, 0, fontana, C_GARDEN}, {"Lampione", 1, 1, OUT, 0, lampione, C_OLD}, {"Gazebo", 5, 5, OUT, 0, gazebo, C_GARDEN},
     {"Comignolo", 1, 1, ONROOF, 0, comignolo, C_ROOF}, {"Pannelli solari", 4, 2, ONROOF | SLOPE, 0, pannelli, C_ROOF}, {"Lucernario", 2, 2, ONROOF | SLOPE, 0, lucernario, C_ROOF}, {"Abbaino", 2, 2, ONROOF, 0, abbaino, C_ROOF}, {"Antenna", 1, 1, ONROOF, 0, antenna, C_ROOF}, {"Parabola", 1, 1, ONROOF, 0, parabola, C_ROOF}, {"Bandiera", 1, 1, ONROOF, 0, bandiera, C_ROOF}, {"Nido", 2, 2, ONROOF, 0, nido, C_ROOF},
-    {"Palazzo", 6, 4, 0, 0, palazzo, C_CBUILD}, {"Mastio", 4, 4, 0, 0, mastio, C_CBUILD}, {"Torrione", 3, 3, 0, 0, torrione, C_CBUILD}, {"Cappella", 4, 3, 0, 0, cappella, C_CBUILD}, {"Casetta", 3, 3, 0, 0, casaborgo, C_CBUILD}, {"Stalla", 4, 3, 0, 0, stalla, C_CBUILD}, {"Mulino", 3, 3, 0, 0, mulino, C_CBUILD}, {"Vedetta", 2, 2, 0, 0, vedetta, C_CBUILD},
-    {"Pozzo", 2, 2, 0, 0, pozzo, C_COURT}, {"Mercato", 3, 2, 0, 0, mercato, C_COURT}, {"Statua", 2, 2, 0, 0, statua, C_COURT}, {"Trono", 1, 1, 0, 0, trono, C_COURT}, {"Falò", 1, 1, 0, 0, falo, C_COURT}, {"Barili", 2, 1, 0, 0, barili, C_COURT}, {"Carro", 4, 2, 0, 0, carro, C_COURT}, {"Fontana", 3, 3, 0, 0, fontana, C_COURT}, {"Torcia", 1, 1, 0, 0, torcia, C_COURT}, {"Fucina", 3, 3, 0, 0, fucina, C_COURT},
-    {"Cavaliere", 1, 1, 0, 0, cavaliere, C_PEOPLE}, {"Arciere", 1, 1, 0, 0, arciere, C_PEOPLE}, {"Re", 1, 1, 0, 0, re, C_PEOPLE}, {"Regina", 1, 1, 0, 0, regina, C_PEOPLE}, {"Mago", 1, 1, 0, 0, mago, C_PEOPLE}, {"Giullare", 1, 1, 0, 0, giullare, C_PEOPLE}, {"Cavallo", 2, 1, 0, 0, cavallo, C_PEOPLE}, {"A cavallo", 2, 1, 0, 0, acavallo, C_PEOPLE}, {"Fantasma", 1, 1, 0, 0, fantasma, C_PEOPLE}, {"Drago", 4, 3, 0, 0, drago, C_PEOPLE},
-    {"Catapulta", 3, 2, 0, 0, catapulta, C_WAR}, {"Cannone", 2, 1, 0, 0, cannone, C_WAR}, {"Ariete", 4, 2, 0, 0, ariete, C_WAR}, {"Torre mobile", 3, 3, 0, 0, torremobile, C_WAR}, {"Tenda", 2, 2, 0, 0, campo, C_WAR}, {"Bersaglio", 1, 1, 0, 0, bersaglio, C_WAR}, {"Armi", 2, 1, 0, 0, armi, C_WAR}, {"Stendardo", 1, 1, 0, 0, stendardo, C_WAR}, {"Palizzata", 2, 1, 0, 0, palizzata, C_WAR}, {"Palle", 1, 1, 0, 0, palle, C_WAR},
-    {"Barca", 3, 1, WET, 0, barca, C_WATER}, {"Cigno", 1, 1, WET, 0, cigno, C_WATER}, {"Mostro", 3, 1, WET, 0, mostro, C_WATER}, {"Coccodrillo", 3, 1, WET, 0, coccodrillo, C_WATER}, {"Ninfee", 1, 1, WET, 0, ninfee, C_WATER}};
+    {"Palazzo", 6, 4, 0, 0, palazzo, C_OLD}, {"Mastio", 4, 4, 0, 0, mastio, C_OLD}, {"Torrione", 3, 3, 0, 0, torrione, C_OLD}, {"Cappella", 4, 3, 0, 0, cappella, C_OLD}, {"Casetta", 3, 3, 0, 0, casaborgo, C_CBUILD}, {"Stalla", 4, 3, 0, 0, stalla, C_OLD}, {"Mulino", 3, 3, 0, 0, mulino, C_OLD}, {"Vedetta", 2, 2, 0, 0, vedetta, C_OLD},
+    {"Pozzo", 2, 2, 0, 0, pozzo, C_OLD}, {"Mercato", 3, 2, 0, 0, mercato, C_OLD}, {"Statua", 2, 2, 0, 0, statua, C_OLD}, {"Trono", 1, 1, 0, 0, trono, C_OLD}, {"Falò", 1, 1, 0, 0, falo, C_OLD}, {"Barili", 2, 1, 0, 0, barili, C_OLD}, {"Carro", 4, 2, 0, 0, carro, C_OLD}, {"Fontana", 3, 3, 0, 0, fontana, C_COURT}, {"Torcia", 1, 1, 0, 0, torcia, C_OLD}, {"Fucina", 3, 3, 0, 0, fucina, C_OLD},
+    {"Cavaliere", 1, 1, 0, 0, cavaliere, C_OLD}, {"Arciere", 1, 1, 0, 0, arciere, C_OLD}, {"Re", 1, 1, 0, 0, re, C_OLD}, {"Regina", 1, 1, 0, 0, regina, C_OLD}, {"Mago", 1, 1, 0, 0, mago, C_OLD}, {"Giullare", 1, 1, 0, 0, giullare, C_OLD}, {"Cavallo", 2, 1, 0, 0, cavallo, C_OLD}, {"A cavallo", 2, 1, 0, 0, acavallo, C_OLD}, {"Fantasma", 1, 1, 0, 0, fantasma, C_OLD}, {"Drago", 4, 3, 0, 0, drago, C_OLD},
+    {"Catapulta", 3, 2, 0, 0, catapulta, C_OLD}, {"Cannone", 2, 1, 0, 0, cannone, C_OLD}, {"Ariete", 4, 2, 0, 0, ariete, C_WAR}, {"Torre mobile", 3, 3, 0, 0, torremobile, C_OLD}, {"Tenda", 2, 2, 0, 0, campo, C_OLD}, {"Bersaglio", 1, 1, 0, 0, bersaglio, C_OLD}, {"Armi", 2, 1, 0, 0, armi, C_OLD}, {"Stendardo", 1, 1, 0, 0, stendardo, C_OLD}, {"Palizzata", 2, 1, 0, 0, palizzata, C_WAR}, {"Palle", 1, 1, 0, 0, palle, C_OLD},
+    {"Barca", 3, 1, WET, 0, barca, C_WATER}, {"Cigno", 1, 1, WET, 0, cigno, C_OLD}, {"Mostro", 3, 1, WET, 0, mostro, C_WATER}, {"Coccodrillo", 3, 1, WET, 0, coccodrillo, C_OLD}, {"Ninfee", 1, 1, WET, 0, ninfee, C_OLD},
+    /* the same things with better sizes, in percent; the old ones stay for the works that have them */
+    {"Albero", 4, 4, OUT, 0, albero, C_PLANT, 200}, {"Abete", 4, 4, OUT, 0, abete, C_PLANT, 200}, {"Piscina", 9, 6, OUT | FLAT, 0, piscina, C_GARDEN, 150}, {"Macchina", 6, 3, OUT, 0, macchina, C_GARDEN, 150}, {"Altalena", 6, 3, OUT, 0, altalena, C_PLAY, 150},
+    {"Palma", 3, 3, OUT, 0, palma, C_PLANT, 150}, {"Melo", 3, 3, OUT, 0, melo, C_PLANT, 150}, {"Ciliegio", 3, 3, OUT, 0, ciliegio, C_PLANT, 150}, {"Canestro", 3, 3, OUT, 0, canestro, C_PLAY, 150}, {"Porta calcio", 6, 3, OUT, 0, porta_calcio, C_PLAY, 150},
+    {"Laghetto", 8, 6, OUT | FLAT, 0, laghetto, C_GARDEN, 200}, {"Lampione", 2, 2, OUT, 0, lampione, C_GARDEN, 130}, {"Palazzo", 9, 6, 0, 0, palazzo, C_CBUILD, 145}, {"Mastio", 6, 6, 0, 0, mastio, C_CBUILD, 145}, {"Torrione", 4, 4, 0, 0, torrione, C_CBUILD, 130},
+    {"Cappella", 6, 4, 0, 0, cappella, C_CBUILD, 130}, {"Stalla", 5, 4, 0, 0, stalla, C_CBUILD, 120}, {"Mulino", 4, 4, 0, 0, mulino, C_CBUILD, 130}, {"Vedetta", 3, 3, 0, 0, vedetta, C_CBUILD, 110}, {"Pozzo", 2, 2, 0, 0, pozzo, C_COURT, 70},
+    {"Mercato", 3, 2, 0, 0, mercato, C_COURT, 80}, {"Statua", 2, 2, 0, 0, statua, C_COURT, 80}, {"Trono", 1, 1, 0, 0, trono, C_COURT, 70}, {"Falò", 1, 1, 0, 0, falo, C_COURT, 80}, {"Barili", 2, 1, 0, 0, barili, C_COURT, 60},
+    {"Carro", 3, 2, 0, 0, carro, C_COURT, 70}, {"Torcia", 1, 1, 0, 0, torcia, C_COURT, 70}, {"Fucina", 3, 3, 0, 0, fucina, C_COURT, 80}, {"Cavaliere", 1, 1, 0, 0, cavaliere, C_PEOPLE, 70}, {"Arciere", 1, 1, 0, 0, arciere, C_PEOPLE, 70},
+    {"Re", 1, 1, 0, 0, re, C_PEOPLE, 70}, {"Regina", 1, 1, 0, 0, regina, C_PEOPLE, 70}, {"Mago", 1, 1, 0, 0, mago, C_PEOPLE, 70}, {"Giullare", 1, 1, 0, 0, giullare, C_PEOPLE, 70}, {"Cavallo", 2, 1, 0, 0, cavallo, C_PEOPLE, 80},
+    {"A cavallo", 2, 1, 0, 0, acavallo, C_PEOPLE, 80}, {"Fantasma", 1, 1, 0, 0, fantasma, C_PEOPLE, 70}, {"Drago", 6, 4, 0, 0, drago, C_PEOPLE, 130}, {"Catapulta", 3, 2, 0, 0, catapulta, C_WAR, 95}, {"Cannone", 2, 1, 0, 0, cannone, C_WAR, 80},
+    {"Torre mobile", 4, 4, 0, 0, torremobile, C_WAR, 130}, {"Tenda", 2, 2, 0, 0, campo, C_WAR, 95}, {"Bersaglio", 1, 1, 0, 0, bersaglio, C_WAR, 70}, {"Armi", 2, 1, 0, 0, armi, C_WAR, 70}, {"Stendardo", 1, 1, 0, 0, stendardo, C_WAR, 85},
+    {"Palle", 1, 1, 0, 0, palle, C_WAR, 60}, {"Cigno", 1, 1, WET, 0, cigno, C_WATER, 60}, {"Coccodrillo", 3, 1, WET, 0, coccodrillo, C_WATER, 80}, {"Ninfee", 1, 1, WET, 0, ninfee, C_WATER, 80}};
 #define NKIND ((int)SDL_arraysize(KIND))
 #define ISSTAIRS(t) (KIND[t].make == scala || KIND[t].make == chiocciola)
 static Box boxes[NKIND][4][MAXBOX];
@@ -279,7 +300,7 @@ static float tall[NKIND];
 static House ho, past[UNDO];
 static int upos, ulow, uhigh;
 static View vw;
-static int model, lv, turn, tool = STANZA, kind, gkind = 20, inhand, rot, tab[2] = {0, 5}, rsel = 1, flo = 1, col = 1, picking, opening, page;
+static int model, lv, turn, tool = STANZA, kind, gkind = 20, inhand, rot, tab[2] = {0, 5}, rsel = 1, flo = 1, col = 1, picking, opening, started, page;       /* opening: 1 all works, 2 the first page; started: something was chosen there */
 static int hover = -1, down, mx, my, dirty = 1, saved = 1;
 static float dx0, dy0;
 static Piece held;
@@ -448,17 +469,17 @@ static void shape3(const Box *b, float x, float y, float z)     /* the special k
 /* the towers on the walls */
 enum { T_CONE, T_ROUND, T_POINT, T_SQUARE, T_DOME, T_HIGH, NTOP };
 static const char *TOP[NTOP] = {"A cono", "Merli", "Quadrata", "Fortino", "Cupola", "Alta"};
-#define TR .45f                                 /* half the width of a tower */
+#define TR .52f                                 /* half the width of a tower */
 static void tower(float x, float y, int kind_)
 {
     int square = kind_ == T_POINT || kind_ == T_SQUARE;
-    float r = TR, h = kind_ == T_HIGH ? 2.9f : 1.95f;
+    float r = TR, h = kind_ == T_HIGH ? 3.9f : 2.6f;
     if (square) {
         block(x - r, y - r, x + r, y + r, 0, h, STO);
         if (!ids) for (int s = 0; s < 2; s++) { arch(s, s ? y : x, (s ? x : y) + r, h * .5f - .04f, .1f, .46f, sh(STO, 1.5f)); arch(s, s ? y : x, (s ? x : y) + r, h * .5f, .055f, .37f, VOID_); }
         float q = r + .07f;
         block(x - q, y - q, x + q, y + q, h, h + .14f, STO);
-        if (kind_ == T_POINT) { cube(x - q - .07f, y - q - .07f, h + .14f, x + q + .07f, y + q + .07f, h + 1.2f, TET, POINT); flag(x, y, h + 1.15f, .55f, FLG); }
+        if (kind_ == T_POINT) { cube(x - q - .07f, y - q - .07f, h + .14f, x + q + .07f, y + q + .07f, h + 1.5f, TET, POINT); flag(x, y, h + 1.45f, .55f, FLG); }
         else { merli(x - q, y - q, x + q, y + q, h + .14f, STO); flag(x, y, h + .14f, .75f, FLG); }
         return;
     }
@@ -469,7 +490,7 @@ static void tower(float x, float y, int kind_)
     }
     float R = r + .08f;
     tube(x, y, r, R, h - .16f, h, sh(STO, .9f)); tube(x, y, R, R, h, h + .12f, STO);
-    if (kind_ == T_CONE || kind_ == T_HIGH) { tube(x, y, R + .09f, 0, h + .12f, h + 1.35f, TET); flag(x, y, h + 1.28f, .5f, FLG); return; }
+    if (kind_ == T_CONE || kind_ == T_HIGH) { tube(x, y, R + .09f, 0, h + .12f, h + 1.7f, TET); flag(x, y, h + 1.63f, .5f, FLG); return; }
     if (kind_ == T_DOME) { dome(x, y, h + .08f, r * .95f, TET); return; }
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 9; i++) {
         float a = (i + .2f) * 2 * (float)M_PI / 9, b = a + .42f, m = (a + b) / 2, q = R - .12f, z = h + .12f, u = z + .2f;
@@ -484,14 +505,14 @@ enum { G_IRON, G_WOOD, G_OPEN, NGATE };
 static const char *GATES[NGATE] = {"Grata", "Portone", "Arco"};
 static void gate(float x, float y, int v, int kind_)            /* v: in a wall along y */
 {
-    float a = .55f, d = .38f, h = 1.6f, x0 = x - (v ? d : a), x1 = x + (v ? d : a), y0 = y - (v ? a : d), y1 = y + (v ? a : d), m = v ? y : x, at = v ? x1 : y1;
+    float a = .55f, d = .4f, h = 2.05f, x0 = x - (v ? d : a), x1 = x + (v ? d : a), y0 = y - (v ? a : d), y1 = y + (v ? a : d), m = v ? y : x, at = v ? x1 : y1;
     block(x0, y0, x1, y1, 0, h, STO); merli(x0, y0, x1, y1, h, STO);
     if (ids) return;
-    arch(v, m, at, 0, .36f, 1.02f, sh(STO, 1.5f)); arch(v, m, at, 0, .29f, .94f, kind_ == G_WOOD ? DWOOD : kind_ == G_OPEN ? 0xf0dcb0 : VOID_);
-    if (kind_ == G_IRON) { for (int i = -2; i <= 2; i++) face(v, m + i * .11f - .018f, m + i * .11f + .018f, .4f, i ? i & 1 ? .88f : .78f : .93f, at, WOOD, 0); face(v, m - .28f, m + .28f, .48f, .52f, at, WOOD, 0); face(v, m - .28f, m + .28f, .66f, .7f, at, WOOD, 0); }
-    if (kind_ == G_WOOD) { for (int i = -1; i <= 1; i++) face(v, m + i * .14f - .012f, m + i * .14f + .012f, 0, .78f, at, i ? 0x6b4320 : NIGHT, 0); face(v, m - .29f, m + .29f, .2f, .26f, at, IRON, 0); face(v, m - .29f, m + .29f, .55f, .61f, at, IRON, 0); }
-    if (kind_ == G_OPEN) { face(v, m - .29f, m - .2f, 0, .62f, at, 0x9a8f86, 0); }
-    for (int i = -1; i <= 1; i += 2) face(v, m + i * .43f - .07f, m + i * .43f + .07f, h - .62f, h - .16f, at, FLG, 0);
+    arch(v, m, at, 0, .39f, 1.36f, sh(STO, 1.5f)); arch(v, m, at, 0, .32f, 1.28f, kind_ == G_WOOD ? DWOOD : kind_ == G_OPEN ? 0xf0dcb0 : VOID_);
+    if (kind_ == G_IRON) { for (int i = -2; i <= 2; i++) face(v, m + i * .11f - .018f, m + i * .11f + .018f, .55f, i ? i & 1 ? 1.2f : 1.08f : 1.26f, at, WOOD, 0); face(v, m - .28f, m + .28f, .66f, .7f, at, WOOD, 0); face(v, m - .28f, m + .28f, .9f, .94f, at, WOOD, 0); }
+    if (kind_ == G_WOOD) { for (int i = -1; i <= 1; i++) face(v, m + i * .14f - .012f, m + i * .14f + .012f, 0, 1.05f, at, i ? 0x6b4320 : NIGHT, 0); face(v, m - .29f, m + .29f, .28f, .35f, at, IRON, 0); face(v, m - .29f, m + .29f, .8f, .87f, at, IRON, 0); }
+    if (kind_ == G_OPEN) { face(v, m - .29f, m - .2f, 0, .9f, at, 0x9a8f86, 0); }
+    for (int i = -1; i <= 1; i += 2) face(v, m + i * .47f - .06f, m + i * .47f + .06f, h - .75f, h - .16f, at, FLG, 0);
 }
 static void planks(float x0, float y0, float x1, float y1, int v)       /* the bridge: v along x */
 {
@@ -537,7 +558,7 @@ static SDL_Surface *halve(SDL_Surface *s)
 
 /* ---------------------------------------------------------------- what is behind is drawn first */
 typedef struct { float x0, y0, z0, x1, y1, z1; int what, level, a, b; } Obj;
-#define MAXOBJ 1400
+#define MAXOBJ 3000
 enum { O_CUBE, O_FLOOR, O_H, O_V, O_ITEM, O_RAILH, O_RAILV, O_ROOF, O_BAL, O_POST, O_DOME, O_CWALL, O_NODE, O_NONE };
 static Obj obj[MAXOBJ];
 static int nobj;
@@ -577,6 +598,12 @@ static void make_pieces(void)                   /* every piece in its four direc
         float w = KIND[k].w / 2.f, l = KIND[k].l / 2.f;
         bx = raw; nb = 0;
         KIND[k].make();
+        if (KIND[k].pct) {                      /* the first one with this shape has the size it was drawn for */
+            int o_ = 0;
+            while (KIND[o_].make != KIND[k].make) o_++;
+            float f = KIND[k].pct / 100.f, dx = (w - KIND[o_].w * f / 2) / 2, dy = (l - KIND[o_].l * f / 2) / 2;
+            for (int i = 0; i < nb; i++) { Box *b = &raw[i]; b->x0 = b->x0 * f + dx; b->x1 = b->x1 * f + dx; b->y0 = b->y0 * f + dy; b->y1 = b->y1 * f + dy; b->z0 *= f; b->z1 *= f; }
+        }
         for (int t = 0; t < r; t++) {
             for (int i = 0; i < nb; i++) { Box b = raw[i]; raw[i].x0 = l - b.y1; raw[i].x1 = l - b.y0; raw[i].y0 = b.x0; raw[i].y1 = b.x1; if (b.ball == RIDGEX || b.ball == RIDGEY) raw[i].ball = RIDGEX + RIDGEY - b.ball; }
             float q = w; w = l; l = q;
@@ -706,14 +733,14 @@ static int under(int l, int x, int y) { return vr(l, x, y) && !(l == 0 && vb(x, 
 static void gables(int l)                       /* a ridge over every rectangle that fits in the house: the highest one wins */
 {
     typedef struct { Uint8 x0, y0, x1, y1; } Rect4;
-    static Rect4 r[512];
+    static Rect4 r[1024];
     int n = 0, sum[GM + 1][GM + 1] = {{0}};
     float wide = 0;
     for (int y = 0; y < vw.ny; y++) for (int x = 0; x < vw.nx; x++) sum[y + 1][x + 1] = under(l, x, y) + sum[y][x + 1] + sum[y + 1][x] - sum[y][x];
     #define FULL_(a, b, c, d) ((a) >= 0 && (b) >= 0 && (c) <= vw.nx && (d) <= vw.ny && sum[d][c] - sum[b][c] - sum[d][a] + sum[b][a] == ((c) - (a)) * ((d) - (b)))
     for (int y0 = 0; y0 < vw.ny; y0++) for (int x0 = 0; x0 < vw.nx; x0++) for (int y1 = y0 + 1; y1 <= vw.ny; y1++) for (int x1 = x0 + 1; x1 <= vw.nx; x1++) {
         if (!FULL_(x0, y0, x1, y1)) break;
-        if (n < 512 && !FULL_(x0 - 1, y0, x1, y1) && !FULL_(x0, y0 - 1, x1, y1) && !FULL_(x0, y0, x1 + 1, y1) && !FULL_(x0, y0, x1, y1 + 1)) r[n++] = (Rect4){x0, y0, x1, y1};
+        if (n < 1024 && !FULL_(x0 - 1, y0, x1, y1) && !FULL_(x0, y0 - 1, x1, y1) && !FULL_(x0, y0, x1 + 1, y1) && !FULL_(x0, y0, x1, y1 + 1)) r[n++] = (Rect4){x0, y0, x1, y1};
     }
     #define ALONGX(q) (((q).x1 - (q).x0 == (q).y1 - (q).y0 ? !(turn & 1) : (q).x1 - (q).x0 > (q).y1 - (q).y0) != (ho.dir[l] & 1))
     for (int i = 0; i < n; i++) wide = SDL_max(wide, (ALONGX(r[i]) ? r[i].y1 - r[i].y0 : r[i].x1 - r[i].x0) / 2.f);
@@ -728,14 +755,14 @@ static void masses(int l)                       /* one slope over each separate 
     Uint8 done[GM][GM] = {{0}};
     for (int sy = 0; sy < vw.ny; sy++) for (int sx = 0; sx < vw.nx; sx++) {
         if (done[sy][sx] || !under(l, sx, sy)) continue;
-        Uint8 st[GM * GM], in[GM][GM] = {{0}};
+        short st[GM * GM]; Uint8 in[GM][GM] = {{0}};
         int n = 0, x0 = sx, x1 = sx, y0 = sy, y1 = sy;
-        st[n++] = (Uint8)(sy * GM + sx); done[sy][sx] = 1;
+        st[n++] = (short)(sy * GM + sx); done[sy][sx] = 1;
         while (n) {
             int x = st[n - 1] % GM, y = st[n - 1] / GM;
             n--; in[y][x] = 1;
             x0 = SDL_min(x0, x); x1 = SDL_max(x1, x); y0 = SDL_min(y0, y); y1 = SDL_max(y1, y);
-            for (int k = 0; k < 4; k++) { int a = x + (k == 0) - (k == 1), b = y + (k == 2) - (k == 3); if (under(l, a, b) && !done[b][a]) { done[b][a] = 1; st[n++] = (Uint8)(b * GM + a); } }
+            for (int k = 0; k < 4; k++) { int a = x + (k == 0) - (k == 1), b = y + (k == 2) - (k == 3); if (under(l, a, b) && !done[b][a]) { done[b][a] = 1; st[n++] = (short)(b * GM + a); } }
         }
         x1++; y1++;
         int way = (ho.dir[l] + turn) & 3;       /* the high side: 0 back right, then clockwise */
@@ -1018,7 +1045,28 @@ static void sky(int day)
     P2 q[4] = {{830, 118}, {930, 118}, {930, 152}, {830, 152}};
     poly(q, 4, SNOW);
 }
-static void model_place(void) { iso = 1; T = 48; OX = VW / 2 - (vw.nx - vw.ny) * T / 4; OY = 138; }
+/* ---------------------------------------------------------------- which part of the land is seen, for the plan [0] and the model [1] */
+static const float ZOOM[] = {1, 1.2f, 1.45f, 1.75f, 2.1f, 2.5f};
+#define NZOOM 6
+static int zi[2];
+static float vcx[2] = {GX / 2.f, GX / 2.f}, vcy[2] = {GY / 2.f, GY / 2.f};     /* the metre of the land in the middle */
+static void turn_point(float *x, float *y, int k) { for (int n = GY; k--; n = GX + GY - n) { float q = *x; *x = n - *y; *y = q; } }
+static void unturn_point(float *x, float *y, int k) { for (; k < 4; k++) { float q = *x; *x = (k & 1 ? GX : GY) - *y; *y = q; } }
+static void model_place(void)
+{
+    float u = vcx[1], v = vcy[1];
+    iso = 1; T = 35 * ZOOM[zi[1]];
+    if (!zi[1]) { u = GX / 2.f; v = GY / 2.f; }
+    turn_point(&u, &v, turn);
+    OX = VW / 2 - (u - v) * T / 2; OY = (zi[1] ? VH * .64f : 122 + (GX + GY) * T / 8) - (u + v) * T / 4;
+}
+static void plan_place(void)
+{
+    iso = 0; T = 29.5f * ZOOM[zi[0]]; OX = OY = 36;
+    if (!zi[0]) return;
+    OX = SDL_clamp(VW / 2 - vcx[0] * T, VW - 24 - GX * T, 36); OY = SDL_clamp(VH / 2 - vcy[0] * T, VH - 54 - GY * T, 36);
+}
+
 
 /* ---------------------------------------------------------------- the castle: walls on the grid lines, and on every crossing a tower, a gate or nothing.
    It lives in the same House: walls in h[0] and v[0], crossings in v[1] (NODE), a mark in the tag. Pieces are the same as in a house. */
@@ -1064,7 +1112,6 @@ static void castle_colours(void)
 {
     STO = STONES[ho.cstone]; TET = ROO[ho.croof]; FLG = ROO[ho.cflag];
 }
-static void turn_point(float *x, float *y, int k) { for (int n = GY; k--; n = GX + GY - n) { float q = *x; *x = n - *y; *y = q; } }
 static void turn_rect(float *r, int k)
 {
     turn_point(r, r + 1, k); turn_point(r + 2, r + 3, k);
@@ -1089,7 +1136,7 @@ static void castle_land(int k, int plan)        /* courtyard, moat and bridges, 
 }
 static void wall_part(int v, float x0, float y0, float x1, float y1)
 {
-    const float h = 1.1f;
+    const float h = 1.45f;
     block(x0, y0, x1, y1, 0, h, STO);
     if (v) { teeth(1, y0, y1, x0, x0 + .12f, h, STO); teeth(1, y0, y1, x1 - .12f, x1, h, STO); }
     else { teeth(0, x0, x1, y0, y0 + .12f, h, STO); teeth(0, x0, x1, y1 - .12f, y1, h, STO); }
@@ -1109,7 +1156,7 @@ static void render_castle(void)
     for (int y = 0; y <= GY; y++) for (int x = 0; x <= GX; x++) for (int v = 0; v < 2; v++) if (cwall(v, x, y)) {
         float a = node_half(x, y) * .9f, b = node_half(x + !v, y + v) * .9f, r[4] = {v ? x - .25f : x + a, v ? y + a : y - .25f, v ? x + .25f : x + 1 - b, v ? y + 1 - b : y + .25f};
         turn_rect(r, turn);
-        addo(r[0], r[1], 0, r[2], r[3], 1.3f, O_CWALL, v ^ (turn & 1), v, y * (GX + 1) + x);
+        addo(r[0], r[1], 0, r[2], r[3], 1.65f, O_CWALL, v ^ (turn & 1), v, y * (GX + 1) + x);
     }
     for (int y = 1; y < GY; y++) for (int x = 1; x < GX; x++) {
         int n = node_at(x, y), v = cwall(1, x, y) ^ (turn & 1);
@@ -1117,7 +1164,7 @@ static void render_castle(void)
         if (!n) continue;
         turn_point(&a, &b, turn);
         if (n >= GATE0 && n < BARE) { w = v ? .38f : .55f; l = v ? .55f : .38f; }
-        addo(a - w, b - l, 0, a + w, b + l, n == BARE ? 1.35f : n >= GATE0 ? 1.8f : 4, O_NODE, v, n, y * (GX + 1) + x);
+        addo(a - w, b - l, 0, a + w, b + l, n == BARE ? 1.65f : n >= GATE0 ? 2.25f : 5.9f, O_NODE, v, n, y * (GX + 1) + x);
     }
     for (int i = 0; i < ho.n; i++) { Piece *p = &vw.it[i]; addo(p->x / 2.f, p->y / 2.f, .006f, (p->x + pw(p)) / 2.f, (p->y + pl(p)) / 2.f, tall[p->type], O_ITEM, 0, i, 0); }
     order(obj, nobj, s);
@@ -1128,13 +1175,12 @@ static void render_castle(void)
         else {
             float x = (o->x0 + o->x1) / 2, y = (o->y0 + o->y1) / 2;
             cur = ID(ID_NODE, 0, o->b);
-            if (o->a == BARE) block(o->x0, o->y0, o->x1, o->y1, 0, 1.3f, STO);
+            if (o->a == BARE) block(o->x0, o->y0, o->x1, o->y1, 0, 1.6f, STO);
             else if (o->a >= GATE0) gate(x, y, o->level, o->a - GATE0);
             else tower(x, y, o->a - 1);
         }
     }
 }
-static void plan_place(void);
 static void node_plan(int x, int y)
 {
     int n = node_at(x, y), v = cwall(1, x, y);
@@ -1181,10 +1227,14 @@ static void plan_measure(int x0, int y0, int x1, int y1)    /* how wide and how 
     const SDL_Color blue = {47, 109, 244, 255};
     int a = VX + (int)(OX + x0 * T), b = VX + (int)(OX + x1 * T), c = VY + (int)(OY + y0 * T), d = VY + (int)(OY + y1 * T), w;
     char s[16];
+    int across = a >= VX && b <= VX + VW && c > VY + 28, along = c >= VY && d <= VY + VH && a > VX + 34;      /* not over the drawing when it is large */
+    if (!across) goto depth;
     box(scr, (SDL_Rect){a, VY + 16, b - a, 2}, 0x2f6df4); box(scr, (SDL_Rect){a, VY + 11, 2, 12}, 0x2f6df4); box(scr, (SDL_Rect){b - 2, VY + 11, 2, 12}, 0x2f6df4);
-    box(scr, (SDL_Rect){VX + 15, c, 2, d - c}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, c, 12, 2}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, d - 2, 12, 2}, 0x2f6df4);
     snprintf(s, sizeof s, "%d m", x1 - x0); TTF_SizeUTF8(f13, s, &w, NULL);
     box(scr, (SDL_Rect){(a + b) / 2 - w / 2 - 4, VY + 8, w + 8, 18}, 0xf6f1ff); text(f13, s, (a + b) / 2, VY + 9, blue, 1, 0);
+depth:
+    if (!along) return;
+    box(scr, (SDL_Rect){VX + 15, c, 2, d - c}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, c, 12, 2}, 0x2f6df4); box(scr, (SDL_Rect){VX + 10, d - 2, 12, 2}, 0x2f6df4);
     snprintf(s, sizeof s, "%d m", y1 - y0);
     box(scr, (SDL_Rect){VX + 2, (c + d) / 2 - 10, 30, 20}, 0xf6f1ff); text(f13, s, VX + 17, (c + d) / 2 - 8, blue, 1, 0);
 }
@@ -1265,7 +1315,6 @@ static void render_model(int level)             /* level 2: closed, with the roo
 }
 
 /* ---------------------------------------------------------------- the plan */
-static void plan_place(void) { iso = 0; T = 44; OX = 36; OY = 36; }
 static void line_h(float x0, float x1, float y, float w, Uint32 c) { top(x0 - w, y - w, x1 + w, y + w, 0, c); }
 static void line_v(float x, float y0, float y1, float w, Uint32 c) { top(x - w, y0 - w, x + w, y1 + w, 0, c); }
 static void door_plan(int v, int l, int x, int y)           /* the open door and the curve it makes */
@@ -1326,6 +1375,12 @@ static void plan_words(int l)
 {
     if (castle()) { castle_words(); return; }
     static const char *RN_[] = {"Stanza", "Soggiorno", "Camera", "Cucina", "Bagno", "Studio"};
+    static struct { float u, v, score; } memo[GX * GY];
+    static House seen;
+    static float seen_t;
+    static int seen_l;
+    int same = seen_t == T && seen_l == l && !memcmp(&seen, &ho, sizeof ho), nth = 0;
+    seen = ho; seen_t = T; seen_l = l;
     Uint8 done[GY][GX] = {{0}}, m[GY][GX];
     int x0 = GX, x1 = -1, y0 = GY, y1 = -1;
     char s[64];
@@ -1341,7 +1396,8 @@ static void plan_words(int l)
         snprintf(s, sizeof s, "%d m²", n);
         TTF_SizeUTF8(f15, RN_[best], &w1, NULL); TTF_SizeUTF8(f13, s, &w2, NULL);
         float ww = (SDL_max(w1, w2) + 8) / T, hh = 34 / T, bs = 1e9, bxx = x, byy = y;
-        for (float v = 0; v + hh <= GY; v += .25f) for (float u = 0; u + ww <= GX; u += .25f) {      /* the emptiest place in the room */
+        if (same) { bxx = memo[nth].u; byy = memo[nth].v; bs = memo[nth].score; }
+        else for (float v = 0; v + hh <= GY; v += .25f) for (float u = 0; u + ww <= GX; u += .25f) {      /* the emptiest place in the room */
             float sc = 0;
             for (int b = (int)v; b <= (int)(v + hh); b++) for (int a = (int)u; a <= (int)(u + ww); a++) if (b >= GY || a >= GX || !m[b][a]) sc += 50;
             for (int i = 0; i < ho.n; i++) {
@@ -1359,6 +1415,7 @@ static void plan_words(int l)
             sc += .1f * (fabsf(u + ww / 2 - cx / n) + fabsf(v + hh / 2 - cy / n));
             if (sc < bs) { bs = sc; bxx = u; byy = v; }
         }
+        memo[nth].u = bxx; memo[nth].v = byy; memo[nth++].score = bs;
         if (bs >= 50) { text(f13, s, VX + (int)(OX + (x + .5f) * T), VY + (int)(OY + (y + n / 2.f) * T) - 8, DARK, 1, 0); continue; }        /* very narrow room: only its size */
         int px = VX + (int)(OX + (bxx + ww / 2) * T), py = VY + (int)(OY + byy * T);
         text(f15, RN_[best], px, py - 1, DARK, 1, 0); text(f13, s, px, py + 16, DARK, 1, 0);
@@ -1390,7 +1447,7 @@ static void blank(int as_castle)
     memcpy(ho.tag, as_castle ? CTAG : TAG, 8);
     if (as_castle) { ho.ext[0] = 255; ho.cflag = 7; }       /* an older Architetto does not know castles: with this colour it says no */
     else { ho.ext[0] = 1; ho.ext[1] = 3; }
-    inhand = 0; *name = 0; lv = 0; turn = 0;
+    inhand = 0; *name = 0; lv = 0; turn = 0; zi[0] = zi[1] = 0;
     begin();
 }
 static void other_kind(void)                    /* after a house was opened instead of a castle, or the opposite */
@@ -1401,18 +1458,26 @@ static void other_kind(void)                    /* after a house was opened inst
 }
 
 static int empty(void) { if (ho.n) return 0; for (int y = 0; y <= GY; y++) for (int x = 0; x < GX; x++) if (ho.h[0][y][x] || (y < GY && (ho.cell[0][y][x] || ho.v[0][y][x] || (castle() && ho.v[1][y][x])))) return 0; return 1; }
+#define OLDNO 128                                /* added to a colour in the file: an older Architetto then says no */
+static void frame(int m);
 static int save(void)
 {
     if (saved || (!*name && empty())) return 1;
     static SDL_Surface *s;
     Uint32 t = SDL_GetTicks();
     if (!*name) free_name(name, sizeof name, castle() ? "Castello" : "Casa", "png");
+    static House copy;
+    int z = zi[1];
+    float x = vcx[1], y = vcy[1];
     ids = 0;
+    frame(1);
     render_model(2);
+    zi[1] = z; vcx[1] = x; vcy[1] = y;
     s = halve(s);
-    if (!save_work(s, name, &ho, sizeof ho, MARK)) { changed_at = SDL_GetTicks() + 20000; return 0; }
+    copy = ho; copy.ext[0] ^= OLDNO;
+    if (!save_work(s, name, &copy, sizeof copy, MARK)) { changed_at = SDL_GetTicks() + 20000; return 0; }
     printf("saved in %u ms\n", SDL_GetTicks() - t); fflush(stdout);
-    saved = 1;
+    saved = 1; fatto("casa");
     return 1;
 }
 #define FULL "Non riesco a salvare: forse il disco è pieno"
@@ -1429,23 +1494,43 @@ static int bad_castle(const House *h)
     for (int i = 0; !bad && i < h->n; i++) { const Piece *p = &h->it[i]; bad = p->type >= NKIND || p->level || p->rot > 3 || p->x + pw(p) > 2 * GX || p->y + pl(p) > 2 * GY; }
     return bad;
 }
+static int read_house(const char *n, House *h)
+{
+    static House1 o;
+    if (work_data(n, h, sizeof *h, MARK) && (!memcmp(h->tag, TAG, 8) || !memcmp(h->tag, CTAG, 8))) { h->ext[0] ^= OLDNO; return 1; }
+    int c = 0, k = work_data(n, &o, sizeof o, MARK);
+    if (k) c = !memcmp(o.tag, CTAG1, 8);
+    if (!k || (!c && memcmp(o.tag, TAG1, 8))) {             /* made before there were balconies */
+        memset(&o, 0, sizeof o);
+        if (!work_data(n, o.cell, sizeof o - OLDPART, MARK)) return 0;
+        for (int l = 0; l < 2; l++) o.shape[l] = o.roof[l] == 5 ? TERRACE : HIP;
+    }
+    const int dx = (GX - GX1) / 2, dy = (GY - GY1) / 2;
+    memset(h, 0, sizeof *h);
+    memcpy(h->tag, c ? CTAG : TAG, 8);
+    #define SAME(f) memcpy(&h->f, &o.f, sizeof o.f);
+    SAME(shape) SAME(dir) SAME(rail) SAME(ctop) SAME(cstone) SAME(croof) SAME(cflag) SAME(moat) SAME(ext) SAME(roof) SAME(n)
+    for (int l = 0; l < 2; l++) {
+        for (int y = 0; y < GY1; y++) for (int x = 0; x < GX1; x++) { h->cell[l][y + dy][x + dx] = o.cell[l][y][x]; h->paint[l][y + dy][x + dx] = o.paint[l][y][x]; if (!l) h->bal[y + dy][x + dx] = o.bal[y][x]; }
+        for (int y = 0; y <= GY1; y++) for (int x = 0; x < GX1; x++) h->h[l][y + dy][x + dx] = o.h[l][y][x];
+        for (int y = 0; y < GY1; y++) for (int x = 0; x <= GX1; x++) h->v[l][y + dy][x + dx] = o.v[l][y][x];
+    }
+    for (int i = 0; i < SDL_min(o.n, MAXIT); i++) { h->it[i] = o.it[i]; if (o.it[i].x > 2 * GX1 || o.it[i].y > 2 * GY1) return 0; h->it[i].x += 2 * dx; h->it[i].y += 2 * dy; }
+    return 1;
+}
 static int load(const char *n)
 {
     House h;
     int was = castle();
-    if (work_data(n, &h, sizeof h, MARK) && !memcmp(h.tag, CTAG, 8)) {
+    if (!read_house(n, &h)) return 0;
+    if (!memcmp(h.tag, CTAG, 8)) {
         if (bad_castle(&h)) return 0;
         ho = h; inhand = 0; lv = turn = 0;
         snprintf(name, sizeof name, "%s", n);
         begin();
         if (!was) other_kind();
+        frame(0); frame(1);
         return 1;
-    }
-    if (!work_data(n, &h, sizeof h, MARK) || memcmp(h.tag, TAG, 8)) {       /* made before there were balconies */
-        memset(&h, 0, sizeof h);
-        if (!work_data(n, h.cell, sizeof h - OLDPART, MARK)) return 0;
-        memcpy(h.tag, TAG, 8);
-        for (int l = 0; l < 2; l++) h.shape[l] = h.roof[l] == 5 ? TERRACE : HIP;
     }
     int bad = h.n > MAXIT || h.ext[0] >= NCOL || h.ext[1] >= NCOL || h.roof[0] >= NROOF || h.roof[1] >= NROOF || h.shape[0] >= NSHAPE || h.shape[1] >= NSHAPE || h.dir[0] > 3 || h.dir[1] > 3 || h.rail >= NRAIL;
     for (int i = 0; i < 2 * GY * GX; i++) bad |= (&h.cell[0][0][0])[i] > NFLOOR || (&h.paint[0][0][0])[i] >= NCOL;
@@ -1458,6 +1543,7 @@ static int load(const char *n)
     if (was) other_kind();
     lv = model ? 2 : 0; turn = 0;
     begin();
+    frame(0); frame(1);
     return 1;
 }
 static int is_house(const char *n) { return is_picture(n) && work_data(n, NULL, 0, MARK); }
@@ -1629,14 +1715,15 @@ static int nearest(float x, float y, int l, float reach, int *v, int *ex, int *e
 }
 
 /* ---------------------------------------------------------------- pointer to house */
-static int in_view(void) { return mx >= VX && my >= VY && mx < VX + VW && my < VY + VH; }
+static int in_view(void) { return (mx > VX + 96 || my < VY + VH - 48 || down) && mx >= VX && my >= VY && mx < VX + VW && my < VY + VH; }
 static int level_now(void) { return castle() ? 0 : tool == GIARDINO && lv == 2 ? 0 : SDL_min(lv, 1); }
 static void ground(int l, float *x, float *y)               /* metres on the floor of a level, not turned */
 {
     float px = mx - VX + .5f, py = my - VY + .5f;
-    if (!model) { *x = (px - 36) / 44; *y = (py - 36) / 44; return; }
+    if (!model) { plan_place(); *x = (px - OX) / T; *y = (py - OY) / T; return; }
+    model_place();
     int nx = turn & 1 ? GY : GX, ny = turn & 1 ? GX : GY;
-    float t = 48, ox = VW / 2 - (nx - ny) * t / 4, a = (px - ox) / (t / 2), b = (py - 138 + base(l) * t * .62f) / (t / 4), u = (a + b) / 2, v = (b - a) / 2;
+    float a = (px - OX) / (T / 2), b = (py - OY + base(l) * T * .62f) / (T / 4), u = (a + b) / 2, v = (b - a) / 2;
     for (int k = 0; k < turn; k++) { float q = u; u = v; v = nx - q; int n = nx; nx = ny; ny = n; }
     *x = u; *y = v;
 }
@@ -1721,6 +1808,65 @@ static void spin_piece(int by)
     remember();
 }
 static void place(Piece p);
+static int pan, pan_x, pan_y, panned;            /* the land is being dragged: 1 with the left button, 2 with the right one */
+static float pan_gx, pan_gy;
+/* ---------------------------------------------------------------- moving the view */
+static void keep_view(int m) { vcx[m] = SDL_clamp(vcx[m], 1.f, GX - 1.f); vcy[m] = SDL_clamp(vcy[m], 1.f, GY - 1.f); }
+static void frame(int m)                        /* as large as the whole work fits, seen from the middle of it */
+{
+    float x0 = GX, y0 = GY, x1 = 0, y1 = 0, hi = 0;
+    #define REACH(a, b, c, d) { x0 = SDL_min(x0, a); y0 = SDL_min(y0, b); x1 = SDL_max(x1, c); y1 = SDL_max(y1, d); }
+    for (int y = 0; y < GY; y++) for (int x = 0; x < GX; x++) {
+        if (ho.cell[0][y][x] || ho.bal[y][x]) { REACH(x, y, x + 1, y + 1) hi = SDL_max(hi, ho.cell[1][y][x] ? 5.f : 3.2f); }
+        if (castle() && x && y && node_at(x, y)) { REACH(x - 1, y - 1, x + 1, y + 1) hi = 4.8f; }
+    }
+    for (int i = 0; i < ho.n; i++) { Piece *p = &ho.it[i]; REACH(p->x / 2.f, p->y / 2.f, (p->x + pw(p)) / 2.f, (p->y + pl(p)) / 2.f) hi = SDL_max(hi, tall[p->type]); }
+    zi[m] = 0; vcx[m] = GX / 2.f; vcy[m] = GY / 2.f;
+    if (x1 <= x0) return;
+    vcx[m] = (x0 + x1) / 2; vcy[m] = (y0 + y1) / 2;
+    for (zi[m] = m ? 3 : 2; zi[m]; zi[m]--) {
+        if (!m) { plan_place(); if ((x1 - x0) * T < VW - 84 && (y1 - y0) * T < VH - 84) return; continue; }
+        float a0 = 1e9, b0 = 1e9, a1 = -1e9, b1 = -1e9;
+        model_place();
+        for (int k = 0; k < 8; k++) { float u = k & 1 ? x0 : x1, v = k & 2 ? y0 : y1; turn_point(&u, &v, turn); P2 p = at3(u, v, k & 4 ? hi : 0); a0 = SDL_min(a0, p.x / 2); a1 = SDL_max(a1, p.x / 2); b0 = SDL_min(b0, p.y / 2); b1 = SDL_max(b1, p.y / 2); }
+        if (a1 - a0 > VW - 16 || b1 - b0 > VH - 16) continue;
+        float u = vcx[m], v = vcy[m], a = (a0 + a1 - VW) / 2 / T, b = (b0 + b1 - VH) / T;
+        turn_point(&u, &v, turn); u += a + b; v += b - a; unturn_point(&u, &v, turn);
+        vcx[m] = u; vcy[m] = v;
+        return;
+    }
+}
+static void zoom_by(int d, int at_pointer)
+{
+    int m = model, n = SDL_clamp(zi[m] + d, 0, NZOOM - 1);
+    float x, y, x2, y2;
+    if (n == zi[m]) return;
+    if (!at_pointer) { int px = mx, py = my; mx = VX + VW / 2; my = VY + VH / 2; ground(0, &x, &y); mx = px; my = py; if (zi[m]) { x = vcx[m]; y = vcy[m]; } else { frame(m); x = vcx[m]; y = vcy[m]; } zi[m] = n; vcx[m] = x; vcy[m] = y; }
+    else { ground(0, &x, &y); if (!zi[m]) { vcx[m] = GX / 2.f; vcy[m] = GY / 2.f; } zi[m] = n; ground(0, &x2, &y2); vcx[m] += x - x2; vcy[m] += y - y2; }
+    keep_view(m);
+    dirty = 1;
+}
+static void pan_start(int how) { pan = how; pan_x = mx; pan_y = my; panned = 0; ground(0, &pan_gx, &pan_gy); }
+static void pan_move(void)
+{
+    float x, y;
+    if (hypot(mx - pan_x, my - pan_y) > 6) panned = 1;
+    if (!panned || !zi[model]) return;
+    ground(0, &x, &y);
+    vcx[model] += pan_gx - x; vcy[model] += pan_gy - y;
+    keep_view(model);
+    dirty = 1;
+}
+static void pan_key(int dx, int dy)
+{
+    float x = 0, y = 0, a, b;
+    int px = mx, py = my;
+    if (!zi[model]) return;
+    mx = my = 300; ground(0, &x, &y); mx += dx * 60; my += dy * 40; ground(0, &a, &b); mx = px; my = py;
+    vcx[model] += a - x; vcy[model] += b - y;
+    keep_view(model);
+    dirty = 1;
+}
 /* ---------------------------------------------------------------- building the castle */
 static int touches(const Piece *p, float x0, float y0, float x1, float y1) { return p->x / 2.f < x1 - .06f && (p->x + pw(p)) / 2.f > x0 + .06f && p->y / 2.f < y1 - .06f && (p->y + pl(p)) / 2.f > y0 + .06f; }
 static int on_walls(const Piece *p)
@@ -1780,12 +1926,12 @@ static int node_here(int *nx, int *ny)
 {
     float x, y, best = model ? 26 : .5f;
     int ok = 0;
-    if (!model) { x = (mx - VX + .5f - 36) / 44; y = (my - VY + .5f - 36) / 44; } else model_place();
+    if (!model) ground(0, &x, &y); else model_place();
     for (int j = 1; j < GY; j++) for (int i = 1; i < GX; i++) {
         float d = 1e9;
         if (!model) d = hypotf(x - i, y - j);
         else {
-            float a = i, b = j, hi = arms(i, j) || node_at(i, j) ? node_at(i, j) ? 2.2f : 1.1f : 0;
+            float a = i, b = j, hi = arms(i, j) || node_at(i, j) ? node_at(i, j) ? 3.1f : 1.4f : 0;
             turn_point(&a, &b, turn);
             for (float z = 0; z <= hi; z += .55f) { P2 p = at3(a, b, z); d = SDL_min(d, hypotf(p.x / 2 + VX - mx, p.y / 2 + VY - my)); }
             if (hi > 0) d *= .8f;
@@ -1807,8 +1953,9 @@ static const char *put_node(int x, int y, int n)    /* NULL, or why not */
 /* one straight wall, up to the next towers or gates: its two ends */
 static int wall_here(int *r)
 {
-    float x = (mx - VX + .5f - 36) / 44, y = (my - VY + .5f - 36) / 44;
+    float x, y;
     int v, i, j;
+    ground(0, &x, &y);
     if (model) { Uint32 q = what_is_here(); if (q >> 24 != ID_H && q >> 24 != ID_V) return 0; v = q >> 24 == ID_V; i = (q & 0xffff) % (GX + 1); j = (q & 0xffff) / (GX + 1); }
     else if (!nearest(x, y, 0, .3f, &v, &i, &j)) return 0;
     r[0] = r[2] = i; r[1] = r[3] = j;
@@ -1819,7 +1966,9 @@ static int wall_here(int *r)
 static int node_to_erase(int *x, int *y)        /* a gate or a tower right under the pointer */
 {
     if (model) { Uint32 q = what_is_here(); if (q >> 24 != ID_NODE) return 0; *x = (q & 0xffff) % (GX + 1); *y = (q & 0xffff) / (GX + 1); return 1; }
-    return node_here(x, y) && node_at(*x, *y) && node_at(*x, *y) != BARE && hypotf((mx - VX - 36) / 44.f - *x, (my - VY - 36) / 44.f - *y) < .45f;
+    float a, b;
+    ground(0, &a, &b);
+    return node_here(x, y) && node_at(*x, *y) && node_at(*x, *y) != BARE && hypotf(a - *x, b - *y) < .45f;
 }
 static void castle_click(void)
 {
@@ -1838,7 +1987,8 @@ static void castle_click(void)
     case MOBILI: case GIARDINO: place(candidate()); break;
     case SPOSTA:
         i = piece_here();
-        if (i < 0 && sel < 0) say(tool == SPOSTA ? "Clicca su un edificio o un personaggio" : "Premi Scegli per prendere una cosa");
+        if (i < 0 && zi[model]) pan_start(1);
+        else if (i < 0 && sel < 0) say(tool == SPOSTA ? "Clicca su un edificio o un personaggio" : "Premi Scegli per prendere una cosa");
         sel = grab = i;
         if (i >= 0) { down = 1; gx = mx; gy = my; }
         break;
@@ -1883,7 +2033,7 @@ static SDL_Surface *picture(int type, int r, int flat, float t, int *ax, int *ay
 {
     Piece p = {(Uint8)type, 0, 0, 0, (Uint8)r};
     float w = pw(&p) / 2.f, l = pl(&p) / 2.f;
-    iso = !flat; T = t; OX = VW / 2; OY = 200;
+    iso = !flat; T = t; OX = flat ? 24 : VW / 2 - (w - l) * T / 4; OY = flat ? 24 : VH - 24 - (w + l) * T / 4;
     if (flat) wipe((int)OX - 12, (int)OY - 12, (int)(OX + w * T) + 12, (int)(OY + l * T) + 12);
     else wipe((int)(OX - l * T / 2) - 30, (int)(OY - tall[type] * T * .62f) - 30, (int)(OX + w * T / 2) + 30, (int)(OY + (w + l) * T / 4) + 12);
     if (flat) draw_piece_plan(&p); else draw_piece(&p, 0);
@@ -1999,7 +2149,7 @@ static SDL_Surface *castle_pic(int k, int w, int h)
     else if (k < CP_GATE) tower(0, 0, k - CP_TOWER);
     else if (k < CP_PAIR) { gate(0, 0, 0, k - CP_GATE); }
     else if (k < CP_KEEP) tower(0, 0, T_CONE);
-    else for (int i = 0; i < NKIND; i++) if (KIND[i].make == (k == CP_KEEP ? palazzo : cavaliere)) draw_piece(&(Piece){(Uint8)i, 0, 0, 0, 0}, 0);
+    else for (int i = 0; i < NKIND; i++) if (KIND[i].make == (k == CP_KEEP ? palazzo : cavaliere)) { draw_piece(&(Piece){(Uint8)i, 0, 0, 0, 0}, 0); break; }
     if (s[k]) SDL_FreeSurface(s[k]);
     SDL_Surface *b = cut_out(NULL, NULL);
     s[k] = smaller(b, w, h); key_[k] = w;
@@ -2073,7 +2223,7 @@ static void panel(void)                         /* right side: what the tool nee
         words(inhand ? "Clicca dove vuoi metterlo." : k < 0 ? "Prendi una cosa dal menu." : menu ? "Giralo o trascinalo. Per un altro premi Scegli." : "Giralo con le frecce o trascinalo.", x + 48, y, 96);
         return;
     }
-    if (castle()) { if (tool == SPOSTA) words("Clicca una cosa per girarla, trascinala per spostarla.", x + 48, VY, 96); else if (tool == GOMMA) words("Clicca su un muro, una torre o una cosa per toglierla.", x + 48, VY, 96); else castle_panel(); return; }
+    if (castle()) { if (tool == SPOSTA) words(HELP[SPOSTA], x + 48, VY, 96); else if (tool == GOMMA) words("Clicca su un muro, una torre o una cosa per toglierla.", x + 48, VY, 96); else castle_panel(); return; }
     if (tool == TETTO) {
         int two = has_roof(0) && has_roof(1), y = VY;
         if (!has_roof(rsel)) rsel = !rsel;
@@ -2153,8 +2303,8 @@ static void overlay(void)                       /* what would happen with a clic
     ground(l, &x, &y);
     if (inhand || holding) {
         Piece p = candidate();
-        int key = p.type << 8 | (p.rot + (model ? turn : 0)) % 4 << 4 | model, ok = fits(&p);
-        if (key != sprite_key) { if (sprite) SDL_FreeSurface(sprite); sprite = picture(p.type, (p.rot + (model ? turn : 0)) % 4, !model, model ? 48 : 44, &spx, &spy); sprite_key = key; }
+        int key = p.type << 8 | (p.rot + (model ? turn : 0)) % 4 << 4 | model | zi[model] << 16, ok = fits(&p);
+        if (key != sprite_key) { if (sprite) SDL_FreeSurface(sprite); sprite = picture(p.type, (p.rot + (model ? turn : 0)) % 4, !model, T, &spx, &spy); sprite_key = key; }
         if (p.level == 3) { SDL_SetSurfaceAlphaMod(sprite, 110); put(sprite, scr, mx - sprite->w / 2, my - sprite->h / 2); SDL_SetClipRect(scr, NULL); return; }
         outline(p.x / 2.f, p.y / 2.f, (p.x + pw(&p)) / 2.f, (p.y + pl(&p)) / 2.f, height_code(&p), ok ? 0x34e07a : 0xff3b5c);
         /* the corner of the piece that is at the back of the picture */
@@ -2171,7 +2321,8 @@ static void overlay(void)                       /* what would happen with a clic
             outline(r[0] - .12f, r[1] - .12f, r[2] + .12f, r[3] + .12f, 0, 0x2f6df4);
             if (down && (r[2] > r[0] || r[3] > r[1])) {
                 if (r[2] > r[0] && r[3] > r[1]) { outline(r[0] + .12f, r[1] + .12f, r[2] - .12f, r[3] - .12f, 0, 0x2f6df4); snprintf(s, sizeof s, "%d × %d m", r[2] - r[0], r[3] - r[1]); } else snprintf(s, sizeof s, "%d m", r[2] - r[0] + r[3] - r[1]);
-                int px = VX + 36 + (r[0] + r[2]) * 22, py = VY + 36 + (r[1] + r[3]) * 22 + (r[3] == r[1] ? 28 : 0);
+                plan_place();
+                int px = VX + (int)(OX + (r[0] + r[2]) * T / 2), py = VY + (int)(OY + (r[1] + r[3]) * T / 2) + (r[3] == r[1] ? 28 : 0);
                 rbox(px - 40, py - 14, 80, 28, 14, 0x2f6df4); text(f15, s, px, py - 9, WHITE, 1, 0);
             }
         } else if (tool == CTORRI || tool == CPORTE) {
@@ -2187,7 +2338,7 @@ static void overlay(void)                       /* what would happen with a clic
         if (down) {
             int px, py;
             snprintf(s, sizeof s, "%d × %d m", abs(a - c) + 1, abs(b - d) + 1);
-            px = VX + (int)(36 + (a + c + 1) * 22); py = VY + (int)(36 + (b + d + 1) * 22);
+            plan_place(); px = VX + (int)(OX + (a + c + 1) * T / 2); py = VY + (int)(OY + (b + d + 1) * T / 2);
             rbox(px - 40, py - 14, 80, 28, 14, 0x2f6df4); text(f15, s, px, py - 9, WHITE, 1, 0);
         }
     } else if (tool == MURO && !model) {
@@ -2207,13 +2358,44 @@ static void thumb_page(void)
 {
     char p[1024];
     for (int i = 0; i < 8; i++) {
-        int k = page * 8 + i - 2;               /* the first cards are "Casa nuova" and "Castello nuovo" */
+        int k = opening == 2 ? i : page * 8 + i - 2;           /* the first cards are "Casa nuova" and "Castello nuovo" */
         SDL_FreeSurface(thumbs[i]); thumbs[i] = NULL;
         if (k < 0 || k >= nworks) continue;
         snprintf(p, sizeof p, "%s/%s", workdir, works[k].name);
         SDL_Surface *s = IMG_Load(p), *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
-        if (c) thumbs[i] = smaller(c, 156, 108);
+        if (c) thumbs[i] = opening == 2 ? smaller(c, 156, 76) : smaller(c, 156, 108);
         SDL_FreeSurface(s); SDL_FreeSurface(c);
+    }
+}
+static void draw_start(void)                    /* the first page: what to build, or one of the last works */
+{
+    static const char *NM[2] = {"Una casa", "Un castello"}, *SUB[2] = {"stanze, mobili, tetto e giardino", "mura, torri, fossato e cavalieri"};
+    static SDL_Surface *pic_[2];
+    char s[256];
+    if (!pic_[0]) { pic_[0] = pic("a_casa"); pic_[1] = pic("a_castello"); }
+    put(bg_plain, scr, 0, 0);
+    button(B_HOME, 20, 10, 1);
+    text(f28, "Che cosa vuoi costruire?", W / 2 + 40, 14, WHITE, 1, 0);
+    int y = nworks ? 70 : 118;
+    for (int i = 0; i < 2; i++) {
+        int x = 52 + i * 360;
+        if (is_hover()) rbox(x - 5, y - 5, 346, 258, 25, SUN);
+        rbox(x, y, 336, 248, 20, 0xffffff);
+        put(pic_[i], scr, x + 12, y + 12);
+        text(f20, NM[i], x + 168, y + 194, DARK, 1, 0); text(f15, SUB[i], x + 168, y + 219, DARK, 1, 320);
+        add(K_NEW, i, (SDL_Rect){x, y, 336, 248});
+    }
+    if (!nworks) return;
+    text(f18, "Oppure continua", 52, 330, WHITE, 0, 0);
+    if (nworks > 4) pill(628, 326, 120, 32, "Tutti", 0, K_BTN, B_APRI, 0x2f6df4);
+    for (int i = 0; i < 4 && i < nworks; i++) {
+        int x = 52 + i * 176;
+        rbox(x, 364, 168, 106, 14, is_hover() ? SUN : 0xffffff);
+        if (thumbs[i]) put(thumbs[i], scr, x + 84 - thumbs[i]->w / 2, 370);
+        snprintf(s, sizeof s, "%s", works[i].name);
+        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        text(f15, s, x + 84, 448, DARK, 1, 156);
+        add(K_WORK, i, (SDL_Rect){x, 364, 168, 106});
     }
 }
 static void draw_open(void)
@@ -2222,7 +2404,7 @@ static void draw_open(void)
     int pages = (nworks + 2 + 7) / 8;
     put(bg_plain, scr, 0, 0);
     button(B_INDIETRO, 20, 10, 1);
-    text(f28, "Case e castelli", 156, 14, WHITE, 0, 260);
+    text(f28, "Case e castelli", 204, 14, WHITE, 0, 260);
     if (pages > 1) {
         button(B_PRIMA, 600, 10, page > 0); button(B_DOPO, 736, 10, page + 1 < pages);
         snprintf(s, sizeof s, "%d di %d", page + 1, pages); text(f18, s, 690, 21, WHITE, 1, 0);
@@ -2246,11 +2428,10 @@ static void draw_open(void)
 }
 static void draw(void)
 {
-    char s[256];
     if (!(scr = SDL_GetWindowSurface(win))) return;
     nitems = 0;
     if (castle()) lv = 0;
-    if (opening) { draw_open(); draw_toast(W / 2, 424); SDL_UpdateWindowSurface(win); return; }
+    if (opening) { if (opening == 2) draw_start(); else draw_open(); draw_toast(W / 2, 424); SDL_UpdateWindowSurface(win); return; }
     if (dirty) {
         Uint32 t = SDL_GetTicks();
         ids = 0;
@@ -2262,12 +2443,9 @@ static void draw(void)
     }
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     button(B_HOME, 20, 10, 1);
-    snprintf(s, sizeof s, "%s", *name ? name : castle() ? "Castello" : "Casa nuova");
-    if (strrchr(s, '.')) *strrchr(s, '.') = 0;
-    text(*name && !castle() ? f20 : f15, s, 150, *name && !castle() ? 20 : 23, WHITE, 0, 86);
-    rbox(240, 10, 216, 44, 22, PLUM);
-    pill(243, 13, 105, 38, "Pianta", !model, K_MODE, 0, PLUM);
-    pill(348, 13, 105, 38, "Modello", model, K_MODE, 1, PLUM);
+    rbox(222, 10, 216, 44, 22, PLUM);
+    pill(225, 13, 105, 38, "Pianta", !model, K_MODE, 0, PLUM);
+    pill(330, 13, 105, 38, "Modello", model, K_MODE, 1, PLUM);
     button(B_ANNULLA, 466, 10, upos > ulow); button(B_RIFAI, 518, 10, upos < uhigh);
     button(B_APRI, 570, 10, 1); button(B_SALVA, 672, 10, 1);
     int n = castle() ? (int)SDL_arraysize(CPLAN) - model : (int)(model ? SDL_arraysize(INMODEL) : SDL_arraysize(INPLAN));
@@ -2282,18 +2460,24 @@ static void draw(void)
     }
     panel();
     put(view, scr, VX, VY);
-    if (!model) { plan_place(); plan_words(SDL_min(lv, 1)); }
+    if (!model) { SDL_Rect c = {VX, VY, VW, VH}; plan_place(); SDL_SetClipRect(scr, &c); plan_words(SDL_min(lv, 1)); SDL_SetClipRect(scr, NULL); }
     overlay();
     if (empty() && !down && !inhand) {
         const char *t = castle() ? model ? "Prima disegna le mura nella Pianta" : "Trascina qui per fare le mura" : model ? "Prima disegna la casa nella Pianta" : "Trascina qui per fare una stanza";
         rbox(VX + 112, VY + 150, 360, 60, 30, 0x2f6df4); text(f18, t, VX + VW / 2, VY + 169, WHITE, 1, 0);
-        if (!*name && !model && (tool == STANZA || tool == CMURA)) pill(VX + 182, VY + 296, 220, 40, castle() ? "Oppure una casa" : "Oppure un castello", 0, K_NEW, !castle(), PLUM);
     }
     static const char *LN[] = {"Piano 1", "Piano 2", "Tetto"};
     if (castle()) ;
     else if (model) for (int i = 2; i >= 0; i--) pill(VX + 10, VY + 10 + (2 - i) * 37, 82, 32, LN[i], lv == i, K_LEVEL, i, NIGHT);
     else for (int i = 0; i < 2; i++) pill(VX + 396 + i * 90, VY + VH - 0 - 1 * 34 + 4 - 2, 84, 30, LN[i], SDL_min(lv, 1) == i, K_LEVEL, i, PLUM);
     if (model) { if (is_hover()) disc(scr, VX + 545.5, VY + 361.5, 27, SUN); put(turn_pic, scr, VX + 522, VY + 338); add(K_TURN, 0, (SDL_Rect){VX + 520, VY + 336, 52, 52}); }
+    for (int i = 0; i < 2; i++) {               /* larger and smaller */
+        int cx = VX + 30 + i * 44, cy = VY + VH - 26, on = i ? zi[model] < NZOOM - 1 : zi[model] > 0;
+        disc(scr, cx - .5, cy - .5, 19, on && is_hover() ? MAUVE : PLUM);
+        box(scr, (SDL_Rect){cx - 8, cy - 2, 16, 4}, on ? 0xffffff : 0x8a68a8);
+        if (i) box(scr, (SDL_Rect){cx - 2, cy - 8, 4, 16}, on ? 0xffffff : 0x8a68a8);
+        add(on ? K_ZOOM : K_NONE, i ? 1 : -1, (SDL_Rect){cx - 21, cy - 21, 42, 42});
+    }
     if (picking && tool == TETTO) {
         SDL_Rect r = {VX + 22, VY + 76, 540, 234};
         box(scr, (SDL_Rect){VX, VY, VW, VH}, NIGHT);
@@ -2344,6 +2528,7 @@ static void set_mode(int m)
 {
     if (m == model) return;
     model = m; dirty = 1; picking = 0;
+    if (m) frame(1);
     if (castle()) { lv = 0; if (m && tool == CMURA) set_tool(SPOSTA); return; }
     if (!m && KIND[gkind].flags & ONROOF && tool == GIARDINO) inhand = 0;
     lv = m ? (lv == 1 ? 1 : 0) : SDL_min(lv, 1);
@@ -2411,7 +2596,8 @@ static void click_view(void)
         break; }
     case SPOSTA:
         i = piece_here();
-        if (i < 0 && sel < 0) say(tool == SPOSTA ? "Clicca su un mobile o una pianta" : "Premi Scegli per prendere una cosa");
+        if (i < 0 && zi[model]) pan_start(1);
+        else if (i < 0 && sel < 0) say(tool == SPOSTA ? "Clicca su un mobile o una pianta" : "Premi Scegli per prendere una cosa");
         sel = grab = i;                         /* a click chooses it, dragging moves it */
         if (i >= 0) { down = 1; gx = mx; gy = my; }
         break;
@@ -2449,6 +2635,7 @@ static void release(void)
         if (n) { tidy(); if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) remember(); }
     }
 }
+static void go_back(void) { picking = 0; opening = opening == 1 && !started ? 2 : 0; if (opening) { page = 0; thumb_page(); } }
 /* returns 0 to leave the app */
 static int press(int i)
 {
@@ -2484,7 +2671,7 @@ static int press(int i)
     case K_FLOOR: flo = it.arg + 1; break;
     case K_COLOR: col = it.arg; break;
     case K_ROOF: if (ho.roof[rsel] != it.arg) { ho.roof[rsel] = (Uint8)it.arg; remember(); } break;
-    case K_NEW: blank(it.arg); opening = 0; other_kind(); break;
+    case K_NEW: blank(it.arg); opening = 0; started = 1; other_kind(); break;
     case K_TOP: ctower = it.arg; break;
     case K_ALLTOP:
         ho.ctop = (Uint8)ctower;
@@ -2501,15 +2688,16 @@ static int press(int i)
         break; }
     case K_PAIR: { const Uint8 *p = PAIR[it.arg]; ho.cstone = p[0]; ho.croof = p[1]; ho.cflag = p[2]; if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) remember(); break; }
     case K_PART: cpart = it.arg; break;
+    case K_ZOOM: zoom_by(it.arg, 0); break;
     case K_CCOL: { Uint8 *c = cpart == 0 ? &ho.cstone : cpart == 1 ? &ho.croof : &ho.cflag; if (*c != it.arg) { *c = (Uint8)it.arg; remember(); } break; }
-    case K_WORK: if (load(works[it.arg].name)) opening = 0; else say("Non riesco ad aprire questo lavoro"); break;
+    case K_WORK: if (load(works[it.arg].name)) { opening = 0; started = 1; } else say("Non riesco ad aprire questo lavoro"); break;
     case K_BTN: switch (it.arg) {
         case B_HOME: if (save()) return 0; say(FULL); break;
         case B_ANNULLA: step(-1); break;
         case B_RIFAI: step(1); break;
         case B_APRI: if (!save()) { say(FULL); break; } load_works(is_house); page = 0; opening = 1; toast_end = 0; thumb_page(); break;
         case B_SALVA: if (!*name && empty()) say(castle() ? "Prima disegna le mura!" : "Prima disegna una stanza!"); else say(save() ? castle() ? "Salvato in I miei lavori" : "Salvata in I miei lavori" : FULL); break;
-        case B_INDIETRO: opening = 0; break;
+        case B_INDIETRO: go_back(); break;
         case B_PRIMA: page--; thumb_page(); break;
         case B_DOPO: page++; thumb_page(); break;
     } break;
@@ -2523,9 +2711,14 @@ static int key(SDL_KeyboardEvent *k)
     int b = -1, ctrl = k->keysym.mod & KMOD_CTRL;
     if (kit_key(k)) return 1;
     if (s == SDLK_r && !ctrl && !k->repeat) { turn_one(); return 1; }
-    if (down) return 1;
-    if (s == SDLK_ESCAPE && !k->repeat) { if (picking || opening) { picking = opening = 0; return 1; } if (inhand || sel >= 0) { inhand = 0; sel = -1; return 1; } b = B_HOME; }
-    if (picking || opening) return 1;
+    if (down || pan) return 1;
+    if (!picking && !opening) {
+        if (s == SDLK_LEFT || s == SDLK_RIGHT || s == SDLK_UP || s == SDLK_DOWN) { pan_key((s == SDLK_RIGHT) - (s == SDLK_LEFT), (s == SDLK_DOWN) - (s == SDLK_UP)); return 1; }
+        if (s == SDLK_PLUS || s == SDLK_KP_PLUS) { zoom_by(1, 0); return 1; }
+        if (s == SDLK_MINUS || s == SDLK_KP_MINUS) { zoom_by(-1, 0); return 1; }
+    }
+    if (s == SDLK_ESCAPE && !k->repeat) { if (picking || opening == 1) { go_back(); return 1; } if (inhand || sel >= 0) { inhand = 0; sel = -1; return 1; } b = B_HOME; }
+    if (picking || (opening && b < 0)) return 1;
     if (ctrl && s == SDLK_z) b = k->keysym.mod & KMOD_SHIFT ? B_RIFAI : B_ANNULLA;
     if (ctrl && s == SDLK_y) b = B_RIFAI;
     if (ctrl && s == SDLK_s) b = B_SALVA;
@@ -2540,10 +2733,40 @@ static int at(int x, int y)
     return -1;
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (opening == 2) {
+        aiuto_say("Disegna una casa o un castello visto dall’alto, poi guardalo costruito.");
+        aiuto_item(K_WORK, -1, "Continua uno degli ultimi lavori.");
+    } else if (opening) aiuto_say("Clicca un lavoro per riaprirlo e continuarlo.");
+    else if (picking) {
+        aiuto_say(tool == TETTO ? "Scegli la forma del tetto." : "Scegli che cosa mettere, poi clicca dove lo vuoi.");
+        aiuto_item(K_TAB, -1, "Le cose sono divise per tipo.");
+    } else {
+        aiuto_area(222, 10, 216, 44, "Pianta: vista dall’alto, come disegna un architetto. Modello: la costruzione finita.");
+        if (castle()) {
+            aiuto_item(K_TOOL, CMURA, "Trascina sul foglio per fare le mura. Le torri vengono agli angoli.");
+            aiuto_item(K_TOOL, CPORTE, "Metti la porta e il ponte.");
+            aiuto_item(K_TOOL, CFOSSATO, "Scava il fossato intorno alle mura.");
+        } else if (!model) {
+            aiuto_item(K_TOOL, STANZA, "Trascina sul foglio per fare una stanza. Un quadretto è largo un metro.");
+            aiuto_item(K_TOOL, PORTA, "Metti le porte e le finestre cliccando sui muri.");
+        }
+        aiuto_item(K_TOOL, MOBILI, castle() ? "Case, torri e tende: scegli qui a destra, poi clicca dove le vuoi." : "Mobili e oggetti: scegli qui a destra, poi clicca dove li vuoi.");
+        aiuto_item(K_TOOL, SPOSTA, "Sposta: clicca una cosa per sceglierla, trascinala o girala.");
+        if (!castle()) aiuto_item(K_LEVEL, -1, "Il piano che stai guardando.");
+        aiuto_item(K_TURN, -1, "Gira intorno alla costruzione.");
+        aiuto_item(K_ZOOM, -1, "Più grande o più piccolo.");
+        aiuto_item(K_BTN, B_SALVA, "Salva mette il lavoro in I miei lavori. Succede anche da solo quando esci.");
+    }
+}
+
 int main(void)
 {
     char s[40];
     kit_start("Architetto");
+    aiuto_tell = help_tips;
     f13 = font("Rubik-Bold", 13);
     make_pieces();
     for (int i = 0; i < CMURA; i++) icon[i] = pic(ICON[i]);
@@ -2551,7 +2774,7 @@ int main(void)
     card = pic("card"); card_f = pic("card_f"); bg_plain = pic("bg_plain"); turn_pic = pic("a_gira"); spin[0] = pic("a_sinistra"); spin[1] = pic("a_destra");
     blank(0);
     load_works(is_house);
-    if (nworks) load(works[0].name);            /* go on with the last house */
+    opening = 2; thumb_page();
     printf("architetto ready after %u ms\n", SDL_GetTicks()); fflush(stdout);
     draw();
     int seen = -1;
@@ -2565,6 +2788,7 @@ int main(void)
             case SDL_MOUSEMOTION: {
                 mx = ev.motion.x; my = ev.motion.y;
                 if (down && moving() && !holding && hypot(mx - gx, my - gy) > 7) { held = ho.it[grab]; holding = 1; sel = -1; remove_piece(grab); dirty = again = 1; }
+                if (pan) { pan_move(); again = 1; break; }
                 int h = down ? hover : at(mx, my), now = 0;
                 if (h != hover) { hover = h; again = 1; }
                 if (!opening && !picking && (in_view() || down)) {          /* redraw only when the pointer reaches a new square */
@@ -2576,13 +2800,16 @@ int main(void)
                 break; }
             case SDL_MOUSEBUTTONDOWN:
                 mx = ev.button.x; my = ev.button.y;
-                if (ev.button.button == SDL_BUTTON_RIGHT) { turn_one(); again = 1; break; }
+                if (pan) break;
+                if (ev.button.button == SDL_BUTTON_RIGHT) { if (in_view() && !picking && !opening && !down) pan_start(2); else turn_one(); again = 1; break; }
                 if (ev.button.button != SDL_BUTTON_LEFT || down) break;
                 if (at(mx, my) < 0 && in_view() && !picking && !opening) click_view();
                 else { if (!press(at(mx, my))) return 0; hover = -1; draw(); hover = at(mx, my); }
                 again = 1;
                 break;
-            case SDL_MOUSEBUTTONUP: mx = ev.button.x; my = ev.button.y; if (ev.button.button == SDL_BUTTON_LEFT) { release(); again = 1; } break;
+            case SDL_MOUSEWHEEL: if (!opening && !picking && in_view() && !down && !pan && ev.wheel.y) { zoom_by(ev.wheel.y > 0 ? 1 : -1, 1); again = 1; } break;
+            case SDL_MOUSEBUTTONUP: mx = ev.button.x; my = ev.button.y;
+                if (pan) { if (ev.button.button != (pan == 2 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT)) break; if (pan == 2 && !panned) turn_one(); pan = 0; again = 1; break; } if (ev.button.button == SDL_BUTTON_LEFT) { release(); again = 1; } break;
         } while (SDL_PollEvent(&ev));
         if (toast_end && SDL_TICKS_PASSED(SDL_GetTicks(), toast_end)) { toast_end = 0; again = 1; }
         if (!saved && !down && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 8000)) { if (!save()) say(FULL); again = 1; }

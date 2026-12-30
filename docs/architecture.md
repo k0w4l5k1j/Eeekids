@@ -17,9 +17,12 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 |---|---|
 | `launcher.c` | Home, planets, *I miei lavori*, USB copy, phone screens, time limits |
 | `kit.h` | What all apps share: window, pictures, text, messages, safe saving |
-| `disegno.c`, `architetto.c`, `tastiera.c`, `meteoriti.c`, `italia.c`, `scacchi.c`, `sistema.c`, `corpo.c`, `mondo.c` | The apps |
+| `disegno.c`, `architetto.c`, `robot.c` and so on | The apps, one file each, some with a `.h` file for their texts and levels |
+| `aiuto.h` | The **?** button and its explanations |
+| `suoni.h` | Short sounds, computed when they are needed |
+| `missioni.c`, `premi.h` | The daily missions and the sticker album, and how an app says that something was finished |
 | `VERSION` | Name of the last version, such as `0.1.0` |
-| `apps.conf` | Which app is on which planet |
+| `apps.conf` | Which app is on which planet, and the line that describes it |
 | `eee-usb` | Finds a USB stick and copies works to it |
 | `eee-parents`, `parents/index.html` | The [parents' page](parents-page.md) |
 | `eee-update`, `eee-guard`, `units/` | [Updates](updates.md), and going back when one fails |
@@ -45,7 +48,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 
 ## How works are saved
 
-Every work is a normal PNG picture, so it opens on any computer. Apps that need more, such as the rooms of a house or the notes of a song, add their own data after the end of the picture, closed by an eight-letter mark. The file is written under a temporary name and swapped at the end, so a power cut can't ruin a work that was already saved.
+Every work is a normal PNG picture, so it opens on any computer. Apps that need more, such as the rooms of a house the notes of a song or the sheets of a film, add their own data after the end of the picture, closed by an eight-letter mark. The file is written under a temporary name and swapped at the end, so a power cut can't ruin a work that was already saved.
 
 ## What the child's account may do
 

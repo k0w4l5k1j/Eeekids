@@ -1,6 +1,6 @@
 # Updates
 
-> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 runs there, and 0.1.1 was accepted. That 0.1.1, 0.2.0 and 0.3.0 run there is not confirmed yet.
+> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 runs there, and 0.1.1 was accepted. That 0.1.1 and later versions run there is not confirmed yet.
 
 The maintainer changes something, tries it in the virtual machine, and publishes it as a release here on GitHub. The Eee PC finds it over the home Wi-Fi.
 
@@ -25,7 +25,7 @@ The Eee PC tries up to four times, then keeps the version it has and tries again
 | `FIRMA` | `latest.json` and its signature don't match. Just after a release this can happen for a minute, while GitHub puts the new files in place |
 | `PACCHETTO` | The package doesn't match its checksum |
 | `FILE` | A file is missing or is not as expected |
-| `SPAZIO` | The card is too full |
+| `SPAZIO` | The card is too full. The update to 0.4.1 needs about 171 MB free |
 | `PROGRAMMI` | A program doesn't find its libraries on this system |
 
 A code that comes back every time is for the maintainer. The report that parents can download has the details.

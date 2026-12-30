@@ -10,10 +10,12 @@ Updated on 30 December 2026. "Virtual screen" means a program running on a 64-bi
 | Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
 | Corpo umano, castles in Architetto (0.2.0) | yes | no result noted yet | not yet |
 | Mondo (0.3.0) | yes, every game and continent | not yet | not yet |
+| The 16 new apps, *Missioni* and the **?** button (0.4.1) | yes, started from the launcher as 32-bit programs, and used with random clicks and memory checks | the update was installed and started; no result app by app yet | not yet |
+| New parts of Architetto, Disegno, Scacchi, Mondo and the launcher (0.4.1) | yes | the update was installed and started; no result one by one yet | not yet |
 | New parents' page (0.3.0) | desktop Chrome and simulated Wi-Fi | not yet | not yet; no real iPhone or Android tried |
 | Parents' page up to 0.2.0 | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057` and 0.1.1 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet. 0.2.0 and 0.3.0 are published and their checksums are right, but they are not confirmed there |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057`, 0.1.1 and 0.4.1 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet. 0.2.0, 0.3.0 and 0.4.1 are published and their checksums are right, but they are not confirmed there |
 
 The apps and the phone page were tried on the Eee PC with version `202612291919`, from before 0.1.0. Version 0.1.0 also runs there, but its new parts have not been reported on one by one:
 
@@ -34,6 +36,13 @@ New in 0.1.1, installed in the virtual machine but not reported on one by one:
 New in 0.2.0, tried only on a virtual screen: castles in *Architetto*, and *Corpo umano*. How the heartbeat sounds has not been checked on speakers.
 
 Also new in 0.2.0, tried only in simulations: trying again after a bad download, and the codes for updates that don't arrive.
+
+New in 0.4.1, still to be checked on the Eee PC:
+
+- **Speed.** On a virtual screen slowed down to the processor speed measured on the Eee PC, apps started in 0.8 to 3.3 seconds and used 13 to 31 MB. The slowest drawing was the race in *Tabelline*.
+- **Sound.** Nobody has heard the new sounds, songs and rhythms on real speakers, and the volume keys were never tried on a real machine.
+- **How hard the games are.** No child has tried the new ones yet, so the levels are a guess.
+- **The update.** Going straight from 0.3.0 to 0.4.1 worked in a simulated system with a test key, and so did going back to 0.3.0 when the new version was broken on purpose. Parents' settings, works and game progress stayed. It has not been tried with a real download from GitHub.
 
 ## Measured on the real Eee PC
 

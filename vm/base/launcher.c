@@ -19,6 +19,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "premi.h"
+#include "aiuto.h"
+
 #define W 800
 #define H 480
 #define MAXAPP 5
@@ -27,10 +30,10 @@
 
 enum { HOME, PLANET, WORKS, PHONE, TIMEUP };
 enum { B_LAVORI, B_SPEGNI, B_HOME, B_SI, B_NO, B_COPIA, B_PRIMA, B_DOPO, B_TELEFONO, B_USB, B_RETE, B_SPEGNIRETE, B_GENITORI, NBTN };
-enum { K_PLANET, K_APP, K_CARD, K_BTN };
+enum { K_PLANET, K_APP, K_CARD, K_BTN, K_LAST, K_DAILY };
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
-typedef struct { char icon[32], name[64], cmd[256]; SDL_Surface *pic; int ready; } App;
+typedef struct { char icon[32], name[64], cmd[256], what[80]; SDL_Surface *pic, *small; int ready, fresh; } App;
 typedef struct { char *name; time_t when; int sel; } Work;
 typedef struct { SDL_Surface *pic; int cx, cy, y, dim; } Sprite;     /* cx,cy: centre; y: offset last drawn */
 
@@ -119,13 +122,19 @@ static void text(TTF_Font *f, const char *str, int x, int y, SDL_Color c, int al
     SDL_FreeSurface(t);
 }
 
-static void disc(SDL_Surface *to, int cx, int cy, int r, Uint32 rgb)
+static void disc(SDL_Surface *to, int cx, int cy, int r, Uint32 rgb)       /* with soft edges; every surface here has 32 bits a pixel */
 {
     Uint32 c = SDL_MapRGB(to->format, rgb >> 16, (rgb >> 8) & 255, rgb & 255);
-    for (int y = SDL_max(0, cy - r); y <= SDL_min(H - 1, cy + r); y++) {
-        int h = (int)sqrt((double)r * r - (double)(y - cy) * (y - cy));
-        SDL_Rect q = {cx - h, y, 2 * h + 1, 1};
-        SDL_FillRect(to, &q, c);
+    for (int y = SDL_max(0, cy - r - 1); y <= SDL_min(to->h - 1, cy + r + 1); y++) {
+        Uint32 *o = (Uint32 *)((Uint8 *)to->pixels + y * to->pitch);
+        double dy = (double)(y - cy) * (y - cy), out = (r + .5) * (r + .5), in = r ? (r - .5) * (r - .5) : 0;
+        for (int x = SDL_max(0, cx - r - 1); x <= SDL_min(to->w - 1, cx + r + 1); x++) {
+            double d = (double)(x - cx) * (x - cx) + dy;
+            if (d <= in) { o[x] = c; continue; }
+            if (d >= out) continue;
+            unsigned k = (unsigned)((r + .5 - sqrt(d)) * 256);
+            o[x] = ((((o[x] & 0xff00ff) * (256 - k) + (c & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((o[x] & 0xff00) * (256 - k) + (c & 0xff00) * k) >> 8) & 0xff00) | (c & 0xff000000);
+        }
     }
 }
 
@@ -145,28 +154,87 @@ static int hidden(const char *icon)
     return strstr(all, k) != NULL;
 }
 
+/* the programs that were opened at least once; the others say "Nuovo!" */
+static char seen[600] = "";
+static void seen_path(char *p, size_t n) { const char *h = getenv("HOME"); snprintf(p, n, "%s/.provati", h ? h : "/tmp"); }
+static void load_seen(void)
+{
+    char p[600];
+    seen_path(p, sizeof p);
+    FILE *f = fopen(p, "r");
+    size_t n = f ? fread(seen, 1, sizeof seen - 1, f) : 0;
+    if (f) fclose(f);
+    seen[n] = 0;
+    if (!n) strcpy(seen, "|disegno|casa|meteoriti|sistema|corpo|italia|mondo|tastiera|scacchi|");      /* there before this label was */
+}
+static int was_seen(const char *icon) { char w[40]; snprintf(w, sizeof w, "|%s|", icon); return strstr(seen, w) != NULL; }
+static void now_seen(const char *icon)
+{
+    char p[600];
+    size_t n = strlen(seen);
+    if (was_seen(icon) || n + strlen(icon) + 2 > sizeof seen) return;
+    snprintf(seen + n, sizeof seen - n, "%s|", icon);
+    seen_path(p, sizeof p);
+    FILE *f = fopen(p, "w");
+    if (f) { fputs(seen, f); fclose(f); }
+}
+/* the program that was open last: one click on the first screen goes back to it */
+static char last_app[32];
+static void last_path(char *p, size_t n) { const char *h = getenv("HOME"); snprintf(p, n, "%s/.ultimo", h ? h : "/tmp"); }
+static void load_last(void)
+{
+    char p[600];
+    last_path(p, sizeof p);
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    if (!fgets(last_app, sizeof last_app, f)) *last_app = 0;
+    last_app[strcspn(last_app, "\r\n")] = 0;
+    fclose(f);
+}
+static void now_last(const char *icon)
+{
+    char p[600];
+    if (!strcmp(icon, last_app)) return;
+    snprintf(last_app, sizeof last_app, "%s", icon);
+    last_path(p, sizeof p);
+    FILE *f = fopen(p, "w");
+    if (f) { fputs(last_app, f); fclose(f); }
+}
+static App *find_last(int *planet_no)                       /* NULL when there is none, or the parents have hidden it */
+{
+    for (int i = 0; i < 6; i++) for (int k = 0; k < napp[i]; k++) if (*last_app && apps[i][k].ready && !strcmp(apps[i][k].icon, last_app)) { *planet_no = i * MAXAPP + k; return &apps[i][k]; }
+    return NULL;
+}
 static void load_apps(void)
 {
     char p[600], line[512];
-    for (int i = 0; i < 6; i++) for (; napp[i]; napp[i]--) if (apps[i][napp[i] - 1].pic) SDL_FreeSurface(apps[i][napp[i] - 1].pic);
+    if (!*seen) load_seen();
+    for (int i = 0; i < 6; i++) for (; napp[i]; napp[i]--) { App *a = &apps[i][napp[i] - 1]; SDL_FreeSurface(a->pic); SDL_FreeSurface(a->small); a->pic = a->small = NULL; }
     snprintf(p, sizeof p, "%s/apps.conf", dir);
     FILE *f = fopen(p, "r");
+    App *last = NULL;
     while (f && fgets(line, sizeof line, f)) {
         char *v[4], *s = line;
         int i;
         line[strcspn(line, "\r\n")] = 0;
-        if (*line == '#') continue;
+        if (*line == '#') {                                 /* "#=picture|words": what one does in the program of the line above */
+            char *q = strchr(line, '|');
+            if (line[1] == '=' && q && last && (*q = 0, !strcmp(line + 2, last->icon))) snprintf(last->what, sizeof last->what, "%s", q + 1);
+            continue;
+        }
         for (i = 0; i < 4 && s; i++) v[i] = strsep(&s, i < 3 ? "|" : "");
         if (i < 4) continue;
         int pl = atoi(v[0]);
         if (pl < 0 || pl > 5 || napp[pl] == MAXAPP || hidden(v[1])) continue;
-        App *a = &apps[pl][napp[pl]++];
+        App *a = last = &apps[pl][napp[pl]++];
         char pn[64], exe[256];
         snprintf(a->icon, sizeof a->icon, "%s", v[1]);
         snprintf(a->name, sizeof a->name, "%s", v[2]);
         snprintf(a->cmd, sizeof a->cmd, "%s", v[3]);
+        *a->what = 0;
         snprintf(exe, sizeof exe, "%.*s", (int)strcspn(a->cmd, " "), a->cmd);
         a->ready = *exe && !access(exe, X_OK);
+        a->fresh = a->ready && !was_seen(a->icon);
         snprintf(pn, sizeof pn, "moon_%s", a->icon);
         a->pic = pic(pn, 0);
     }
@@ -409,6 +477,15 @@ static void start_copy(void)
 }
 
 /* ---------------------------------------------------------------- drawing */
+static void round_box(SDL_Rect q, int r, Uint32 c)
+{
+    disc(base, q.x + r, q.y + r, r, c); disc(base, q.x + q.w - r - 1, q.y + r, r, c);
+    disc(base, q.x + r, q.y + q.h - r - 1, r, c); disc(base, q.x + q.w - r - 1, q.y + q.h - r - 1, r, c);
+    Uint32 p = SDL_MapRGB(base->format, c >> 16, (c >> 8) & 255, c & 255);
+    SDL_FillRect(base, &(SDL_Rect){q.x + r, q.y, q.w - 2 * r, q.h}, p);
+    SDL_FillRect(base, &(SDL_Rect){q.x, q.y + r, q.w, q.h - 2 * r}, p);
+}
+
 static void put_button(int id, int x, int y)
 {
     int f = nitems == focus;
@@ -448,17 +525,68 @@ static void top_bar(const char *title, int x)
     text(f20, s, right, 20, WHITE, 2, 0);
 }
 
+static void shrink(SDL_Surface *a, SDL_Surface *b)         /* the mean of the pixels under each new one, see-through ones count less */
+{
+    SDL_LockSurface(a); SDL_LockSurface(b);
+    for (int y = 0; y < b->h; y++) for (int x = 0; x < b->w; x++) {
+        unsigned n = 0, al = 0, c[3] = {0};
+        for (int v = y * a->h / b->h; v < (y + 1) * a->h / b->h; v++) for (int u = x * a->w / b->w; u < (x + 1) * a->w / b->w; u++, n++) {
+            Uint8 p[4];
+            SDL_GetRGBA(((Uint32 *)((Uint8 *)a->pixels + v * a->pitch))[u], a->format, &p[0], &p[1], &p[2], &p[3]);
+            al += p[3]; for (int i = 0; i < 3; i++) c[i] += p[i] * p[3];
+        }
+        ((Uint32 *)((Uint8 *)b->pixels + y * b->pitch))[x] = SDL_MapRGBA(b->format, (Uint8)(al ? c[0] / al : 0), (Uint8)(al ? c[1] / al : 0), (Uint8)(al ? c[2] / al : 0), (Uint8)(n ? al / n : 0));
+    }
+    SDL_UnlockSurface(a); SDL_UnlockSurface(b);
+}
+
 static void base_home(void)
 {
     put(bg_home, base, 0, 0);
     for (int i = 0; i < 6; i++) {
-        text(f20, PNAME[i], PPOS[i].x, PPOS[i].y + 68, WHITE, 1, 0);
+        int fresh = 0, w = 0, w2 = 0;
+        for (int k = 0; k < napp[i]; k++) fresh |= apps[i][k].fresh;
+        if (fresh) {
+            TTF_SizeUTF8(f20, PNAME[i], &w, NULL); TTF_SizeUTF8(f16, "Nuovo!", &w2, NULL);
+            text(f20, PNAME[i], PPOS[i].x - (w + 8 + w2) / 2, PPOS[i].y + 68, WHITE, 0, 0);
+            text(f16, "Nuovo!", PPOS[i].x - (w + 8 + w2) / 2 + w + 8, PPOS[i].y + 71, YELLOW, 0, 0);
+        } else text(f20, PNAME[i], PPOS[i].x, PPOS[i].y + 68, WHITE, 1, 0);
         add(K_PLANET, i, (SDL_Rect){PPOS[i].x - 64, PPOS[i].y - 64, 128, 158});
         spr[nspr++] = (Sprite){planet[i], PPOS[i].x, PPOS[i].y, 99, 0};
     }
     put_button(B_LAVORI, 20, 424);
     put_button(B_SPEGNI, 654, 424);
-    top_bar("Scegli un pianeta", 20);
+    int no, w;
+    char daily[600];
+    snprintf(daily, sizeof daily, "%s/missioni", dir);
+    if (!access(daily, X_OK)) {                             /* three small missions a day and the sticker album */
+        SDL_Rect r = {202, 424, 128, 44};
+        if (nitems == focus) { round_box((SDL_Rect){r.x - 6, r.y - 6, r.w + 12, r.h + 12}, 27, 0xffd45c); round_box((SDL_Rect){r.x - 2, r.y - 2, r.w + 4, r.h + 4}, 23, 0x35104f); }
+        round_box(r, 21, 0xffffff);
+        text(f18, "Missioni", r.x + r.w / 2, 435, DARK, 1, 0);
+        int gifts = premi_buste();
+        if (gifts) {                                        /* envelopes to open */
+            char q[8];
+            snprintf(q, sizeof q, gifts > 9 ? "9+" : "%d", gifts);
+            disc(base, r.x + r.w - 8, r.y + 1, 13, 0x35104f); disc(base, r.x + r.w - 8, r.y + 1, 11, 0xff7a8c);
+            text(f15, q, r.x + r.w - 8, r.y - 8, DARK, 1, 0);
+        }
+        add(K_DAILY, 0, r);
+    }
+    App *l = find_last(&no);
+    if (l) {                                                /* comes after the others: their numbers are used in go() and key() */
+        char q[90];
+        snprintf(q, sizeof q, "Torna a %s", l->name);
+        TTF_SizeUTF8(f18, q, &w, NULL);
+        w = SDL_min(w, 224) + 70;
+        SDL_Rect r = {(access(daily, X_OK) ? 423 : 492) - w / 2, 424, w, 44}, to = {r.x + 8, 426, 40, 40};
+        if (nitems == focus) { round_box((SDL_Rect){r.x - 6, r.y - 6, r.w + 12, r.h + 12}, 27, 0xffffff); round_box((SDL_Rect){r.x - 2, r.y - 2, r.w + 4, r.h + 4}, 23, 0x35104f); }
+        round_box(r, 21, 0xffd45c);
+        if (l->pic) { SDL_SetSurfaceAlphaMod(l->pic, 255); if (!l->small && (l->small = SDL_CreateRGBSurfaceWithFormat(0, 40, 40, 32, l->pic->format->format))) shrink(l->pic, l->small); if (l->small) SDL_BlitSurface(l->small, NULL, base, &to); }
+        text(f18, q, r.x + 54, 435, DARK, 0, 224);
+        add(K_LAST, no, r);
+    }
+    top_bar("Scegli un pianeta", 76);
 }
 
 static void base_planet(void)
@@ -480,12 +608,24 @@ static void base_planet(void)
         disc(base, p.x, p.y, 64, 0x35104f);
         text(f20, a->name, p.x, p.y + 68, a->ready ? WHITE : LILAC, 1, 0);
         if (!a->ready) text(f15, "in arrivo", p.x, p.y + 92, LILAC, 1, 0);
+        else if (a->fresh) text(f16, "Nuovo!", p.x, p.y + 91, YELLOW, 1, 0);
         add(K_APP, i, (SDL_Rect){p.x - 64, p.y - 64, 128, 158});
         spr[nspr++] = (Sprite){a->pic, p.x, p.y, 99, !a->ready};
     }
+    if (!n) {
+        text(f28, "Questo pianeta riposa", W / 2, 118, WHITE, 1, 0);
+        text(f18, "Ora i suoi programmi sono nascosti.", W / 2, 164, LILAC, 1, 0);
+        text(f18, "Prova un altro pianeta!", W / 2, 192, LILAC, 1, 0);
+    }
     put_button(B_HOME, 20, 10);
+    if (focus >= 0 && focus < n && *apps[cur][focus].what && apps[cur][focus].ready) {        /* what one does there */
+        int w;
+        TTF_SizeUTF8(f16, apps[cur][focus].what, &w, NULL);
+        round_box((SDL_Rect){W / 2 - w / 2 - 18, 432, w + 36, 36}, 17, 0x35104f);
+        text(f16, apps[cur][focus].what, W / 2, 440, WHITE, 1, 0);
+    }
     snprintf(s, sizeof s, "Pianeta %s", PNAME[cur]);
-    top_bar(s, 156);
+    top_bar(s, 200);
 }
 
 static void base_works(void)
@@ -532,16 +672,7 @@ static void base_works(void)
     text(f20, a, 500, 373, DARK, 0, 264);
     text(f16, b, 500, 404, DARK, 0, 264);
     put_button(B_HOME, 20, 10);
-    top_bar("I miei lavori", 156);
-}
-
-static void round_box(SDL_Rect q, int r, Uint32 c)
-{
-    disc(base, q.x + r, q.y + r, r, c); disc(base, q.x + q.w - r - 1, q.y + r, r, c);
-    disc(base, q.x + r, q.y + q.h - r - 1, r, c); disc(base, q.x + q.w - r - 1, q.y + q.h - r - 1, r, c);
-    Uint32 p = SDL_MapRGB(base->format, c >> 16, (c >> 8) & 255, c & 255);
-    SDL_FillRect(base, &(SDL_Rect){q.x + r, q.y, q.w - 2 * r, q.h}, p);
-    SDL_FillRect(base, &(SDL_Rect){q.x, q.y + r, q.w, q.h - 2 * r}, p);
+    top_bar("I miei lavori", 200);
 }
 
 /* whole pixels for every dot, so any phone can read it */
@@ -602,7 +733,7 @@ static void base_phone(void)
         text(f28, bad ? ph.v[0] : *ph.v[0] ? ph.v[0] : "Un momento...", W / 2, 200, WHITE, 1, 760);
         text(f18, bad ? "Prova a spegnere e riaccendere il computer." : "Ci vuole meno di un minuto.", W / 2, 246, LILAC, 1, 0);
     }
-    top_bar(off ? "Aggiornamento" : "Collega un telefono", off ? 20 : own ? 224 : 156);
+    top_bar(off ? "Aggiornamento" : "Collega un telefono", off ? 20 : own ? 270 : 200);
 }
 
 static void base_timeup(void)
@@ -652,6 +783,37 @@ static void draw_dialog(void)
     put_button(B_SI, 210, 266);
     put_button(B_NO, 420, 266);
     base = b;
+}
+
+static int busy;                                /* flying, opening, switching off: no "?" */
+static void help_tips(void)
+{
+    aiuto_x = screen == HOME ? 20 : screen == PHONE && !strcmp(ph.kind, "own") ? 216 : 146;
+    if (busy || asking) return;
+    if (screen == HOME) {
+        aiuto_say("Da qui parte tutto. Ogni pianeta raccoglie i programmi su un argomento.");
+        aiuto_area(170, 102, 236, 170, "Clicca un pianeta per scoprire che cosa contiene. La scritta \"Nuovo!\" dice che c’è un programma che non hai ancora provato.");
+        aiuto_item(K_LAST, -1, "Con un clic torni all’ultimo programma che hai usato.");
+        aiuto_item(K_DAILY, -1, "Tre missioni al giorno, facoltative: ognuna ti regala un adesivo per l’album.");
+        aiuto_item(K_BTN, B_LAVORI, "Qui ritrovi tutto quello che hai salvato: disegni, case, film, canzoni…");
+        aiuto_item(K_BTN, B_SPEGNI, "Quando hai finito, spegni sempre da qui.");
+        aiuto_say("Con il mouse clicchi. Con la tastiera scegli con le frecce e apri con Invio; Esc torna indietro.\nIn ogni programma il punto di domanda, o il tasto F1, ti spiega come si usa.");
+    } else if (screen == PLANET) {
+        aiuto_say("Ogni luna è un programma. Clicca per aprirlo.");
+        if (napp[cur]) aiuto_area(220, 428, 360, 44, "Porta il mouse su una luna: qui leggi che cosa si fa.");
+        aiuto_item(K_BTN, B_HOME, "Torna agli altri pianeti.");
+    } else if (screen == WORKS) {
+        aiuto_say(nworks ? "Qui ci sono i lavori che hai salvato, dal più nuovo. Per continuarne uno, apri il programma con cui l’hai fatto e clicca Apri." : "Qui compariranno i lavori che salvi nei programmi.");
+        aiuto_item(K_CARD, -1, "Clicca i lavori che vuoi copiare: compare un segno. Clicca ancora per toglierlo.");
+        aiuto_item(K_BTN, B_DOPO, "Se sono tanti, qui giri pagina.");
+        aiuto_area(408, 350, 368, 108, "Per copiarli: inserisci una chiavetta USB, scegli i lavori, poi clicca qui. Togli la chiavetta solo quando ha finito.");
+        aiuto_item(K_BTN, B_TELEFONO, "Per i genitori: con il telefono vedono e scaricano i lavori e cambiano le impostazioni.");
+    } else if (screen == PHONE && (!strcmp(ph.kind, "own") || !strcmp(ph.kind, "home"))) {
+        aiuto_say("Questa pagina è per i genitori. Il telefono si collega a questo computer per vedere i lavori e cambiare le impostazioni.");
+        aiuto_area(24, 72, 368, 328, "Aprite la fotocamera del telefono e inquadrate questo codice. Poi toccate la scritta che compare.");
+        if (!strcmp(ph.kind, "home")) { aiuto_area(418, 78, 362, 194, "Il telefono deve usare lo stesso Wi-Fi di casa, quello con questo nome."); aiuto_item(K_BTN, B_RETE, "Se non funziona, il computer crea una rete Wi-Fi solo sua."); }
+        else { aiuto_area(418, 198, 362, 124, "Se la pagina non si apre da sola, provate così."); aiuto_item(K_BTN, B_SPEGNIRETE, "Quando avete finito, uscite da qui: la rete si spegne."); }
+    }
 }
 
 static void draw(void)
@@ -761,7 +923,9 @@ static int phone_poll(void)
 static double ease(double x) { return x < .5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2; }
 
 /* the chosen planet grows and becomes the ground (dir 1), or goes back to its place (dir -1) */
-static void fly(int p, int way)
+static void fly_there(int p, int way);
+static void fly(int p, int way) { busy = 1; fly_there(p, way); busy = 0; }
+static void fly_there(int p, int way)
 {
     Uint32 t0 = SDL_GetTicks(), len = way > 0 ? 450 : 330, t;
     int frames = 0;
@@ -833,14 +997,23 @@ static void tell_time(int left)
     SDL_UpdateWindowSurface(note);
 }
 
-static void run(const char *cmd)
+static void run_it(const char *cmd, App *a);
+static void run(const char *cmd, App *a) { busy = 1; run_it(cmd, a); busy = 0; }
+static void run_it(const char *cmd, App *a)
 {
+    char title[90] = "Sto aprendo…";
     put(bg_sky, base, 0, 0);
-    text(f28, "Sto aprendo...", W / 2, 220, WHITE, 1, 0);
+    if (a) {
+        snprintf(title, sizeof title, "Sto aprendo %s…", a->name);
+        disc(base, W / 2, 180, 64, 0x35104f);
+        if (a->pic) { SDL_SetSurfaceAlphaMod(a->pic, 255); put(a->pic, base, W / 2 - 60, 120); }
+        text(f18, a->what, W / 2, 304, LILAC, 1, 0);
+    }
+    text(f28, title, W / 2, a ? 260 : 220, WHITE, 1, 0);
     SDL_BlitSurface(base, NULL, scr, NULL);
     SDL_UpdateWindowSurface(win);
     pid_t p = fork();
-    if (!p) { setsid(); char c[600]; snprintf(c, sizeof c, "exec %s", cmd); execl("/bin/sh", "sh", "-c", c, (char *)NULL); _exit(127); }
+    if (!p) { setsid(); setenv("EEE_HIDE", rules.hide, 1); char c[600]; snprintf(c, sizeof c, "exec %s", cmd); execl("/bin/sh", "sh", "-c", c, (char *)NULL); _exit(127); }
     int st = 0, warned = 0, evening;
     Uint32 asked = 0, next = SDL_GetTicks() + 5000, hide = 0;       /* the program covers a message that comes too early */
     SDL_Event e;
@@ -873,12 +1046,14 @@ static void run(const char *cmd)
 
 static void power_off(void)
 {
+    busy = 1;
     put(bg_sky, base, 0, 0);
     text(f28, "Ciao, a presto!", W / 2, 215, WHITE, 1, 0);
     SDL_BlitSurface(base, NULL, scr, NULL);
     SDL_UpdateWindowSurface(win);
     if (system(getenv("EEE_USB") ? "true" : "sudo -n /usr/bin/systemctl poweroff")) say("Non riesco a spegnere");
     else SDL_Delay(getenv("EEE_USB") ? 300 : 20000);
+    busy = 0;
 }
 
 static void shake(int i)
@@ -895,17 +1070,27 @@ static void shake(int i)
     spr[i].cx = cx;
 }
 
+static void open_app(App *a) { App b = *a; now_seen(a->icon); now_last(a->icon); a->fresh = 0; run(b.cmd, a); }
+static void from_missions(void)                             /* a mission may have started a program: it counts as opened */
+{
+    int no;
+    load_last();
+    App *a = find_last(&no);
+    if (a) { now_seen(a->icon); a->fresh = 0; }
+}
 static void press(int i)
 {
     if (i < 0 || i >= nitems) return;
     Item it = items[i];
     focus = i;
-    if (it.kind == K_PLANET) { cur = it.arg; fly(cur, 1); screen = PLANET; focus = 0; toast_end = 0; }
+    if (it.kind == K_DAILY) { char c[600]; snprintf(c, sizeof c, "%s/missioni", dir); run(c, NULL); from_missions(); }
+    else if (it.kind == K_PLANET) { cur = it.arg; fly(cur, 1); screen = PLANET; focus = 0; toast_end = 0; }
     else if (it.kind == K_APP) {
         App *a = &apps[cur][it.arg];
-        if (a->ready) run(a->cmd);
+        if (a->ready) { open_app(a); }
         else { shake(i); say("Questo programma arriva presto!"); }
-    } else if (it.kind == K_CARD) {
+    } else if (it.kind == K_LAST) open_app(&apps[it.arg / MAXAPP][it.arg % MAXAPP]);
+    else if (it.kind == K_CARD) {
         if (copying) return;
         works[it.arg].sel ^= 1;
         usb_title = NULL;
@@ -949,10 +1134,15 @@ static int at(int x, int y)
 static void key(SDL_KeyboardEvent *k)
 {
     SDL_Keycode s = k->keysym.sym;
+    int v = k->keysym.scancode == SDL_SCANCODE_VOLUMEUP ? 1 : k->keysym.scancode == SDL_SCANCODE_VOLUMEDOWN ? 2 : k->keysym.scancode == SDL_SCANCODE_MUTE || k->keysym.scancode == SDL_SCANCODE_AUDIOMUTE ? 3 : 0;
+    if (v) {                                    /* the volume keys of the keyboard; amixer goes on by itself, nothing waits for it */
+        if (!(v == 3 && k->repeat) && system(v == 1 ? "amixer -q sset Master 5%+ unmute 2>/dev/null &" : v == 2 ? "amixer -q sset Master 5%- 2>/dev/null &" : "amixer -q sset Master toggle 2>/dev/null &")) { }
+        return;
+    }
     if ((k->keysym.mod & KMOD_CTRL) && (k->keysym.mod & KMOD_ALT)) {
         if (k->repeat) return;
         if (s == SDLK_a && system("sudo -n /usr/local/lib/eee/admin-console")) { }      /* hidden admin exit */
-        if (s == SDLK_p) { char c[600]; snprintf(c, sizeof c, "%s/eee-test", dir); run(c); }    /* hardware test page */
+        if (s == SDLK_p) { char c[600]; snprintf(c, sizeof c, "%s/eee-test", dir); run(c, NULL); }    /* hardware test page */
         return;
     }
     switch (s) {
@@ -1009,9 +1199,11 @@ int main(void)
     ring = pic("ring", 1); battery = pic("battery", 1); card = pic("card", 1); card_f = pic("card_f", 1);
     tick = pic("tick", 1); dialog = pic("dialog", 1);
     signal(SIGPIPE, SIG_IGN);
+    aiuto_init(win, f28, f20, f18, "Spazio"); aiuto_tell = help_tips; aiuto_quiet = 60000;
     rules.night = -1;
     read_rules();
     read_used();
+    load_last();
     load_apps();
     usb_sig = blocks();
     printf("launcher ready after %u ms\n", SDL_GetTicks());

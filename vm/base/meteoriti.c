@@ -1,6 +1,8 @@
 /* Meteoriti: a sum to solve, some rocks with possible results, and a ship that must shoot the right one.
    Only the small parts of the window that move are drawn again, so a slow computer is enough. */
 #include "kit.h"
+#include "suoni.h"
+#include "premi.h"
 
 #define TOP 62                                  /* the header is above, the sky below */
 #define LAND 292                                /* centre of a rock when it reaches the ship */
@@ -22,7 +24,8 @@ enum { FX_BOOM, FX_PUFF, FX_TEXT };
 enum { FALLING, RIGHT, WRONG, WAIT };          /* what the sum on show is doing */
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
-typedef struct { int op, a, b, ans; } Sum;
+#define NLV 4                                   /* Esperto: the number that is missing, 56 : ? = 8 */
+typedef struct { int op, a, b, ans, hide, r; } Sum;            /* hide: the answer is b, and r the result that is written */
 typedef struct { int n; double x, y; int rock; SDL_Surface *body; } Meteor;
 typedef struct { double x, y; } Shot;
 typedef struct { int kind; double t, x, y; SDL_Surface *s; } Fx;
@@ -31,16 +34,16 @@ static const char *BTN[NBTN] = {"b_esci", "meteoriti_b_pausa", "meteoriti_b_gioc
 static const char *OPIC[5] = {"piu", "meno", "per", "diviso", "misto"};
 static const char *ONAME[5] = {"Più", "Meno", "Per", "Diviso", "Misto"};
 static const char *SIGN[4] = {"+", "−", "×", ":"};
-static const char *LNAME[3] = {"Facile", "Medio", "Difficile"};
-static const char *EXAMPLE[5][3] = {{"14 + 8", "47 + 36", "285 + 140"}, {"23 − 7", "82 − 45", "340 − 125"}, {"5 × 4", "7 × 8", "16 × 7"}, {"20 : 4", "56 : 7", "112 : 7"}, {"un po’ di tutto", "un po’ di tutto", "un po’ di tutto"}};
-static const double FALL[4][3] = {{10, 13, 20}, {11, 14, 22}, {10, 11, 18}, {10, 11, 18}};    /* seconds to come down in the first wave */
+static const char *LNAME[NLV] = {"Facile", "Medio", "Difficile", "Esperto"};
+static const char *EXAMPLE[5][NLV] = {{"14 + 8", "47 + 36", "285 + 140", "36 + ? = 90"}, {"23 − 7", "82 − 45", "340 − 125", "74 − ? = 39"}, {"5 × 4", "7 × 8", "16 × 7", "8 × ? = 96"}, {"20 : 4", "56 : 7", "112 : 7", "96 : ? = 8"}, {"un po’ di tutto", "un po’ di tutto", "un po’ di tutto", "un po’ di tutto"}};
+static const double FALL[4][NLV] = {{10, 13, 20, 20}, {11, 14, 22, 22}, {10, 11, 18, 18}, {10, 11, 18, 18}};    /* seconds to come down in the first wave */
 
 static SDL_Surface *btn[NBTN][2], *opic[5], *carta[3], *livello[3], *rock[3], *flame[2], *boom[4], *ship_pic[2], *shot_pic, *heart[2], *lives_bar, *sum_bar[3], *panel, *dialog, *bg_plain, *fondo;
 static SDL_Surface *bg;                         /* everything that stands still, in the format of the window */
 static TTF_Font *f40, *f34, *f24;
 static Item items[16];
 static int nitems, hover = -1, mode;
-static int op, level, record[5][3];
+static int op, level, record[5][NLV];
 static Meteor me[MAXM];
 static Shot shots[MAXS];
 static Sum now_sum;
@@ -64,8 +67,17 @@ static int between(int a, int b) { return a + rand() % (b - a + 1); }
 
 static Sum make_sum(int o, int l)
 {
+    if (l == 3) {                               /* the second number is missing */
+        Sum s = {o == 4 ? rand() % 4 : o, 0, 0, 0, 1, 0};
+        if (s.op == 0) { s.a = between(18, 160); s.b = between(13, 95); s.r = s.a + s.b; }
+        else if (s.op == 1) { s.a = between(45, 220); s.b = between(12, SDL_min(s.a - 8, 95)); s.r = s.a - s.b; }
+        else if (s.op == 2) { s.a = between(3, 12); s.b = between(6, 15); s.r = s.a * s.b; }
+        else { s.r = between(3, 12); s.b = between(3, 12); s.a = s.r * s.b; }
+        s.ans = s.b;
+        return s;
+    }
     static const int EASY[5] = {2, 3, 4, 5, 10};
-    Sum s = {o == 4 ? rand() % 4 : o, 0, 0, 0};
+    Sum s = {o == 4 ? rand() % 4 : o, 0, 0, 0, 0, 0};
     if (s.op == 0) {
         s.a = l == 0 ? between(3, 20) : l == 1 ? between(11, 79) : between(110, 480);
         s.b = l == 0 ? between(2, 12) : l == 1 ? between(6, 99 - s.a) : between(15, 190);
@@ -103,6 +115,7 @@ static int results(Sum s, int *v, int want)
     for (int tries = 0; n < want; tries++) {
         int d = rand() % 2 ? 1 : -1, x;
         if (tries > 60) x = s.ans + between(1, 12);
+        else if (s.hide) x = s.ans + d * (s.op < 2 && n == 1 ? 10 : between(1, 3));
         else if (s.op == 2) x = rand() % 5 == 0 ? s.ans + 10 * d : rand() % 2 ? (s.a + d) * s.b : s.a * (s.b + d);
         else if (s.op == 3) x = s.ans + d * between(1, 2);
         else if (n == 1 && s.ans > 12) x = s.ans + 10 * d;         /* same last digit: looking at that alone is not enough */
@@ -115,7 +128,8 @@ static int results(Sum s, int *v, int want)
 }
 static void sum_text(char *t, size_t n, Sum s, int whole)
 {
-    if (whole) snprintf(t, n, "%d %s %d = %d", s.a, SIGN[s.op], s.b, s.ans);
+    if (s.hide) { if (whole) snprintf(t, n, "%d %s %d = %d", s.a, SIGN[s.op], s.b, s.r); else snprintf(t, n, "%d %s ? = %d", s.a, SIGN[s.op], s.r); }
+    else if (whole) snprintf(t, n, "%d %s %d = %d", s.a, SIGN[s.op], s.b, s.ans);
     else snprintf(t, n, "%d %s %d", s.a, SIGN[s.op], s.b);
 }
 
@@ -124,13 +138,14 @@ static void record_path(char *p, size_t n, const char *x) { const char *h = gete
 static void load_records(void)
 {
     char p[600];
-    int o, l, v[15], n = 0;
+    int o, l, v[21] = {0}, n = 0;
     record_path(p, sizeof p, "");
     FILE *f = fopen(p, "r");
     if (!f) return;
     if (fscanf(f, "%d %d", &o, &l) == 2 && o >= 0 && o < 5 && l >= 0 && l < 3) {
-        while (n < 15 && fscanf(f, "%d", &v[n]) == 1 && v[n] >= 0) n++;
-        if (n == 15) { op = o; level = l; memcpy(record, v, sizeof v); }
+        while (n < 21 && fscanf(f, "%d", &v[n]) == 1 && v[n] >= 0) n++;
+        if (n < 21 || v[15] > 3) memset(v + 15, 0, 6 * sizeof *v);       /* written before there was Esperto */
+        if (n >= 15) { op = o; level = v[15] == 3 ? 3 : l; for (int i = 0; i < 15; i++) record[i / 3][i % 3] = v[i]; for (int i = 0; i < 5; i++) record[i][3] = v[16 + i]; }
     }
     fclose(f);
 }
@@ -140,8 +155,10 @@ static void save_records(void)
     record_path(p, sizeof p, ""); record_path(t, sizeof t, ".tmp");
     FILE *f = fopen(t, "w");
     if (!f) { fprintf(stderr, "records not saved\n"); return; }
-    fprintf(f, "%d %d", op, level);
+    fprintf(f, "%d %d", op, SDL_min(level, 2));
     for (int i = 0; i < 15; i++) fprintf(f, " %d", record[i / 3][i % 3]);
+    fprintf(f, " %d", level);                   /* the fourth level comes after what earlier versions read */
+    for (int i = 0; i < 5; i++) fprintf(f, " %d", record[i][3]);
     fprintf(f, "\n");
     int ok = !fflush(f) && !fsync(fileno(f));
     ok = !fclose(f) && ok;
@@ -201,15 +218,16 @@ static void still_header(void)
     SDL_BlitSurface(fondo, &r, scr, &(SDL_Rect){0, 0, 0, 0});
     nitems = 0;
     button(B_INDIETRO, 20, 10);
-    button(B_PAUSA, 150, 10);
+    button(B_PAUSA, 200, 10);
     snprintf(s, sizeof s, "Ondata %d", wave);
-    text(f20, s, 292, 20, WHITE, 0, 0);
+    text(f20, s, 330, 20, WHITE, 0, 0);
     int m = SDL_min(5, 1 + combo / 5);
-    if (m > 1) { snprintf(s, sizeof s, "Serie ×%d", m); text(f20, s, 470, 20, (SDL_Color){255, 212, 92, 255}, 1, 0); }
+    if (m > 1) { snprintf(s, sizeof s, "Serie ×%d", m); text(f20, s, 508, 20, (SDL_Color){255, 212, 92, 255}, 1, 0); }
     snprintf(s, sizeof s, "Punti %d", score);
     text(f24, s, 780, 17, WHITE, 2, 0);
     mark(0, r);
 }
+static int hidden;                              /* while the "?" is open the sum isn't shown: it must not give time to think */
 static void still_bar(void)                     /* lives and sum */
 {
     char s[80];
@@ -223,7 +241,8 @@ static void still_bar(void)                     /* lives and sum */
     if (state != WAIT) {
         put(sum_bar[state], scr, 520, BAR);
         sum_text(s, sizeof s, now_sum, state != FALLING);
-        if (state == FALLING) strcat(s, " = ?");
+        if (state == FALLING && !now_sum.hide) strcat(s, " = ?");
+        if (hidden) snprintf(s, sizeof s, "?");
         TTF_Font *f = f34;
         int w = 0, h = 0;
         TTF_SizeUTF8(f, s, &w, &h);
@@ -234,15 +253,32 @@ static void still_bar(void)                     /* lives and sum */
     mark(0, r);
 }
 static void on_bg(void (*f)(void)) { SDL_Surface *k = scr; scr = bg; f(); scr = k; }
+static void hide_sum(void)
+{
+    if (mode != PLAY || !(scr = SDL_GetWindowSurface(win))) return;
+    hidden = 1; on_bg(still_bar); hidden = 0;
+    SDL_BlitSurface(bg, &(SDL_Rect){500, BAR, 300, 60}, scr, &(SDL_Rect){500, BAR, 0, 0});
+    on_bg(still_bar);
+}
 static void still_all(void) { put(fondo, scr, 0, 0); still_header(); still_bar(); mark(0, (SDL_Rect){0, 0, W, H}); }
 
+static SDL_Surface *narrow(SDL_Surface *s, int w)            /* the two ends of a wide button, closer together */
+{
+    SDL_Surface *d = s ? SDL_CreateRGBSurfaceWithFormat(0, w, s->h, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
+    if (!d) return s;
+    SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+    SDL_BlitSurface(s, &(SDL_Rect){0, 0, w / 2, s->h}, d, NULL);
+    SDL_BlitSurface(s, &(SDL_Rect){s->w - (w - w / 2), 0, w - w / 2, s->h}, d, &(SDL_Rect){w / 2, 0, 0, 0});
+    SDL_FreeSurface(s);
+    return d;
+}
 static void draw_menu(void)
 {
     char s[80];
     put(bg_plain, scr, 0, 0);
     nitems = 0;
     button(B_HOME, 20, 10);
-    text(f28, "Meteoriti", 154, 14, WHITE, 0, 0);
+    text(f28, "Meteoriti", 204, 14, WHITE, 0, 0);
     text(f18, "Colpisci il meteorite con il risultato giusto!", W / 2, 72, WHITE, 1, 0);
     for (int i = 0; i < 5; i++) {
         int x = 28 + i * 152, y = 108;
@@ -251,12 +287,12 @@ static void draw_menu(void)
         text(f20, ONAME[i], x + 68, y + 110, WHITE, 1, 0);
         add(K_OP, i, (SDL_Rect){x, y, 136, 150});
     }
-    for (int i = 0; i < 3; i++) {
-        int x = 78 + i * 222, y = 282, on = i == level;
+    for (int i = 0; i < NLV; i++) {
+        int x = 28 + i * 190, y = 282, on = i == level;
         put(livello[on ? 2 : hover == nitems], scr, x, y);
-        text(f20, LNAME[i], x + 100, y + 7, on ? DARK : WHITE, 1, 0);
-        text(f16, EXAMPLE[op][i], x + 100, y + 33, on ? DARK : LILAC, 1, 0);
-        add(K_LEVEL, i, (SDL_Rect){x, y, 200, 60});
+        text(f20, LNAME[i], x + 87, y + 7, on ? DARK : WHITE, 1, 0);
+        text(f16, EXAMPLE[op][i], x + 87, y + 33, on ? DARK : LILAC, 1, 0);
+        add(K_LEVEL, i, (SDL_Rect){x, y, 174, 60});
     }
     if (record[op][level]) snprintf(s, sizeof s, "Il tuo record: %d punti", record[op][level]);
     else snprintf(s, sizeof s, "Qui non hai ancora un record");
@@ -268,7 +304,7 @@ static void draw_pause(void)
     put(bg, scr, 0, 0);                         /* without the rocks: a pause is not for counting */
     nitems = 0;
     button(B_INDIETRO, 20, 10);
-    add(K_BTN, B_CONTINUA, (SDL_Rect){150, 10, 112, 44});
+    add(K_BTN, B_CONTINUA, (SDL_Rect){200, 10, 112, 44});
     put(dialog, scr, 170, 100);
     text(f28, "Pausa", W / 2, 130, WHITE, 1, 0);
     text(f18, "I meteoriti ti aspettano.", W / 2, 180, WHITE, 1, 0);
@@ -363,6 +399,8 @@ static double slower(void)
 static void begin_wave(void)
 {
     char s[60];
+    if (wave == 1) fatto_bene("meteoriti", level >= 2);
+    if (wave) suono(SU_STAR);
     wave++;
     left = 8;
     int more = wave > 1 && lives < 3;
@@ -388,7 +426,7 @@ static void begin(void)
 static void next_sum(void)
 {
     char t[40];
-    int v[MAXM], n = level == 2 ? 4 : 3, wide = 640 / (n - 1);
+    int v[MAXM], n = level >= 2 ? 4 : 3, wide = 640 / (n - 1);
     choose_sum(&now_sum);
     recent[nrecent++ % 8] = now_sum;
     spawned++; left--;
@@ -417,6 +455,7 @@ static void good(int i)
     char s[20];
     Meteor *m = &me[i];
     int pts = (10 + SDL_max(0, SDL_min(10, (int)(12 * (LAND - m->y) / (LAND - 62))))) * SDL_min(5, 1 + combo / 5);
+    suono(SU_BOOM);
     score += pts; combo++; killed++;
     snprintf(s, sizeof s, "+%d", pts);
     effect(FX_BOOM, m->x, SDL_max(TOP + 30, m->y), NULL);
@@ -434,6 +473,7 @@ static void bad(int i, int came_down)
     effect(FX_BOOM, came_down ? ship : me[i].x, came_down ? NOSE + 30 : SDL_max(TOP + 30, me[i].y), NULL);
     drop(i);
     clear_rocks();
+    suono(SU_BAD);
     lives--; combo = 0;
     for (int k = 0; k < nmissed; k++) known |= same(missed[k], now_sum);
     if (!known && nmissed < 6) missed[nmissed++] = now_sum;
@@ -448,11 +488,13 @@ static void shoot(void)
     if (state != FALLING || nshots == MAXS || now < last_shot + .25) return;
     shots[nshots++] = (Shot){ship, NOSE - 8};
     last_shot = now;
+    suono(SU_SHOT);
 }
 static void finish(void)
 {
     if (times) { printf("meteoriti: %u pictures, %.1f ms each, slowest %u ms\n", f_n, f_n ? (double)f_sum / f_n : 0, f_max); fflush(stdout); }
     keep_score();
+    suono(newrecord ? SU_WIN : SU_LOSE);
     clear_sky();
     mode = END; hover = -1; ended_at = SDL_GetTicks();
     draw();
@@ -545,17 +587,36 @@ static int key(SDL_KeyboardEvent *k)
     if (enter) return press_btn(B_GIOCA);
     if (s == SDLK_RIGHT) op = (op + 1) % 5;
     else if (s == SDLK_LEFT) op = (op + 4) % 5;
-    else if (s == SDLK_UP) level = (level + 2) % 3;
-    else if (s == SDLK_DOWN) level = (level + 1) % 3;
+    else if (s == SDLK_UP) level = (level + NLV - 1) % NLV;
+    else if (s == SDLK_DOWN) level = (level + 1) % NLV;
     else return 1;
     draw();
     return 1;
+}
+
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == MENU) {
+        aiuto_say("Sei il pilota di un’astronave. Colpisci il meteorite con il risultato giusto.");
+        aiuto_item(K_OP, -1, "Scegli quali conti allenare.");
+        aiuto_item(K_LEVEL, -1, "Facile ha numeri piccoli e meteoriti lenti. In Esperto devi trovare il numero che manca.");
+        aiuto_item(K_BTN, B_GIOCA, "Pronto? Si parte!");
+    } else if (mode == PLAY) {
+        aiuto_area(520, BAR, 260, 60, "Prima leggi il conto qui.");
+        aiuto_say("Poi spostati sotto il meteorite con il risultato: usa le frecce o il mouse.");
+        aiuto_say("Spara con la barra spaziatrice o con un clic.");
+        aiuto_area(20, BAR, 230, 60, "Se colpisci quello sbagliato, o se arriva a terra, perdi un cuore.");
+        aiuto_area(320, 10, 470, 44, "Tante risposte giuste di fila fanno crescere la serie: ogni colpo vale di più.");
+    } else if (mode == PAUSE) aiuto_say("La partita è ferma. Continua quando vuoi, oppure cambia gioco.");
+    else aiuto_say("Qui vedi i punti e i conti da ripassare. Ogni ondata è un po’ più veloce della precedente.");
 }
 
 int main(void)
 {
     char s[60];
     kit_start("Meteoriti");
+    aiuto_tell = help_tips; aiuto_before = hide_sum;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     f40 = font("Rubik-Bold", 40); f34 = font("Rubik-Bold", 34); f24 = font("Rubik-Bold", 24);
@@ -564,7 +625,7 @@ int main(void)
     static const char *ST[3] = {"", "_h", "_on"};
     for (int i = 0; i < 3; i++) {
         snprintf(s, sizeof s, "meteoriti_carta%s", ST[i]); carta[i] = pic(s);
-        snprintf(s, sizeof s, "meteoriti_livello%s", ST[i]); livello[i] = pic(s);
+        snprintf(s, sizeof s, "meteoriti_livello%s", ST[i]); livello[i] = narrow(pic(s), 174);
         snprintf(s, sizeof s, "meteoriti_roccia%d", i); rock[i] = pic(s);
     }
     for (int i = 0; i < 4; i++) { snprintf(s, sizeof s, "meteoriti_scoppio%d", i); boom[i] = pic(s); }

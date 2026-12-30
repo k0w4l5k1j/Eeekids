@@ -1,6 +1,8 @@
 /* Mondo: the 197 countries of the world, one continent at a time, to explore and to play with.
    Maps: Natural Earth (public domain). Flags: flag-icons (MIT licence). */
 #include "kit.h"
+#include "suoni.h"
+#include "premi.h"
 #include "art/mondo_dati.h"
 
 #define VY 72
@@ -10,14 +12,13 @@
 #define GW 1140                                 /* the big maps, 2.5 times the small ones: for the lens and for the journey */
 #define GH 1000
 #define LR 84                                   /* the lens */
-#define TW 776                                  /* the wide maps: the world and the journey */
+#define TW 776                                  /* the map of the world */
 #define WH 316
-#define TH 282
 #define SAVEFILE ".mondo"
 
 enum { WORLD, EXPLORE, MENU, LIGHT, TRIP, SPY, END };
 enum { G_LIGHT, G_TRIP, G_SPY, NGAME };
-enum { K_BACK, K_TAB, K_CONT, K_WORLDGAME, K_LEVEL, K_GAME, K_PREV, K_NEXT, K_CARD, K_MORE, K_MINI, K_CLUE, K_GO, K_AGAIN, K_MENU };
+enum { K_BACK, K_TAB, K_CONT, K_WORLDGAME, K_LEVEL, K_GAME, K_PREV, K_NEXT, K_CARD, K_CLUE, K_GO, K_AGAIN, K_MENU };
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 
 static const char *CNAME[7] = {"Tutto il mondo", "Europa", "Africa", "Asia", "Nord America", "Sud America", "Oceania"};
@@ -30,21 +31,24 @@ static const Uint32 CCOL[7] = {0, 0xff8a5c, 0xffd873, 0xff8fd0, 0x4cc06a, 0x5fd6
 static const SDL_Color GOLD = {255, 212, 92, 255};
 static const int CLABEL[7][2] = {{0, 0}, {409, 106}, {418, 226}, {548, 138}, {208, 130}, {258, 279}, {638, 314}};     /* names on the world map */
 
-static SDL_Surface *map[7][2], *world, *view, *wide, *mini, *flags, *shapes, *back[2][2], *arrow[2][2], *icon[NGAME], *star[2], *star_s[2];
+static SDL_Surface *map[7][2], *world, *view, *wide, *flags, *shapes, *back[2][2], *arrow[2][2], *icon[NGAME], *star[2], *star_s[2];
 static TTF_Font *f13;
 static int npix[7][NC + 1];                     /* how big each country is on its small map */
+static int area[NC + 1][4];                     /* where it is on it: left, top, right, bottom */
 static int count[7], first[7];
+static int stars_now(void);
 static int mode, tab, cont, level, sel, over, over_cont, hover = -1, nitems;
 static int vx = 12, px = 480;                   /* where the map and the panel are */
 static Item items[48];
 static int lens, lens_x, lens_y, ptr_x, ptr_y;  /* the lens and its centre on the small map */
-static Uint32 moved_at;
 /* games */
 static int game, turn, total, errors, answer, tries, wrong, newbest, solved, score, gain;
 static int order[NC], streak, last_found, seconds, picking;
 static Uint32 started, asked_at;
 static Uint8 lit[NC + 1];                       /* 1 found at once, 2 found after a mistake */
-static int path[200], npath, target, shortest, best_way[NC], choice[40], bysea[40], nchoice, page_no, wx, wy;
+static int path[200], npath, target, shortest, best_way[NC];
+static int opt[3], opt_kind[3], nopt, misses;    /* the three names of the journey; kind: 0 = not a neighbour, 1 = by land, 2 = by sea, -1 = already tried */
+static double tx, ty, tk;                       /* the part of the big map that the journey shows, and how much smaller */
 static int guess[8], nguess, clue, worth;
 /* kept between uses */
 static struct { char mark[8]; Uint8 seen[200], stars[7][NGAME][3]; Uint32 best[7][3]; } keep = {.mark = "MONDO1"};
@@ -96,10 +100,10 @@ static int para(TTF_Font *f, const char *s, int x, int y, int w, int lh, SDL_Col
 /* the text in the biggest letters that fit */
 static void fit(const char *s, int x, int y, SDL_Color c, int align, int max)
 {
-    TTF_Font *f[4] = {f28, f20, f18, f16};
+    TTF_Font *f[5] = {f28, f20, f18, f16, f15};
     int w = 0, i = 0;
-    for (; i < 4; i++) { TTF_SizeUTF8(f[i], s, &w, NULL); if (w <= max) break; }
-    if (i > 3) i = 3;
+    for (; i < 5; i++) { TTF_SizeUTF8(f[i], s, &w, NULL); if (w <= max) break; }
+    if (i > 4) i = 4;
     text(f[i], s, x, y + (TTF_FontHeight(f28) - TTF_FontHeight(f[i])) / 2, c, align, max);
 }
 static void label(const char *s, int cx, int cy, int x0, int x1, int y0, int y1, Uint32 c, SDL_Color fg)
@@ -167,7 +171,15 @@ static void load_cont(int c)
     Uint32 t = SDL_GetTicks();
     snprintf(n, sizeof n, "mondo_%d", c); map[c][0] = pic(n);
     snprintf(n, sizeof n, "mondo_%dg", c); map[c][1] = pic(n);
-    for (int y = 0; y < VH; y++) { Uint32 *z = row(map[c][0], y); for (int x = 0; x < VW; x++) { int r = (z[x] >> 16) & 255; if (r <= NC) npix[c][r]++; } }
+    for (int y = 0; y < VH; y++) { Uint32 *z = row(map[c][0], y); for (int x = 0; x < VW; x++) { 
+        int r = (z[x] >> 16) & 255, *a = area[r <= NC ? r : 0];
+        if (!r || r > NC) continue;
+        if (CO[r].cont == c) {
+            if (!npix[c][r]) { a[0] = a[2] = x; a[1] = a[3] = y; }
+            a[0] = SDL_min(a[0], x); a[2] = SDL_max(a[2], x); a[1] = SDL_min(a[1], y); a[3] = SDL_max(a[3], y);
+        }
+        npix[c][r]++;
+    } }
     if (getenv("EEE_TIMES")) { printf("continent %d loaded in %u ms\n", c, SDL_GetTicks() - t); fflush(stdout); }
 }
 static Uint32 pixel(Uint32 q, const Uint32 *col, Uint32 border)
@@ -230,11 +242,13 @@ static int cont_at(int x, int y)
 static int has_lens(void) { return !picking && ((mode == EXPLORE) || mode == LIGHT || (mode == SPY && !solved)); }
 static int in_map(int x, int y) { return x >= vx && y >= VY && x < vx + VW && y < VY + VH; }
 static int in_lens(int x, int y) { return lens && hypot(x - vx - lens_x, y - VY - lens_y) <= LR; }
-/* a small country near the pointer: worth a lens */
+/* a small country near a click: the click opens the lens, the next one chooses in it. On a big country only when it is very near */
+static int small_one(int i) { return CO[i].at[0].r > 0 || npix[cont][i] < 280; }
 static int small_near(int x, int y)
 {
+    int on = country_at(cont, 0, x, y), far = on && !small_one(on) ? 13 : 34;
     for (int i = first[cont]; i < first[cont] + count[cont]; i++)
-        if ((CO[i].at[0].r > 0 || npix[cont][i] < 280) && hypot(x - CO[i].at[0].x, y - CO[i].at[0].y) < 34) return 1;
+        if (small_one(i) && hypot(x - CO[i].at[0].x, y - CO[i].at[0].y) < far) return 1;
     return 0;
 }
 static int country_under(int x, int y)
@@ -416,12 +430,12 @@ static void panel_explore(void)
     if (!sel) {
         text(f28, CNAME[cont], c, VY + 24, WHITE, 1, 0);
         int y = para(f18, "Clicca su un Paese: si accende e scopri i suoi segreti!", px + 24, VY + 76, PW - 48, 25, WHITE, 1);
-        para(f16, "Se ti fermi vicino a un Paese piccolo, si apre una lente.", px + 24, y + 16, PW - 48, 21, LILAC, 1);
-        rbox(px + 54, VY + 226, 200, 92, 16, NIGHT);
+        para(f16, "Se clicchi vicino a un Paese piccolo si apre una lente: poi clicca lì dentro.", px + 24, y + 16, PW - 48, 21, LILAC, 1);
+        rbox(px + 54, VY + 238, 200, 92, 16, NIGHT);
         snprintf(s, sizeof s, "%d", seen_count(cont));
-        text(f28, s, c, VY + 234, GOLD, 1, 0);
+        text(f28, s, c, VY + 246, GOLD, 1, 0);
         snprintf(s, sizeof s, "Paesi accesi su %d", count[cont]);
-        text(f15, s, c, VY + 276, WHITE, 1, 0);
+        text(f15, s, c, VY + 288, WHITE, 1, 0);
         text(f13, "Mappe: Natural Earth", c, VY + 352, LILAC, 1, 0);
         text(f13, "Bandiere: flag-icons, licenza MIT", c, VY + 370, LILAC, 1, 0);
         return;
@@ -435,7 +449,7 @@ static void panel_explore(void)
     TTF_SizeUTF8(f15, s, &w, NULL);
     text(w > PW - 110 ? f13 : f15, w > 235 ? r->capital : s, px + 102, VY + 48, LILAC, 0, PW - 106);
     fact_line(&y, "Abitanti", r->people);
-    fact_line(&y, "Lingue", r->langs);
+    fact_line(&y, strchr(r->langs, ',') || strstr(r->langs, " e ") ? "Lingue" : "Lingua", r->langs);
     fact_line(&y, "Moneta", r->money);
     while (NEXT[sel][n]) n++;
     *s = 0;
@@ -487,7 +501,7 @@ static void panel_light(void)
     else if (last_found && !world_game) {
         thousands(t, sizeof t, (unsigned)gain); snprintf(s, sizeof s, "%s: +%s punti", CO[last_found].name, t);
         fact_box(px, VY + 214, 84, lit[last_found] == 2 ? "Trovato!" : gain >= 160 * SDL_clamp(streak, 1, 5) ? "Velocissimo!" : "Giusto!", s, lit[last_found] == 2 ? LATE : GOOD, DARK);
-    } else fact_box(px, VY + 214, 84, "Via!", "Cliccalo sulla mappa. Se è piccolo, fermati lì: si apre la lente.", NIGHT, WHITE);
+    } else fact_box(px, VY + 214, 84, "Via!", "Cliccalo sulla mappa. Se è piccolo si apre la lente: clicca lì dentro.", NIGHT, WHITE);
     snprintf(s, sizeof s, errors == 1 ? "%d di %d, %d errore" : "%d di %d, %d errori", turn, total, errors);
     text(f16, s, c, VY + 310, WHITE, 1, 0);
     for (int st = 3; st > 1; st--) {
@@ -513,92 +527,175 @@ static void steps_from(int a, int *d)
     d[a] = 0; q[t++] = a;
     while (h < t) { int i = q[h++], n = nexts(i, nb, NULL); for (int k = 0; k < n; k++) if (d[nb[k]] < 0) { d[nb[k]] = d[i] + 1; q[t++] = nb[k]; } }
 }
-static void look_at(int x, int y) { wx = SDL_clamp(x - TW / 2, 0, GW - TW); wy = SDL_clamp(y - TH / 2, 0, GH - TH); }
+/* the view: the whole journey, always */
+static void frame(void)
+{
+    double b[4] = {1e9, 1e9, -1e9, -1e9};
+    int id[NC + 210], n = 0;
+    for (int i = 0; i <= shortest; i++) id[n++] = best_way[i];
+    for (int i = 0; i < npath; i++) id[n++] = path[i];
+    for (int i = 0; i < nopt; i++) id[n++] = opt[i];
+    for (int i = 0; i < n; i++) {               /* of the very big countries only the part around the middle */
+        int k = id[i];
+        double x = CO[k].at[1].cx, y = CO[k].at[1].cy, u = x, v = y, U = x, V = y;
+        if (npix[cont][k]) { u = area[k][0] * 2.5; v = area[k][1] * 2.5; U = area[k][2] * 2.5; V = area[k][3] * 2.5; }
+        b[0] = SDL_min(b[0], SDL_clamp(u, x - 130, x)); b[1] = SDL_min(b[1], SDL_clamp(v, y - 110, y));
+        b[2] = SDL_max(b[2], SDL_clamp(U, x, x + 130)); b[3] = SDL_max(b[3], SDL_clamp(V, y, y + 110));
+    }
+    tk = SDL_clamp(SDL_max((b[2] - b[0]) / (VW - 50), (b[3] - b[1]) / (VH - 80)), 1, 2.5);
+    tx = SDL_clamp((b[0] + b[2]) / 2 - VW * tk / 2, 0, GW - VW * tk);
+    ty = SDL_clamp((b[1] + b[3]) / 2 - VH * tk / 2, 0, GH - VH * tk);
+}
+static double trip_x(int i) { return 12 + (CO[i].at[1].cx - tx) / tk; }
+static double trip_y(int i) { return VY + (CO[i].at[1].cy - ty) / tk; }
+static int been(int i) { for (int k = 0; k < npath; k++) if (path[k] == i) return 1; return 0; }
+static void shuffle(int *a, int n) { for (int i = n - 1; i > 0; i--) { int j = rand() % (i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } }
+/* three names: one is always on a shortest way; the others are neighbours or, if there are too few, countries nearby */
+static void make_options(int i)
+{
+    int nb[40], sea[40], d[NC + 1], pool[NC] = {0}, n = nexts(i, nb, sea), m = 0;
+    steps_from(target, d);
+    nopt = 0;
+    for (int k = 0; k < n; k++) if (d[nb[k]] == d[i] - 1) pool[m++] = nb[k];
+    shuffle(pool, m);
+    opt[nopt++] = pool[0];
+    m = 0;
+    for (int k = 0; k < n; k++) if (nb[k] != opt[0] && !been(nb[k])) pool[m++] = nb[k];
+    shuffle(pool, m);
+    for (int k = 0; k < m && nopt < 3; k++) opt[nopt++] = pool[k];
+    m = 0;
+    for (int c = first[cont]; c < first[cont] + count[cont]; c++) {
+        int next = c == i || c == target || been(c);
+        for (int k = 0; k < n; k++) next |= nb[k] == c;
+        if (!next) pool[m++] = c;
+    }
+    for (int a = 1; a < m; a++) for (int k = a; k && km(i, pool[k]) < km(i, pool[k - 1]); k--) { int t = pool[k]; pool[k] = pool[k - 1]; pool[k - 1] = t; }
+    m = SDL_min(m, 5);
+    shuffle(pool, m);
+    for (int k = 0; k < m && nopt < 3; k++) opt[nopt++] = pool[k];
+    shuffle(opt, nopt);
+    for (int k = 0; k < nopt; k++) { opt_kind[k] = 0; for (int q = 0; q < n; q++) if (nb[q] == opt[k]) opt_kind[k] = 1 + sea[q]; }
+    if (getenv("EEE_TIMES")) { printf("trip at %s, next", CO[i].code); for (int k = 0; k < nopt; k++) if (opt_kind[k] && d[opt[k]] == d[i] - 1) { printf(" %d/%d", k, nopt); break; } printf(" to %s kinds", CO[target].code); for (int k = 0; k < nopt; k++) printf(" %d", opt_kind[k]); printf("\n"); fflush(stdout); }
+}
 static void arrive(int i)
 {
     path[npath++] = i;
     keep.seen[i] = 1;
-    nchoice = nexts(i, choice, bysea);
-    page_no = 0;
-    int x = CO[i].at[1].cx, y = CO[i].at[1].cy, X = CO[target].at[1].cx, Y = CO[target].at[1].cy;
-    if (abs(X - x) < TW - 120 && abs(Y - y) < TH - 90) look_at((x + X) / 2, (y + Y) / 2); else look_at(x + (X > x ? 120 : -120), y + (Y > y ? 70 : -70));
-    if (getenv("EEE_TIMES")) { printf("trip at %s, next", CO[i].code); int d[NC + 1]; steps_from(target, d); for (int k = 0; k < nchoice; k++) if (d[choice[k]] == d[i] - 1) { printf(" %d/%d", k, nchoice); break; } printf(" to %s\n", CO[target].code); fflush(stdout); }
+    wrong = 0;
+    if (i == target || npath == (int)SDL_arraysize(path)) nopt = 0; else make_options(i);
+    frame();
+    if (getenv("EEE_TIMES")) { printf("trip view %.0f %.0f %.2f:", tx, ty, tk); for (int k = 0; k <= shortest; k++) printf(" %.0f,%.0f", trip_x(best_way[k]), trip_y(best_way[k])); printf("\n"); fflush(stdout); }
+}
+/* the part of the big map in the view, made smaller: each new pixel is the mean of what is under it */
+static void shrink(SDL_Surface *to, const Uint32 *col)
+{
+    static Uint16 sum[(GH + 2)][VW * 3];
+    Uint32 line[GW + 2];
+    int y0 = (int)ty, y1 = SDL_min(GH, (int)ceil(ty + VH * tk) + 1);
+    for (int y = y0; y < y1; y++) {
+        Uint32 *z = row(map[cont][1], y), last = ~z[0], out = 0;
+        int a = (int)tx, b = SDL_min(GW, (int)ceil(tx + VW * tk) + 1);
+        for (int x = a; x < b; x++) { if (z[x] != last) { last = z[x]; out = pixel(last, col, 0xffffff); } line[x] = out; }
+        for (int x = 0; x < VW; x++) {
+            double u = tx + x * tk, v = SDL_min(GW, u + tk);
+            int p = (int)u, q = SDL_min(GW - 1, (int)v);
+            unsigned r = 0, g = 0, l = 0, all = 0;
+            for (int k = p; k <= q; k++) {
+                unsigned w = (unsigned)((SDL_min(v, k + 1) - SDL_max(u, k)) * 64);
+                r += w * ((line[k] >> 16) & 255); g += w * ((line[k] >> 8) & 255); l += w * (line[k] & 255); all += w;
+            }
+            all = SDL_max(all, 1u);
+            sum[y][x * 3] = (Uint16)(r * 16 / all); sum[y][x * 3 + 1] = (Uint16)(g * 16 / all); sum[y][x * 3 + 2] = (Uint16)(l * 16 / all);
+        }
+    }
+    for (int y = 0; y < VH; y++) {
+        double u = ty + y * tk, v = SDL_min(GH, u + tk);
+        int p = (int)u, q = SDL_min(GH - 1, (int)v);
+        static unsigned acc[VW * 3];
+        unsigned all = 0;
+        memset(acc, 0, sizeof acc);
+        for (int k = p; k <= q; k++) {
+            unsigned w = (unsigned)((SDL_min(v, k + 1) - SDL_max(u, k)) * 64);
+            all += w;
+            if (w) for (int x = 0; x < VW * 3; x++) acc[x] += w * sum[k][x];
+        }
+        all = SDL_max(all, 1u) * 16;
+        Uint32 *o = row(to, y);
+        for (int x = 0; x < VW; x++) o[x] = (acc[x * 3] / all) << 16 | (acc[x * 3 + 1] / all) << 8 | (acc[x * 3 + 2] / all);
+    }
+}
+static void road(const int *p, int n, Uint32 c)
+{
+    for (int pass = 0; pass < 2; pass++) for (int k = 1; k < n; k++) {
+        double x = trip_x(p[k - 1]), y = trip_y(p[k - 1]), X = trip_x(p[k]), Y = trip_y(p[k]), d = hypot(X - x, Y - y);
+        for (double q = 0; q < d; q += 1.5) if (!pass || fmod(q, 14) < 8) disc(scr, x + (X - x) * q / d, y + (Y - y) * q / d, pass ? 1.4 : 3, pass ? c : NIGHT);
+    }
 }
 static void draw_trip(void)
 {
+    static SDL_Surface *tv;
+    static Uint32 last[256];
+    static double lx, ly, lk;
+    static int lc = -1;
     Uint32 col[256];
     char s[120];
     int here = path[npath - 1];
     for (int i = 0; i < 256; i++) col[i] = i && i <= NC && CO[i].cont == cont ? OFF : LAND;
+    if (!level && mode != END) for (int k = 0; k < nopt; k++) col[opt[k]] = GOOD;       /* easy: which countries are the three names? */
     for (int k = 0; k < npath; k++) col[path[k]] = WAY;
+    if (wrong) col[wrong] = BAD;
     col[target] = PINK;
-    for (int k = 0; k < nchoice; k++) if (choice[k] != target) col[choice[k]] = col[choice[k]] == WAY ? mix(WAY, GOOD, 130) : GOOD;
     col[here] = SUN;
-    if (over) col[over] = mix(col[over], 0xffffff, 110);
-    static SDL_Surface *tv;
-    if (!tv) tv = SDL_CreateRGBSurfaceWithFormat(0, TW, TH, 32, SDL_PIXELFORMAT_XRGB8888);
-    paint(tv, map[cont][1], wx, wy, col, 0xffffff);
-    dots(tv, cont, 1, -wx, -wy, col);
-    /* the road */
-    for (int pass = 0; pass < 2; pass++) for (int k = 1; k < npath; k++) {
-        double x = CO[path[k - 1]].at[1].cx - wx, y = CO[path[k - 1]].at[1].cy - wy, X = CO[path[k]].at[1].cx - wx, Y = CO[path[k]].at[1].cy - wy, d = hypot(X - x, Y - y);
-        for (double q = 0; q < d; q += 1.5) if (!pass || fmod(q, 14) < 8) disc(tv, x + (X - x) * q / d, y + (Y - y) * q / d, pass ? 1.4 : 3, pass ? SUN : NIGHT);
+    if (!tv) tv = SDL_CreateRGBSurfaceWithFormat(0, VW, VH, 32, SDL_PIXELFORMAT_XRGB8888);
+    if (!tv) return;
+    if (lc != cont || lx != tx || ly != ty || lk != tk || memcmp(col, last, sizeof last)) {
+        shrink(tv, col);
+        for (int i = first[cont]; i < first[cont] + count[cont]; i++) if (CO[i].at[1].r > 0) {
+            double x = (CO[i].at[1].x - tx) / tk, y = (CO[i].at[1].y - ty) / tk, r = SDL_max(4.5, CO[i].at[1].r / tk);
+            if (x < -r || y < -r || x > VW + r || y > VH + r) continue;
+            disc(tv, x, y, r + 1, 0xffffff); disc(tv, x, y, r - .6, col[i]);
+        }
+        memcpy(last, col, sizeof last); lc = cont; lx = tx; ly = ty; lk = tk;
     }
-    for (int k = 0; k < npath; k++) { disc(tv, CO[path[k]].at[1].cx - wx, CO[path[k]].at[1].cy - wy, 5.5, NIGHT); disc(tv, CO[path[k]].at[1].cx - wx, CO[path[k]].at[1].cy - wy, 3.4, 0xffffff); }
     put(tv, scr, 12, VY);
-    int fx = 12 + CO[target].at[1].cx - wx, fy = VY + CO[target].at[1].cy - wy, out = fx < 12 || fx > 788 || fy < VY || fy > VY + TH;
-    if (mode != END && !out && fy > VY + 34 && fx < 764) { box(scr, (SDL_Rect){fx - 1, fy - 32, 3, 32}, NIGHT); for (int q = 0; q < 20; q++) box(scr, (SDL_Rect){fx + 2, fy - 32 + q, 20 - 2 * abs(q - 10), 1}, BAD); }
-    snprintf(s, sizeof s, "%sArrivo: %s%s", fx < 12 ? "« " : "", CO[target].name, fx > 788 ? " »" : "");
-    if (mode != END) label(s, fx, fy + 18, 12, 788, VY, VY + TH, PINK, DARK);
-    label(CO[here].name, 12 + CO[here].at[1].cx - wx, VY + CO[here].at[1].cy - wy - 22, 12, 788, VY, VY + TH, SUN, DARK);
-    if (over && over != here && over != target) label(CO[over].name, 12 + CO[over].at[1].x - wx, VY + CO[over].at[1].y - wy - 22, 12, 788, VY, VY + TH, NIGHT, WHITE);
-    /* below: where I am, the cards, the small map */
-    rbox(12, 362, 776, 110, 18, PLUM);
-    if (mode == END) return;
-    text(f18, "Dove vai adesso?", 28, 370, WHITE, 0, 0);
-    snprintf(s, sizeof s, "Sei qui: %s", CO[here].name); text(f15, s, 28, 397, WHITE, 0, 200);
-    snprintf(s, sizeof s, "Tappe fatte: %d", npath - 1); text(f15, s, 28, 419, LILAC, 0, 200);
-    snprintf(s, sizeof s, "Strada più corta: %d tappe", shortest); text(f15, s, 28, 441, GOLD, 0, 206);
-    int many = nchoice > 4, per = many ? 3 : 4, from = page_no * per;
-    for (int k = 0; k < per && from + k < nchoice; k++) {
-        int i = choice[from + k], x = 236 + k * 102, h = is_hover() || over == i;
-        rbox(x, 372, 96, 90, 14, h ? SUN : 0xffffff);
-        flag(i, x + 20, 379, 56);
-        int w, sea = bysea[from + k];
-        TTF_SizeUTF8(f15, CO[i].name, &w, NULL);
-        if (w <= 90) text(f15, CO[i].name, x + 48, sea ? 422 : 429, DARK, 1, 0);
-        else para(f13, CO[i].name, x + 2, sea ? 418 : 424, 92, 14, DARK, 1);
-        if (sea) text(f13, "per mare", x + 48, 444, (SDL_Color){44, 79, 184, 255}, 1, 0);
-        add(K_CARD, i, (SDL_Rect){x, 372, 96, 90});
+    if (mode == END && stars_now() < 3) road(best_way, shortest + 1, PINK);
+    road(path, npath, SUN);
+    for (int k = 0; k < npath; k++) { disc(scr, trip_x(path[k]), trip_y(path[k]), 5.5, NIGHT); disc(scr, trip_x(path[k]), trip_y(path[k]), 3.4, 0xffffff); }
+    int hx = (int)trip_x(here), hy = (int)trip_y(here), gx = (int)trip_x(target), gy = (int)trip_y(target), up = gy < hy;
+    if (mode == END) { gx = (int)trip_x(path[0]); gy = (int)trip_y(path[0]); up = gy < hy; }
+    if (mode != END) { disc(scr, gx, gy, 6, NIGHT); disc(scr, gx, gy, 4, 0xffffff); }
+    if (wrong) label(CO[wrong].name, (int)trip_x(wrong), (int)trip_y(wrong), 12, 12 + VW, VY, VY + VH, BAD, DARK);
+    snprintf(s, sizeof s, mode == END ? "Partenza: %s" : "Arrivo: %s", CO[mode == END ? path[0] : target].name);
+    label(s, gx, gy + (up ? -23 : 23), 12, 12 + VW, VY, VY + VH, mode == END ? NIGHT : PINK, mode == END ? WHITE : DARK);
+    label(CO[here].name, hx, hy + (up ? 23 : -23), 12, 12 + VW, VY, VY + VH, SUN, DARK);
+}
+static void trip_name(const char *s, int y) { int w; TTF_SizeUTF8(f16, s, &w, NULL); if (w > PW - 52) { s = strchr(s, ':') + 2; TTF_SizeUTF8(f16, s, &w, NULL); } text(w > PW - 52 ? f13 : f16, s, px + 40, y, WHITE, 0, PW - 46); }
+static void panel_trip(void)
+{
+    char s[120];
+    int c = px + PW / 2;
+    rbox(px, VY, PW, VH, 18, PLUM);
+    text(f20, "Dove vai adesso?", c, VY + 12, WHITE, 1, 0);
+    disc(scr, px + 26, VY + 56, 6, SUN); snprintf(s, sizeof s, "Sei qui: %s", CO[path[npath - 1]].name); trip_name(s, VY + 46);
+    disc(scr, px + 26, VY + 80, 6, PINK); snprintf(s, sizeof s, "Arrivo: %s", CO[target].name); trip_name(s, VY + 70);
+    int trap = 0;                               /* "per mare" on two names of three would give the wrong one away */
+    for (int k = 0; k < nopt; k++) trap |= !opt_kind[k];
+    for (int k = 0; k < nopt; k++) {
+        int i = opt[k], y = VY + 104 + k * 68, kind = opt_kind[k], w, two = (kind == 2 && !trap) || kind < 0;
+        TTF_Font *f = f20;
+        if (kind >= 0 && is_hover()) { rbox(px + 8, y - 4, PW - 16, 68, 20, SUN); rbox(px + 10, y - 2, PW - 20, 64, 18, NIGHT); }
+        rbox(px + 12, y, PW - 24, 60, 16, kind < 0 ? LATE : 0xffffff);
+        flag(i, px + 24, y + 9, 56);
+        TTF_SizeUTF8(f, CO[i].name, &w, NULL);
+        if (w > 188) { f = f16; TTF_SizeUTF8(f, CO[i].name, &w, NULL); }
+        if (w > 188) para(f15, CO[i].name, px + 92, y + (two ? 4 : 12), 188, 17, DARK, 0);
+        else text(f, CO[i].name, px + 92, y + (two ? 22 : 30) - TTF_FontHeight(f) / 2, DARK, 0, 0);
+        if (two) text(f13, kind < 0 ? "Non è un vicino" : "per mare", px + 92, y + 38, kind < 0 ? DARK : (SDL_Color){44, 79, 184, 255}, 0, 0);
+        if (kind >= 0) add(K_CARD, k, (SDL_Rect){px + 12, y, PW - 24, 60});
     }
-    if (many) {
-        int x = 236 + 3 * 102;
-        rbox(x, 372, 96, 90, 14, is_hover() ? SUN : MAUVE);
-        text(f18, "Altri", x + 48, 390, is_hover() ? DARK : WHITE, 1, 0);
-        snprintf(s, sizeof s, "%d di %d", page_no + 1, (nchoice + 2) / 3);
-        text(f15, s, x + 48, 418, is_hover() ? DARK : LILAC, 1, 0);
-        add(K_MORE, 0, (SDL_Rect){x, 372, 96, 90});
-    }
-    /* the whole continent, small: click to look somewhere else */
-    static SDL_Surface *all;
-    if (!all) all = SDL_CreateRGBSurfaceWithFormat(0, VW, VH, 32, SDL_PIXELFORMAT_ARGB8888);
-    static int m_cont, m_here, m_target;
-    if (!mini || m_cont != cont || m_here != here || m_target != target) {
-        if (over) col[over] = OFF;
-        for (int i = 0; i < 256; i++) if (col[i] == GOOD) col[i] = OFF;
-        col[here] = SUN;
-        paint(all, map[cont][0], 0, 0, col, NIGHT);
-        for (int y = 0; y < VH; y++) for (int x = 0; x < VW; x++) row(all, y)[x] |= 0xff000000;
-        if (mini) SDL_FreeSurface(mini);
-        mini = smaller(all, 114, 100); m_cont = cont; m_here = here; m_target = target;
-    }
-    int mx = 660, my = 367;
-    if (is_hover()) box(scr, (SDL_Rect){mx - 2, my - 2, mini->w + 4, mini->h + 4}, SUN);
-    put(mini, scr, mx, my);
-    add(K_MINI, 0, (SDL_Rect){mx, my, mini->w, mini->h});
-    disc(scr, mx + CO[target].at[0].cx / 4., my + CO[target].at[0].cy / 4., 3.5, PINK); disc(scr, mx + CO[here].at[0].cx / 4., my + CO[here].at[0].cy / 4., 3.5, SUN);
-    SDL_Rect f = {mx + wx / 10, my + wy / 10, TW / 10, TH / 10};
-    for (int i = 0; i < 2; i++) { box(scr, (SDL_Rect){f.x, f.y + i * (f.h - 1), f.w, 1}, 0xffffff); box(scr, (SDL_Rect){f.x + i * (f.w - 1), f.y, 1, f.h}, 0xffffff); }
+    snprintf(s, sizeof s, misses == 1 ? "Tappe fatte: %d, %d errore" : misses ? "Tappe fatte: %d, %d errori" : "Tappe fatte: %d", npath - 1, misses); text(f16, s, c, VY + 312, WHITE, 1, 0);
+    snprintf(s, sizeof s, "Strada più corta: %d tappe", shortest); text(f16, s, c, VY + 334, GOLD, 1, 0);
+    text(f13, level ? "Guarda bene i confini sulla mappa!" : "I tre Paesi sono verdi sulla mappa.", c, VY + 366, LILAC, 1, PW - 16);
 }
 
 /* ---------------------------------------------------------------- game C: the detective */
@@ -685,8 +782,9 @@ static void draw_menu(void)
 }
 static int stars_now(void)
 {
+    int more = npath - 1 - shortest + misses;
     if (game == G_LIGHT) return errors <= limit_errors(3) && seconds <= limit_time(3) ? 3 : errors <= limit_errors(2) && seconds <= limit_time(2) ? 2 : 1;
-    if (game == G_TRIP) return npath - 1 <= shortest ? 3 : npath - 1 <= shortest + 2 ? 2 : 1;
+    if (game == G_TRIP) return more <= 0 ? 3 : more <= 2 ? 2 : 1;
     return score >= total * 750 ? 3 : score >= total * 500 ? 2 : score > 0 ? 1 : 0;
 }
 static const char *praise(int n) { return n == 3 ? "Fantastico!" : n == 2 ? "Molto bene!" : n == 1 ? "Bene!" : "Continua così!"; }
@@ -710,20 +808,23 @@ static void panel_end(void)                     /* after "Accendi", next to the 
 }
 static void end_trip(void)
 {
-    char s[400], t[80];
-    int n = stars_now(), k = npath - 1;
-    for (int i = 0; i < 3; i++) put(star_s[i < n], scr, 28 + i * 32, 372);
-    text(f20, praise(n), 28, 402, WHITE, 0, 180);
-    snprintf(s, sizeof s, "Arrivo in %d tappe", k); text(f15, s, 28, 434, LILAC, 0, 180);
+    char s[600], t[90];
+    int n = stars_now(), k = npath - 1, c = px + PW / 2;
+    rbox(px, VY, PW, VH, 18, PLUM);
+    text(f28, praise(n), c, VY + 12, WHITE, 1, 0);
+    for (int i = 0; i < 3; i++) put(star[i < n], scr, c - 124 + i * 88, VY + 54);
+    snprintf(s, sizeof s, !misses ? "Arrivo in %d tappe, nessun errore" : misses == 1 ? "Arrivo in %d tappe, %d errore" : "Arrivo in %d tappe, %d errori", k, misses); text(f16, s, c, VY + 134, GOLD, 1, PW - 12);
     if (n == 3) snprintf(s, sizeof s, "Hai trovato la strada più corta!");
+    else if (k <= shortest) snprintf(s, sizeof s, "La strada è la più corta. La prossima volta senza errori!");
     else {
         snprintf(s, sizeof s, "Bastavano %d tappe: ", shortest);
         for (int i = 0; i <= shortest; i++) { snprintf(t, sizeof t, "%s%s", i ? ", " : "", CO[best_way[i]].name); strncat(s, t, sizeof s - strlen(s) - 1); }
         strncat(s, ".", sizeof s - strlen(s) - 1);
     }
-    para(strlen(s) > 150 ? f13 : f15, s, 208, 374, 376, strlen(s) > 150 ? 17 : 21, WHITE, 0);
-    pill(604, 370, 172, 42, "Altro viaggio", K_AGAIN, 0, SUN, DARK);
-    pill(604, 422, 172, 42, "Altri giochi", K_MENU, 0, 0xffffff, DARK);
+    int many = strlen(s) > 150;
+    para(many ? f13 : f16, s, px + 20, VY + 164, PW - 40, many ? 16 : 21, WHITE, 1);
+    pill(px + 54, VY + 292, 200, 44, "Altro viaggio", K_AGAIN, 0, SUN, DARK);
+    pill(px + 54, VY + 346, 200, 44, "Altri giochi", K_MENU, 0, 0xffffff, DARK);
 }
 static void end_spy(void)
 {
@@ -752,29 +853,29 @@ static void draw(void)
     put(back[mode != WORLD][is_hover()], scr, 12, 2); add(K_BACK, 0, (SDL_Rect){20, 10, 118, 44});
     if (mode <= MENU) {
         int on = mode == MENU || (mode == WORLD && tab);
-        rbox(150, 10, 216, 44, 22, PLUM);
+        rbox(200, 10, 216, 44, 22, PLUM);
         for (int i = 0; i < 2; i++) {
-            int x = 153 + i * 105;
+            int x = 203 + i * 105;
             if (on == i || is_hover()) rbox(x, 13, 105, 38, 19, on == i ? SUN : MAUVE);
             text(f18, i ? "Gioca" : "Esplora", x + 52, 21, on == i ? DARK : WHITE, 1, 0);
             add(K_TAB, i, (SDL_Rect){x, 13, 105, 38});
         }
-        text(f20, mode == WORLD ? "Mondo" : CNAME[cont], 384, 20, WHITE, 0, 380);
+        text(f20, mode == WORLD ? "Mondo" : CNAME[cont], 434, 20, WHITE, 0, 340);
     } else {
-        if (game == G_TRIP) { snprintf(s, sizeof s, "%s » %s", CO[path[0]].name, CO[target].name); text(f20, s, 156, 20, WHITE, 0, 470); }
-        else { snprintf(s, sizeof s, "%s: %s", world_game ? "Giro del mondo" : GNAME[game], world_game ? LEVEL[level] : CNAME[cont]); text(f20, s, 156, 20, WHITE, 0, 470); }
+        if (game == G_TRIP) { snprintf(s, sizeof s, "%s » %s", CO[path[0]].name, CO[target].name); int w; TTF_SizeUTF8(f20, s, &w, NULL); text(w > 470 ? f18 : f20, s, 204, w > 470 ? 21 : 20, WHITE, 0, 470); }
+        else { snprintf(s, sizeof s, "%s: %s", world_game ? "Giro del mondo" : GNAME[game], world_game ? LEVEL[level] : CNAME[cont]); text(f20, s, 204, 20, WHITE, 0, 470); }
         if (!world_game) text(f16, LEVEL[level], 780, 22, LILAC, 2, 0);
     }
     if (mode == WORLD || (mode == LIGHT && picking)) draw_world();
     else if (mode == MENU) draw_menu();
-    else if (mode == TRIP) draw_trip();
+    else if (mode == TRIP) { draw_trip(); panel_trip(); }
     else if (mode == END && game == G_TRIP) { draw_trip(); end_trip(); }
     else if (mode == END && game == G_SPY) end_spy();
     else {
         draw_map();
         if (mode == EXPLORE) panel_explore(); else if (mode == LIGHT) panel_light(); else if (mode == SPY) panel_spy(); else panel_end();
     }
-    draw_toast(mode == WORLD || mode == TRIP || picking ? W / 2 : vx + VW / 2, mode == TRIP || mode == WORLD || picking ? 300 : 418);
+    draw_toast(mode == WORLD || picking ? W / 2 : vx + VW / 2, mode == WORLD || picking ? 300 : 418);
     SDL_UpdateWindowSurface(win);
     if (getenv("EEE_TIMES")) { printf("page %d drawn in %u ms\n", mode, SDL_GetTicks() - t); fflush(stdout); }
 }
@@ -794,7 +895,6 @@ static void draw_view(void)
 }
 
 /* ---------------------------------------------------------------- playing */
-static void shuffle(int *a, int n) { for (int i = n - 1; i > 0; i--) { int j = rand() % (i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } }
 static void ask(void)
 {
     answer = order[turn];
@@ -827,14 +927,14 @@ static void start_trip(void)
         int nb[40], m = nexts(x, nb, NULL);
         for (int q = 0; q < m; q++) if (d[nb[q]] == d[x] - 1) { x = nb[q]; break; }
     }
-    npath = 0; over = 0;
+    npath = 0; over = 0; misses = 0; nopt = 0;
     mode = TRIP;
     arrive(a);
 }
 static void start_game(int g)
 {
     static const int MANY[2][3] = {{10, 20, 999}, {5, 8, 10}}, POOL[3] = {15, 30, 999};
-    game = g; turn = errors = streak = score = gain = last_found = seconds = newbest = solved = 0;
+    game = g; turn = errors = streak = score = gain = last_found = seconds = newbest = solved = wrong = 0;
     toast_end = 0; sel = over = lens = 0; picking = 0;
     memset(lit, 0, sizeof lit);
     if (!cont) world_game = 1;
@@ -856,6 +956,7 @@ static void finish(void)
     if (n > keep.stars[c][game][level]) keep.stars[c][game][level] = (Uint8)n;
     store_keep();
     picking = lens = over = 0;
+    fatto_bene("mondo", level >= 1 && n >= 2); suono(SU_WIN);
     mode = END;
 }
 static int two_places(int i)                    /* countries on two continents */
@@ -867,6 +968,7 @@ static void pick_cont(int c)
 {
     if (c == CO[answer].cont) { cont = c; load_cont(c); picking = 0; tries = 0; over = 0; return; }
     if (two_places(answer) && (c == 1 || c == 3)) { char s[90]; snprintf(s, sizeof s, "Quasi! Qui lo trovi in: %s", CNAME[CO[answer].cont]); say(s); return; }
+    suono(SU_BAD);
     if (!tries) errors++;
     tries++; streak = 0;
     if (tries > 2) { char s[90]; snprintf(s, sizeof s, "È in: %s", CNAME[CO[answer].cont]); say(s); }
@@ -875,11 +977,11 @@ static void pick_cont(int c)
 static void try_light(int r)
 {
     if (lit[r]) return;
-    if (r != answer) { if (tries > 1) return; wrong = r; tries++; errors++; streak = 0; last_found = 0; return; }
+    if (r != answer) { if (tries > 1) return; suono(SU_BAD); wrong = r; tries++; errors++; streak = 0; last_found = 0; return; }
     int took = (int)(SDL_GetTicks() - asked_at) / 100 - (world_game ? 30 : 0);  /* tenths of a second */
     if (!tries) { streak++; gain = (100 + SDL_clamp(120 - took, 0, 100)) * SDL_min(streak, 5); }
     else gain = tries == 1 ? 20 : 0;
-    score += gain;
+    score += gain; suono(tries ? SU_CLICK : streak % 5 ? SU_GOOD : SU_STAR);
     lit[r] = tries ? 2 : 1;
     last_found = r;
     keep.seen[r] = 1;
@@ -890,20 +992,18 @@ static void try_guess(int r)
 {
     if (solved) return;
     for (int k = 0; k < nguess; k++) if (guess[k] == r) return;
-    if (r == answer) { solved = 1; worth = SDL_max(100, worth); score += worth; lit[r] = 1; keep.seen[r] = 1; lens = 0; over = 0; return; }
+    if (r == answer) { suono(SU_STAR); solved = 1; worth = SDL_max(100, worth); score += worth; lit[r] = 1; keep.seen[r] = 1; lens = 0; over = 0; return; }
+    suono(SU_BAD);
     guess[nguess++] = r;
     worth = SDL_max(100, worth - 100);
     if (nguess == 6) { solved = 2; worth = 0; lens = over = 0; }
 }
-static void go_to(int i)
+static void go_to(int k)
 {
-    if (i == path[npath - 1]) return;
-    int ok = 0;
-    for (int k = 0; k < nchoice; k++) ok |= choice[k] == i;
-    if (!ok) { char s[90]; snprintf(s, sizeof s, "Troppo lontano: scegli un Paese verde"); say(s); return; }
-    over = 0;
-    arrive(i);
-    if (i == target || npath == (int)SDL_arraysize(path)) { nchoice = 0; look_at((CO[path[0]].at[1].cx + CO[i].at[1].cx) / 2, (CO[path[0]].at[1].cy + CO[i].at[1].cy) / 2); finish(); }
+    if (k >= nopt || opt_kind[k] < 0) return;
+    if (!opt_kind[k]) { suono(SU_BAD); misses++; wrong = opt[k]; opt_kind[k] = -1; return; }
+    arrive(opt[k]);
+    if (!nopt) finish(); else suono(SU_GOOD);
 }
 
 /* ---------------------------------------------------------------- pointer and keys */
@@ -912,11 +1012,11 @@ static int at(int x, int y)
     for (int i = nitems - 1; i >= 0; i--) if (SDL_PointInRect(&(SDL_Point){x, y}, &items[i].r)) return i;
     return -1;
 }
-static int trip_under(int x, int y) { return x >= 12 && x < 12 + TW && y >= VY && y < VY + TH ? country_at(cont, 1, x - 12 + wx, y - VY + wy) : 0; }
 static void choose(int i)
 {
     sel = i;
     if (i && !keep.seen[i]) {
+        suono(SU_POP);
         keep.seen[i] = 1; store_keep();
         if (seen_count(cont) == count[cont]) say("Hai acceso tutto il continente!");
     }
@@ -953,8 +1053,6 @@ static int press(int kind, int arg)
     case K_PREV: lens = 0; choose(step_sel(-1)); break;
     case K_NEXT: lens = 0; choose(step_sel(1)); break;
     case K_CARD: go_to(arg); break;
-    case K_MORE: page_no = (page_no + 1) % ((nchoice + 2) / 3); break;
-    case K_MINI: look_at((ptr_x - 660) * 10, (ptr_y - 367) * 10); break;
     case K_CLUE: if (!(clue >> arg & 1)) { clue |= 1 << arg; worth = SDL_max(100, worth - PRICE[arg]); } break;
     case K_GO: if (solved) { if (++turn == total) finish(); else ask(); } break;
     case K_AGAIN: start_game(game); break;
@@ -966,8 +1064,9 @@ static void click_map(int x, int y)
 {
     int c, r;
     if (mode == WORLD || picking) { if ((c = cont_at(x, y))) press(K_CONT, c); return; }
-    if (mode == TRIP) { if ((r = trip_under(x, y))) go_to(r); return; }
-    if (!in_map(x, y) || !(r = country_under(x, y))) return;
+    if (mode == TRIP || !in_map(x, y)) return;  /* on a journey only the names can be clicked */
+    if (has_lens() && !in_lens(x, y) && small_near(x - vx, y - VY)) { lens = 1; lens_x = x - vx; lens_y = y - VY; return; }
+    if (!(r = country_under(x, y))) return;
     if (mode == EXPLORE) choose(r); else if (mode == LIGHT) try_light(r); else if (mode == SPY) try_guess(r);
 }
 static int key(SDL_KeyboardEvent *k)
@@ -990,11 +1089,9 @@ static int follow(int x, int y)
     int o = over, c = over_cont, l = lens;
     over = over_cont = 0;
     if (mode == WORLD || picking) over_cont = hover >= 0 && items[hover].kind == K_CONT ? items[hover].arg : hover < 0 ? cont_at(x, y) : 0;
-    else if (mode == TRIP) { int r = trip_under(x, y); for (int k = 0; k < nchoice; k++) if (choice[k] == r) over = r; }
     else if (has_lens()) { if (lens && !in_lens(x, y)) lens = 0; over = country_under(x, y); }
     return o != over || c != over_cont || l != lens;
 }
-static int waiting(void) { return has_lens() && !lens && moved_at && in_map(ptr_x, ptr_y); }
 
 /* EEE_CHECK=1: does every text fit? */
 static void check(void)
@@ -1019,9 +1116,43 @@ static void check(void)
     printf("checked\n");
 }
 
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == WORLD) {
+        aiuto_say("Tutto il mondo: continenti, Paesi, bandiere e capitali.");
+        aiuto_item(K_CONT, -1, "Clicca un continente per entrarci.");
+        aiuto_item(K_TAB, -1, "Esplora per guardare e leggere, Gioca per metterti alla prova.");
+        aiuto_item(K_WORLDGAME, -1, "Un gioco con i Paesi di tutto il mondo: è il più difficile.");
+    } else if (mode == EXPLORE) {
+        aiuto_area(vx, VY, VW, VH, "Clicca un Paese per conoscerlo.");
+        aiuto_area(px, VY, PW, VH, "Qui trovi la bandiera, la capitale e una curiosità.");
+        aiuto_item(K_NEXT, -1, "Le frecce passano da un Paese all’altro.");
+        aiuto_item(K_BACK, -1, "Torna a scegliere un altro continente.");
+    } else if (mode == MENU) {
+        aiuto_say("Tre giochi per ogni continente.");
+        aiuto_item(K_LEVEL, -1, "Comincia da Facile: ci sono solo i Paesi più grandi.");
+        aiuto_item(K_GAME, -1, "Accendi: trova i Paesi sulla mappa. Viaggio: vai da un Paese all’altro passando i confini. Detective: indovina il Paese dagli indizi.");
+    } else if (mode == LIGHT) {
+        aiuto_say("Clicca il Paese che ti chiedo e lo accendi.");
+        aiuto_say("Per i Paesi piccoli il primo clic apre la lente, il secondo sceglie.");
+        aiuto_say("Più sei veloce e meno sbagli, più punti fai.");
+    } else if (mode == TRIP) {
+        aiuto_say("Devi arrivare al Paese rosa, passando ogni volta in un Paese vicino.");
+        aiuto_item(K_CARD, -1, "Dove vai adesso? Clicca uno dei tre nomi. Guarda bene i confini sulla mappa: qualche volta un nome non è un vicino.");
+        aiuto_area(px + 12, VY + 306, PW - 24, 54, "Cerca di fare la strada più corta, senza errori.");
+    } else if (mode == SPY) {
+        aiuto_area(px + 12, VY + 38, PW - 24, 96, "Leggi gli indizi e pensa a quale Paese può essere.");
+        aiuto_item(K_CLUE, -1, "Servono altri indizi? Qui li compri con i punti.");
+        aiuto_area(vx, VY, VW, VH, "Quando l’hai capito, clicca il Paese sulla mappa.");
+        aiuto_item(K_GO, -1, "Passa al prossimo Paese misterioso.");
+    } else aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
+}
+
 int main(void)
 {
     kit_start("Mondo");
+    aiuto_tell = help_tips;
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     const char *seed = getenv("EEE_SEED");
     if (seed) srand((unsigned)atoi(seed));
@@ -1042,18 +1173,17 @@ int main(void)
     for (;;) {
         SDL_Event ev;
         int again = 0, some = 0, moved = 0;
-        if (SDL_WaitEventTimeout(&ev, waiting() ? 60 : mode == LIGHT ? 200 : 400)) do switch (ev.type) {
+        if (SDL_WaitEventTimeout(&ev, mode == LIGHT ? 200 : 400)) do switch (ev.type) {
             case SDL_QUIT: return 0;
             case SDL_WINDOWEVENT: again = 1; break;
             case SDL_KEYDOWN: if (!key(&ev.key)) return 0; again = 1; break;
-            case SDL_MOUSEMOTION: moved = 1; ptr_x = ev.motion.x; ptr_y = ev.motion.y; moved_at = SDL_GetTicks(); break;
+            case SDL_MOUSEMOTION: moved = 1; ptr_x = ev.motion.x; ptr_y = ev.motion.y; break;
             case SDL_MOUSEBUTTONDOWN: {
                 if (ev.button.button != SDL_BUTTON_LEFT) break;
-                int x = ptr_x = ev.button.x, y = ptr_y = ev.button.y, i = at(x, y), old = mode;
+                int x = ptr_x = ev.button.x, y = ptr_y = ev.button.y, i = at(x, y);
                 moved = 0;
                 if (i >= 0) { if (!press(items[i].kind, items[i].arg)) return 0; }
                 else if (mode != MENU && mode != END) click_map(x, y);
-                if (mode != old) moved_at = 0;
                 draw();                         /* the buttons may have changed place */
                 hover = at(x, y);
                 follow(x, y);
@@ -1064,10 +1194,6 @@ int main(void)
             int h = at(ptr_x, ptr_y);
             if (h != hover) { hover = h; again = 1; }
             if (follow(ptr_x, ptr_y)) some = 1;
-        }
-        if (waiting() && SDL_GetTicks() - moved_at > 300) {
-            moved_at = 0;
-            if (small_near(ptr_x - vx, ptr_y - VY)) { lens = 1; lens_x = ptr_x - vx; lens_y = ptr_y - VY; follow(ptr_x, ptr_y); some = 1; }
         }
         if (toast_end && SDL_TICKS_PASSED(SDL_GetTicks(), toast_end)) { toast_end = 0; again = 1; }
         if (mode == LIGHT && (int)(SDL_GetTicks() - started) / 1000 != seconds) {

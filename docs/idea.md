@@ -6,6 +6,7 @@ An Eee PC 701 is too slow for today's desktops and websites, but it is small, st
 
 - **Simple.** The child turns it on and picks a planet. There are no windows to arrange, no menus to learn and no way to break the system.
 - **Creative first.** Drawing, building houses and making music matter as much as exercises.
+- **Room to grow.** Easy levels first, hard ones for later, and nothing locked. Texts are simple, but never babyish.
 - **Good-looking.** Old hardware doesn't have to look old. All apps share one look, called *Spazio* ("space").
 - **Honest about the hardware.** If something is slow on a 900 MHz processor, it is redesigned, not just accepted.
 - **Easy to look after.** Parents need no technical knowledge, and whoever maintains it can live in another town.
@@ -28,13 +29,13 @@ An Eee PC 701 is too slow for today's desktops and websites, but it is small, st
 
 ## Planets
 
-| Planet | Ready | Planned (names may change) |
-|---|---|---|
-| Creare (create) | Disegno, Architetto | Mattoncini, Cartoni animati |
-| Matematica (maths) | Meteoriti | Calcolo veloce, Geometria, Grafici, Indovinelli |
-| Scienze (science) | Sistema solare, Corpo umano | Elementi, Fisica |
-| Geografia (geography) | Italia, Mondo | Bandiere |
-| Musica (music) | Tastiera | Canzoni, Ritmi |
-| Giochi (games) | Scacchi | Sudoku, Memoria, Labirinto, Parole |
+| Planet | Apps |
+|---|---|
+| Creare (create) | Disegno, Mattoncini, Cartoni animati, Architetto, Fumetti |
+| Matematica (maths) | Meteoriti, Tabelline, Geometria, Robot, Pizzeria |
+| Scienze (science) | Sistema solare, Corpo umano, Animali, Circuiti |
+| Geografia (geography) | Italia, Mondo, Bandiere |
+| Musica (music) | Tastiera, Canzoni, Ritmi |
+| Giochi (games) | Scacchi, Sudoku, Memoria, Labirinto, Parole |
 
 The list lives in [`vm/base/apps.conf`](../vm/base/apps.conf). An app without a command shows "in arrivo" ("coming soon").
