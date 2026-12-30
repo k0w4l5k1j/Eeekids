@@ -1,20 +1,41 @@
 # Parents' page
 
-Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.3.0. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
+Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.4.4. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
 
 ## What parents can do
 
 - Look at the child's works, download or delete them, and send photos to the computer.
 - Set the minutes per day and a time in the evening when it stops, or give 30 minutes more.
-- Choose which apps are visible, and the volume.
+- Choose which apps are visible, the volume, and whether the computer really sleeps.
+- Make everything [as new](#as-new).
 - See at once when the connection is closed, and after about 20 seconds when it is lost.
 - Save the home Wi-Fi, choose when to install an update, and download a report for whoever maintains the computer.
 
-There are no limits until a parent sets one. Five minutes before the end the child sees a warning; then the app saves and closes, the screen says *Per oggi basta!* ("That's all for today!") and the computer turns off.
+There are no limits until a parent sets one. Five minutes before the end the child sees a warning; then the computer [locks](#sleep-and-the-lock-screen).
+
+## Sleep and the lock screen
+
+![The lock screen](images/blocco.png)
+
+The power button, the sleep key, the lid and *Spegni* all lead to the lock screen. The app that was open is paused and goes on later. The computer then sleeps; to wake it, press the power button. Switching off needs two seconds on *Tieni premuto: spegni* ("Hold: switch off").
+
+When the time is over the screen says *Tempo scaduto!* ("Time's up!"), or *È ora di dormire!* ("Time for bed!") in the evening. A parent types their code there and chooses how much more time to give, or gives it from the phone. While the computer sleeps its Wi-Fi is off, so wake it before using the phone.
+
+With *Sospensione vera* ("Real sleep") turned off on the phone, only the screen goes dark, and the computer switches itself off after half an hour.
+
+## As new
+
+*Riporta tutto come nuovo* ("Make everything as new") deletes the works and the progress in every game. It asks for the parent's code, offers to save the works on the phone first, and restarts the computer. The version of the programs stays.
+
+*Prepara per un'altra famiglia* ("Prepare for another family") also deletes people, codes, phones, the home Wi-Fi and the limits. The computer then starts with the guide. Deleted data could still be partly recovered from the card, so write a new card before giving the computer to a stranger.
 
 ## How a phone connects
 
-**The first time**, open *Collega un telefono* ("Connect a phone") on the child's computer and scan the QR code. Type a name and choose 6 numbers. From then on the phone is remembered, and the page only asks for the 6 numbers, again after 10 minutes without use.
+**The very first time**, a guide on the child's computer explains why a phone is needed and leads through the steps.
+
+![The guide for parents at the first start](images/guida.png)
+
+**For each phone**, open *Collega un telefono* ("Connect a phone") on the child's computer and scan the QR code. Type a name and choose 6 numbers. From then on the phone is remembered, and the page only asks for the 6 numbers, again after 10 minutes without use.
 
 - **Home Wi-Fi saved:** the Eee PC stays connected to it, and the page is always there at <http://eeekids.local>, or at the address shown on its screen.
 - **No home Wi-Fi saved:** while that screen is open, the Eee PC makes its own network, `EeeKids`. The QR code joins it, and the page opens as the phone's "sign in to network" page. If it doesn't, open `10.7.7.1`.

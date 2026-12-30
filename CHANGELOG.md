@@ -2,6 +2,24 @@
 
 What changed in each version, newest first. The packages are on the [releases page](https://github.com/k0w4l5k1j/eeekids/releases). How versions are numbered is in [Updates](docs/updates.md#version-numbers).
 
+## 0.4.4 – 30 December 2026
+
+- The **?** on the phone screen explains the step you are at: what is happening, what to do on the phone, and what to try if the page does not open.
+
+## 0.4.3 – 30 December 2026
+
+- **A guide at the first start.** It says what the parents' phone is for and leads through four steps, each with its tick: scan the code, create a profile, choose the home Wi-Fi, use the phone at home. Until that is done, a button for parents stays on the first page.
+- *Riporta tutto come nuovo* can also prepare the computer for another family: then people, codes, phones, home Wi-Fi and limits go too.
+- Putting the page's icon on the phone is explained in the words that Android and iPhone use.
+
+## 0.4.2 – 30 December 2026
+
+- **Sleep and a lock screen.** The power button, the sleep key and closing the lid put the computer to sleep. When it wakes up it shows the time and a button to go in, and the open app is still there.
+- **Switching off** needs the button held for two seconds, so it doesn't happen by accident.
+- **When the time is over** the computer locks instead of turning off. A parent can type their code there and give more time, or do it from the phone.
+- *Riporta tutto come nuovo*, on the parents' page, deletes the works and the progress in every game. It asks for the parent's code and offers to save the works first.
+- A lightning symbol shows when the battery is charging.
+
 ## 0.4.1 – 30 December 2026
 
 There was no public 0.4.0: everything in it is here. All six planets are now full of apps, 25 in all.

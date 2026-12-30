@@ -6,7 +6,9 @@ Started by the launcher (through sudo) a little after the start, and runs as lon
   - "Collega un telefono" open: without a home Wi-Fi the Eee PC is a network itself, and a phone that joins gets the page at once
 Only who sees that screen (or its network's password) can introduce a phone. Lines written for the launcher:
   busy TEXT | own SSID<tab>PASSWORD<tab>ADDRESS<tab>NOTE | home SSID<tab>URL<tab>ADDRESS | phone | stop | error TEXT | restart
+  keys (the power key and the lid are ours now) | code ok, no or the seconds to wait
 Lines read from it: show, hide (that screen) | own (use our own network) | ready (nothing is open: restart now) | quit
+  sleep (unless the parents turned it off) | code NUMBERS (typed on the lock screen) | more MINUTES (after a good code)
 Other uses, as root: eee-parents check (can the card make a network?), eee-parents reset-pin (forget every access)
 """
 import fcntl, hashlib, hmac, http.server, importlib.machinery, importlib.util, ipaddress, json, os, pwd, re, secrets, shutil, signal, socket
@@ -49,7 +51,7 @@ def write(path, text, mode):
 # ---------------------------------------------------------------- settings
 class Settings:
     """settings.json is only for root (PIN, Wi-Fi). "public" is the part that the launcher reads."""
-    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True, digits=4, tries=0, users=[], phones={})
+    BASE = dict(pin='', salt='', limit=0, night='', hide=[], until=0, volume=80, key='', home=None, auto=True, sleep=True, digits=4, tries=0, lock_tries=0, users=[], phones={})
     def __init__(self):
         self.v = dict(self.BASE)
         try:
@@ -66,7 +68,7 @@ class Settings:
         v = self.v; u = v['users'][:1]
         if u: v.update(pin=u[0]['hash'], salt=u[0]['salt'], digits=u[0]['digits'])      # if eee-guard goes back to a version with one PIN, that one is not open to everybody
         write(DATA + '/settings.json', json.dumps(v), 0o600)
-        write(DATA + '/public', f"limit={v['limit']}\nnight={v['night']}\nuntil={v['until']}\nhide={','.join(v['hide'])}\n", 0o644)
+        write(DATA + '/public', f"limit={v['limit']}\nnight={v['night']}\nuntil={v['until']}\nsleep={int(v['sleep'])}\npeople={len(v['users'])}\nhome={int(bool(v['home']))}\nhide={','.join(v['hide'])}\n", 0o644)
     def user(self, name): return next((u for u in self.v['users'] if u['name'].casefold() == name.casefold()), None)
     @staticmethod
     def hash(pin, salt): return hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=2048, r=8, p=1).hex()
@@ -392,12 +394,67 @@ def private(s):
     return re.sub(r'(?<![\d.])(?!10\.7\.7\.)(?:\d{1,3}\.){3}\d{1,3}(?![\d.])', '<ip>', s)
 def report():
     """What the maintainer needs to find a problem from far away. No passwords, no names of the works."""
-    v = settings.v; out = [f"EeeKids {up.name()} {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto')}) + f" home={bool(v['home'])} works={len(works())}"]
+    v = settings.v; out = [f"EeeKids {up.name()} {up.version()}  {time.strftime('%F %T')}", 'settings ' + json.dumps({k: v[k] for k in ('limit', 'night', 'hide', 'volume', 'auto', 'sleep')}) + f" home={bool(v['home'])} works={len(works())}"]
     for name, cmd in (('system', 'uname -a; cat /etc/debian_version; uptime; free -m; df -h /'), ('versions', f'ls -l {up.LIB}/eee {up.VERSIONS}; tail -n 60 {up.STATE}/log; cat {up.STATE}/result {up.STATE}/bad'),
                       ('launcher', 'tail -c 20000 /var/lib/eee/session.log; tail -n 40 /var/lib/eee/x.log; cat /var/lib/eee/usage'), ('parents page', f'tail -n 80 {DATA}/log'),
                       ('warnings', 'journalctl -b -p warning --no-pager | tail -n 120'), ('start', 'systemd-analyze; systemd-analyze critical-chain getty@tty1.service --no-pager; systemd-analyze blame --no-pager | head -25; systemctl --failed --no-pager')):
         out.append(f'\n--- {name}\n' + sh('bash', '-c', cmd, t=30)[1])
     return private('\n'.join(out))
+# ---------------------------------------------------------------- "as new"
+# What the kid's programs keep in the home folder. Only these names (and their .tmp, -2 and so on) and the works are deleted.
+KEPT = ('aiuto animali architetto bandiere benvenuto bozze canzoni cartoni casa circuiti corpo disegno fatti fumetti geometria italia labirinto mattoncini memoria meteoriti missioni '
+        'mondo parole pizzeria provati ritmi robot salvo scacchi silenzio sistema sudoku tabelline tastiera ultimo visite').split()
+WIPE = r"""
+import os, re, shutil, stat, sys
+home, names = sys.argv[1], sys.argv[2].split()
+bad = 0
+def clear(path, want):
+    global bad
+    try: d = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError: return
+    for n in os.listdir(d):
+        if not want(n): continue
+        try:
+            if stat.S_ISDIR(os.stat(n, dir_fd=d, follow_symlinks=False).st_mode): shutil.rmtree(n, dir_fd=d)
+            else: os.unlink(n, dir_fd=d)
+        except OSError as e: bad = 1; print(type(e).__name__, e.errno)
+    os.fsync(d); os.close(d)
+clear(home + '/I miei lavori', lambda n: True)
+clear(home, lambda n: re.fullmatch(r'\.(%s)([.-].*)?' % '|'.join(names), n))
+sys.exit(bad)
+"""
+def fresh_file(): return DATA + '/fresh'
+def start_fresh(everything=False):
+    """Asks the launcher to close the open program; the deleting comes at the very end, just before the restart. The file says that it is still
+    to do: after a power cut it goes on at the next start."""
+    try:
+        with open(fresh_file()) as f: n, *rest = f.read().split(); n = int(n)
+    except (OSError, ValueError): n, rest = 0, []
+    everything = everything or 'all' in rest
+    if n >= 3: log('as new: given up'); os.unlink(fresh_file()); return
+    write(fresh_file(), f"{n + 1}{' all' * everything}", 0o600)
+    log('as new: closing'); restart.set(); bye.set(); tell('restart', 'nuovo'); ready.wait(40); stop.set()
+def wipe():
+    """Runs as the kid, so it can't touch anything that is not the kid's, whatever lies in the folder."""
+    if not os.path.exists(fresh_file()): return
+    if not ready.is_set(): log('as new: a program did not close, again at the next start'); return
+    who = {} if FAKE else dict(user='kid', group='kid', extra_groups=[])
+    r = subprocess.run([sys.executable, '-I', '-c', WIPE, KID, ' '.join(KEPT)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300, cwd='/', **who)
+    log('as new:', r.returncode, r.stdout.decode('utf-8', 'replace')[-300:]); os.sync()
+    if r.returncode: return
+    with open(fresh_file()) as f: everything = 'all' in f.read()
+    if everything:                                          # for another family: nobody is known any more
+        with lock:
+            settings.save = lambda: None                    # nothing writes the old ones back
+            for n in ('settings.json', 'settings.json.new', 'public', 'log'):
+                try: os.unlink(f'{DATA}/{n}')
+                except FileNotFoundError: pass
+        if not FAKE:
+            for p in ('/var/lib/eee/usage', '/var/lib/dhcp/dhclient-eee.leases'):
+                try: os.unlink(p)
+                except FileNotFoundError: pass
+        os.sync()
+    os.unlink(fresh_file()); os.sync()
 def set_clock(now, zone):
     if FAKE: return
     if re.fullmatch(r'[A-Za-z_]+(/[A-Za-z0-9_+-]+){1,2}', zone or '') and os.path.isfile('/usr/share/zoneinfo/' + zone) and os.path.realpath('/etc/localtime') != os.path.realpath('/usr/share/zoneinfo/' + zone):
@@ -509,7 +566,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if u.path == '/api/all':
             d = shutil.disk_usage(KID)
             return self.send(200, dict(works=works(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode, who=who, digits=settings.user(who)['digits'], users=[u['name'] for u in v['users']], phones=len(v['phones']), local=self.headers.get('Host', '').lower() == NAME, kept=self.client_address[0] in kept,
-                                       note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto')}, update=update_now()))
+                                       note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto', 'sleep')}, update=update_now()))
         if u.path == '/api/update': return self.send(200, update_now())
         if u.path == '/report': return self.send(200, report().encode(), 'text/plain; charset=utf-8', Content_Disposition=f'attachment; filename="EeeKids-{time.strftime("%Y%m%d-%H%M")}.txt"')
         if u.path == '/file':
@@ -527,7 +584,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if u.path == '/zip':
             with tempfile.TemporaryFile(dir='/var/tmp') as t:       # on the disk: the pictures may not fit in memory
                 with zipfile.ZipFile(t, 'w', zipfile.ZIP_STORED) as z:
-                    for n in q['n'][:400]:
+                    for n in [w['name'] for w in works()] if 'all' in q else q['n'][:400]:
                         with kid_file(n) as f, z.open(zipfile.ZipInfo(n, time.localtime(max(os.fstat(f.fileno()).st_mtime, 315619200))[:6]), 'w', force_zip64=True) as o: shutil.copyfileobj(f, o)
                 size = t.tell(); t.seek(0); self.send_response(200)
                 for k, v in (('Content-Type', 'application/zip'), ('Content-Length', str(size)), ('Content-Disposition', 'attachment; filename="I miei lavori.zip"')): self.send_header(k, v)
@@ -571,7 +628,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 if k == 'limit' and type(x) is int and 0 <= x <= 720: new[k] = x
                 elif k == 'night' and isinstance(x, str) and re.fullmatch(r'|([01]\d|2[0-3]):[0-5]\d', x): new[k] = x
                 elif k == 'hide' and isinstance(x, list): new[k] = [a['id'] for a in apps() if a['id'] in x]
-                elif k == 'auto' and isinstance(x, bool): new[k] = x
+                elif k in ('auto', 'sleep') and isinstance(x, bool): new[k] = x
                 elif k == 'volume' and type(x) is int and 0 <= x <= 100: new[k] = x
                 else: raise Bad(400)
             with lock: v.update(new); settings.save()
@@ -590,9 +647,15 @@ class Page(http.server.BaseHTTPRequestHandler):
         if u == '/api/delete':
             if not isinstance(d['names'], list) or not 1 <= len(d['names']) <= 400: raise Bad(400)
             return self.send(200, dict(gone=sum(delete_work(n) for n in d['names'])))
+        if u == '/api/fresh':                           # the works and the progress go, what the parents set stays
+            if not isinstance(d['pin'], str) or len(d['pin']) > 12: raise Bad(400)
+            self.try_code(settings.user(who), d['pin'], self.phone() is settings.user(who))
+            if looking.is_set() or restart.is_set(): raise Bad(409, 'Sta arrivando un aggiornamento: riprova tra poco')
+            log('as new: asked'); threading.Timer(1.5, start_fresh, (d.get('all') is True,)).start()        # the phone gets the answer first
+            return self.send(200, dict(ok=1))
         if u == '/api/more':                            # extra time wins over the daily limit and the evening
             if d.get('minutes') not in (15, 30, 60, 0): raise Bad(400)
-            with lock: v['until'] = int(max(time.time(), v['until'])) + d['minutes'] * 60 if d['minutes'] else 0; settings.save()
+            more_time(d['minutes'])
             return self.send(200, dict(until=v['until']))
         if u == '/api/pin':
             good_pin(d['pin']); x = settings.user(who); mine = self.cookie('eee')
@@ -714,7 +777,44 @@ def listen():
         elif w == 'own': net.own()
         elif w == 'ready': ready.set()
         elif w == 'quit': break
+        elif w == 'sleep' and settings.v['sleep']: threading.Thread(target=fall_asleep, daemon=True).start()
+        elif re.fullmatch('code [0-9]{4,6}', w): threading.Thread(target=lock_code, args=(w[5:],), daemon=True).start()
+        elif re.fullmatch('more (15|30|60|120)', w) and time.monotonic() < good_until[0]: good_until[0] = 0.0; more_time(int(w[5:]))
     ready.set(); bye.set(); stop.set()
+good_until, code_lock = [0.0], threading.Lock()
+def more_time(minutes):
+    v = settings.v
+    with lock: v['until'] = int(max(time.time(), v['until'])) + minutes * 60 if minutes else 0; settings.save()
+def lock_code(pin):
+    """A code typed on the lock screen: any parent's. Wrong ones have their own count, a restart does not clear it."""
+    with code_lock:
+        v = settings.v; wait = waits.get('lock', 0) - time.monotonic()
+        if wait > 0: return tell('code', str(int(wait) + 1))
+        good = False
+        for u in list(v['users']): good |= u['digits'] == len(pin) and settings.pin_ok(u, pin)
+        with lock:
+            if good:
+                good_until[0] = time.monotonic() + 120
+                if v['lock_tries']: v['lock_tries'] = 0; settings.save()
+            else:
+                v['lock_tries'] += 1; settings.save()
+                if v['lock_tries'] % 5 == 0: waits['lock'] = time.monotonic() + wait_after(v['lock_tries'])
+        tell('code', 'ok' if good else 'no')
+def fall_asleep():
+    if looking.is_set() or FAKE: return
+    log('asleep'); os.sync(); code, text = sh('systemctl', 'suspend', t=60); log('sleep:', code, text.strip()[:200])
+def asleep(): return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+def take_keys():
+    """The launcher answers the power key, the sleep key and the lid. When this program ends the system does it again."""
+    if FAKE: return None
+    try:
+        p = subprocess.Popen(['systemd-inhibit', '--what=handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch', '--who=EeeKids', '--why=lock screen', '--mode=block', 'cat'],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        time.sleep(1.5)
+        if p.poll() is None: return p
+        log('the keys stay with the system:', p.returncode)
+    except OSError as e: log('keys:', repr(e))
+    return None
 def daily():
     """Once a day, and again some hours after an error. eee-update does the same when this program is not running."""
     if looking.is_set() or net.mode != 'home' or not settings.v['auto'] or not up.address(): return
@@ -760,7 +860,8 @@ if __name__ == '__main__':
             time.sleep(.5)
     if what == '': write(RUN + '/helper', str(os.getpid()), 0o600)
     settings = Settings(); radio = Radio()
-    for k, n in [('', settings.v['tries'])] + [(k, p.get('tries', 0)) for k, p in settings.v['phones'].items()]:
+    if what == '': settings.save()                          # after an update the launcher must find the new lines in "public"
+    for k, n in [('', settings.v['tries']), ('lock', settings.v['lock_tries'])] + [(k, p.get('tries', 0)) for k, p in settings.v['phones'].items()]:
         if n >= 5: waits[k] = time.monotonic() + wait_after(n)              # restarting does not help
     if not radio.card and VM: radio = FakeRadio()
     try:
@@ -771,7 +872,14 @@ if __name__ == '__main__':
         server = Server(('', PORT), Page)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         threading.Thread(target=listen, daemon=True).start()
+        keys = take_keys(); was = asleep()
+        if keys or FAKE: tell('keys')
+        if os.path.exists(fresh_file()): threading.Thread(target=start_fresh, daemon=True).start()
         while not stop.wait(1):
+            if asleep() - was > 3:                              # awake again: the Wi-Fi has to be joined again
+                log(f'slept {asleep() - was:.0f} s'); was = asleep()
+                if net.mode == 'home': net.mode = ''
+                net.next = 0.0; net.wake.set()
             if looking.is_set() or not net.shown: touch()
             if time.monotonic() - last[0] > IDLE and not net.moving: tell('stop'); touch()
             if time.monotonic() - born > 180: daily()             # not while the computer is still starting
@@ -782,6 +890,8 @@ if __name__ == '__main__':
     finally:
         stop.set(); radio.off(); log('off')
         if restart.is_set():
+            try: wipe()
+            except Exception as e: log('as new:', repr(e))
             if FAKE: write(DATA + '/restarted', 'yes', 0o600)
             else: sh('systemctl', 'reboot')
     os._exit(0)

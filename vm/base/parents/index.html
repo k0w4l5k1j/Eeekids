@@ -78,11 +78,12 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 <h2>Tempo</h2><div class="rows"><label class="row">Tempo al giorno<select id="limit"></select></label><label class="row">Si ferma alla sera<select id="night"></select></label><div class="row">Usato oggi<b id="used"></b></div></div>
 <button class="big soft" id="more">Dai altri 30 minuti</button><p class="hint" id="until"></p>
 <h2>Programmi</h2><div class="rows" id="apps"></div>
-<h2>Computer</h2><div class="rows"><label class="row">Volume<input type="range" id="volume" min="0" max="100" step="5"></label><div class="row">Data e ora<b id="now"></b></div><div class="row">Spazio libero<b id="free"></b></div></div>
+<h2>Computer</h2><div class="rows"><label class="row">Volume<input type="range" id="volume" min="0" max="100" step="5"></label><label class="row">Sospensione vera (consuma pochissimo)<input type="checkbox" class="sw" role="switch" id="sleep"></label><div class="row">Data e ora<b id="now"></b></div><div class="row">Spazio libero<b id="free"></b></div></div>
 <h2>Chi può entrare</h2><div class="rows" id="people"></div>
 <h2>Aggiornamenti</h2><div class="rows"><label class="row">Cercali da solo, una volta al giorno<input type="checkbox" class="sw" role="switch" id="auto"></label><div class="row">Versione<b id="ver"></b></div></div>
 <p class="hint" id="upd" role="status"></p><button class="big soft" id="look">Cerca adesso</button><button class="big soft" id="rep">Scarica il rapporto per l’assistenza</button>
 <p class="hint">Il rapporto dice come sta il computer. Non contiene password né lavori.</p>
+<h2>Ricominciare</h2><p class="hint">Cancella i lavori e i progressi di tutti i giochi. Le vostre impostazioni restano.</p><button class="big soft" id="fresh" style="color:#a3152c">Riporta tutto come nuovo</button>
 </section></main></div>
 <div id="gone" role="alertdialog" aria-labelledby="goneT" aria-describedby="goneP" hidden>
 <svg width="96" height="80" viewBox="0 0 96 80" fill="none" stroke-width="9" stroke-linecap="round" aria-hidden="true"><path d="M12 30a52 52 0 0 1 72 0M26 46a32 32 0 0 1 44 0" stroke="#8f7ca6"/><circle cx="48" cy="64" r="7" fill="#8f7ca6"/><path d="M18 8l60 64" stroke="#ff7a8a"/></svg>
@@ -203,7 +204,7 @@ function drawSettings(){
   const N=['19:00','19:30','20:00','20:30','21:00','21:30','22:00','22:30'];if(S.night&&!N.includes(S.night))N.push(S.night)
   pickList($('night'),[['','Mai'],...N.map(n=>[n,'alle '+n])],S.night)
   drawUpdate()
-  $('used').textContent=mins(S.used);$('volume').value=S.volume;$('free').textContent=size(S.free)
+  $('used').textContent=mins(S.used);$('volume').value=S.volume;$('sleep').checked=S.sleep;$('free').textContent=size(S.free)
   $('now').textContent=new Date(S.now*1e3).toLocaleString('it',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
   $('until').textContent=S.until>S.now?'Può usarlo almeno fino alle '+new Date(S.until*1e3).toLocaleTimeString('it',{hour:'2-digit',minute:'2-digit'})+'.':''
   $('apps').replaceChildren(...S.apps.map(a=>el('label',{className:'row'},a.name,el('input',{type:'checkbox',className:'sw',role:'switch',checked:!S.hide.includes(a.id),onchange:e=>set({hide:S.apps.map(x=>x.id).filter(x=>x==a.id?!e.target.checked:S.hide.includes(x))})}))))
@@ -221,7 +222,7 @@ function drawUpdate(){
   $('look').textContent=ready?'Installa adesso':'Cerca adesso';$('look').disabled=!u.able||u.looking||!(ready||u.can);askUpdate()
 }
 /* it is installed in any case: the only question is when */
-let answered=false,following=false,restarting=false
+let answered=false,following=false,restarting=false,asNew=false
 function askUpdate(){
   const u=S.update;if(answered||u.asked||!(u.kind=='found'&&u.looking||u.kind=='ready')||dlg.open||$('upq').open||$('app').hidden)return
   $('upq').replaceChildren(el('h2',{textContent:u.new?'È arrivata la versione '+u.new:'È arrivato un aggiornamento'}),el('p',{textContent:'Quando la installo? Se scegli adesso, l’Eee PC si riavvia da solo e torna pronto in circa 2 minuti. Se c’è un programma aperto, prima salva e si chiude.'}),
@@ -241,9 +242,21 @@ async function follow(){
   if($('upq').open&&answered&&!restarting){$('upq').close();say(S.update.text||'Non ci sono riuscito')}
 }
 async function lookNow(){await api('/api/update',{});S.update.looking=true;drawUpdate();await follow()}
-$('auto').onchange=e=>set({auto:e.target.checked})
+$('auto').onchange=e=>set({auto:e.target.checked});$('sleep').onchange=e=>set({sleep:e.target.checked})
 $('look').onclick=run(()=>S.update.kind=='ready'?installNow():lookNow())
 $('rep').onclick=()=>get('/report')
+$('fresh').onclick=()=>{
+  const n=S.works.length,i=el('input',{type:'password',inputMode:'numeric',autocomplete:'off',maxLength:S.digits,'aria-label':'Il tuo codice',placeholder:'Il tuo codice'})
+  const keep=el('p',{className:'hint'}),all=el('input',{type:'checkbox',className:'sw',role:'switch',onchange:()=>note()})
+  const note=()=>{keep.textContent=all.checked?'Cancella anche le persone, i codici, i telefoni collegati, il Wi-Fi di casa e i limiti. Chi lo accende trova la guida dall’inizio, e anche questo telefono va collegato di nuovo.':'Restano le persone, i codici, il Wi-Fi di casa, i limiti e i telefoni collegati.'};note()
+  const bad=el('p',{role:'alert',style:'color:#a3152c;font-weight:700;margin:0'})
+  const go=async()=>{bad.textContent='';try{if(i.value.length!=S.digits)throw Error('Scrivi il tuo codice di '+S.digits+' numeri');await api('/api/fresh',{pin:i.value,all:all.checked});asNew=all.checked?'all':'yes'
+    dlg.replaceChildren(el('h2',{textContent:'Un momento...'}),el('p',{textContent:'L’Eee PC chiude il programma aperto, cancella tutto e si riavvia da solo. Tra circa 2 minuti è come nuovo. Non spegnerlo.'+(all.checked?' Questo telefono non è più collegato: si ricomincia dalla guida sull’Eee PC.':'')}),el('button',{className:'big soft',textContent:'Va bene',onclick:()=>dlg.close()}))}catch(e){bad.textContent=e.message;i.value=''}}
+  dlg.replaceChildren(el('h2',{textContent:'Sei sicuro?'}),
+    el('p',{textContent:'Vengono cancellati per sempre:'}),el('ul',{},...[n==1?'1 lavoro salvato':n+' lavori salvati (disegni, case, film, canzoni…)','i progressi, i livelli e i record di tutti i giochi','le missioni e l’album degli adesivi'].map(t=>el('li',{textContent:t}))),
+    el('label',{className:'row',style:'padding:8px 0;font-weight:700'},'Prepara per un’altra famiglia',all),keep,
+    ...(n?[el('button',{className:'big sun',textContent:'Salva prima i lavori sul telefono',onclick:()=>get('/zip?all=1')})]:[]),
+    i,bad,el('button',{className:'big',style:'background:#a3152c',textContent:'Cancella tutto',onclick:go}),close());dlg.showModal()}
 $('limit').onchange=e=>set({limit:+e.target.value});$('night').onchange=e=>set({night:e.target.value});$('volume').onchange=e=>set({volume:+e.target.value})
 $('more').onclick=run(async()=>{S.until=(await api('/api/more',{minutes:30})).until;drawSettings();say('Altri 30 minuti')})
 const close=()=>el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()})
@@ -254,15 +267,15 @@ function choose(){
 }
 function password(n){
   const name=el('input',{type:'text',maxLength:32,autocapitalize:'off',autocomplete:'off'}),p=el('input',{type:'password',maxLength:63,autocapitalize:'off',autocomplete:'off'}),see=el('input',{type:'checkbox',className:'sw',onchange:()=>p.type=see.checked?'text':'password'})
-  const f=el('form',{onsubmit:run(async e=>{e.preventDefault();const s=n?n.name:name.value;if(!s)throw Error('Scrivi il nome della rete');if(p.value.length<8)throw Error('La password ha almeno 8 caratteri');await api('/api/home',{name:s,password:p.value});joining(s)})})
+  const bad=el('p',{role:'alert',style:'color:#a3152c;font-weight:700;margin:0'}),f=el('form',{onsubmit:async e=>{e.preventDefault();bad.textContent='';try{const s=n?n.name:name.value;if(!s)throw Error('Scrivi il nome della rete');if(p.value.length<8)throw Error('La password ha almeno 8 caratteri');await api('/api/home',{name:s,password:p.value});joining(s)}catch(e){bad.textContent=e.message}}})
   if(!n)f.append(el('label',{},'Nome della rete',name))
   f.append(el('label',{},'Password',p),el('label',{className:'row',style:'padding:0'},'Mostra la password',see))
-  f.append(el('button',{className:'big',textContent:'Collega'}),close());f.lastChild.type='button'
+  f.append(bad,el('button',{className:'big',textContent:'Collega'}),close());f.lastChild.type='button'
   dlg.replaceChildren(el('h2',{textContent:n?n.name:'Un’altra rete'}),f);if(!dlg.open)dlg.showModal();(n?p:name).focus()
 }
 function joining(s){
   moving=true
-  dlg.replaceChildren(el('h2',{textContent:'Guarda l’Eee PC'}),el('p',{textContent:'Si sta collegando a '+s+'. Ci vuole circa mezzo minuto, e questa pagina si chiude.'}),el('ol',{},el('li',{textContent:'Il telefono deve tornare nel Wi-Fi '+s+'. Di solito lo fa da solo.'}),el('li',{textContent:'Inquadra il codice che compare sull’Eee PC. È l’ultima volta.'})),el('p',{className:'hint',textContent:'Se la password è sbagliata, l’Eee PC torna alla sua rete EeeKids.'}))
+  dlg.replaceChildren(el('h2',{textContent:'Guarda l’Eee PC'}),el('p',{textContent:'Si sta collegando a '+s+'. Ci vuole circa mezzo minuto, e questa pagina si chiude.'}),el('ol',{},el('li',{textContent:'Il telefono deve tornare nel Wi-Fi '+s+'. Di solito lo fa da solo.'}),el('li',{textContent:'Inquadra il codice che compare sull’Eee PC. È l’ultima volta.'})),el('p',{className:'hint',textContent:'Se la password è sbagliata, l’Eee PC lo scrive sullo schermo: inquadra di nuovo il suo codice e riprova.'}))
 }
 /* ---- people and phones */
 const ask2=(t,p,b,f,bad)=>{dlg.replaceChildren(el('h2',{textContent:t}),el('p',{textContent:p}),close(),el('button',{className:'big'+(bad?' bad':''),textContent:b,onclick:run(async()=>{await f();dlg.close();await load()})}));dlg.showModal()}
@@ -277,8 +290,8 @@ const ua=navigator.userAgent,apple=/iPhone|iPad|iPod/.test(ua)||/Macintosh/.test
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}}
 function drawNext(){
   const n=$('next'),own=S.mode=='own';let k=[]
-  if(own&&!S.kept)k=[el('h2',{textContent:S.home?'Il Wi-Fi di casa non risponde':'Prima collega il Wi-Fi di casa'}),el('p',{textContent:S.home?'Controlla la rete, oppure sceglila di nuovo.':'È più veloce, arrivano gli aggiornamenti, e la prossima volta non serve inquadrare niente.'}),el('button',{className:'big',textContent:'Scegli la rete di casa',onclick:choose}),el('button',{className:'big soft',textContent:'Continua senza',onclick:run(async()=>{await api('/api/keep',{});await load();stay()})})]
-  else if(S.mode=='home'&&!app&&!store('icon'))k=[el('h2',{textContent:'Metti EeeKids sul telefono'}),el('p',{textContent:'Così la prossima volta tocchi l’icona e scrivi solo il tuo codice.'}),el('button',{className:'big',textContent:'Fammi vedere come',onclick:run(icon)}),el('button',{className:'big soft',textContent:'Non adesso',onclick:()=>{store('icon','no');drawNext()}})]
+  if(own&&!S.kept)k=[el('h2',{textContent:S.home?'Il Wi-Fi di casa non risponde':'Prima collega il Wi-Fi di casa'}),el('p',{textContent:S.home?'Controlla la rete, oppure sceglila di nuovo.':'Così l’Eee PC resta collegato al telefono, riceve gli aggiornamenti e la prossima volta non devi inquadrare niente.'}),el('button',{className:'big',textContent:'Scegli la rete di casa',onclick:choose}),el('button',{className:'big soft',textContent:'Continua senza',onclick:run(async()=>{await api('/api/keep',{});await load();stay()})})]
+  else if(S.mode=='home'&&!app&&!store('icon'))k=[el('h2',{textContent:'Metti EeeKids sul telefono'}),el('p',{textContent:'Un’icona accanto alle tue app: la prossima volta la tocchi e scrivi solo il tuo codice.'}),el('button',{className:'big',textContent:'Fammi vedere come',onclick:run(icon)}),el('button',{className:'big soft',textContent:'Non adesso',onclick:()=>{store('icon','no');drawNext()}})]
   n.hidden=!k.length;n.replaceChildren(...k)
 }
 function stay(){dlg.replaceChildren(el('h2',{textContent:'Va bene così'}),el('p',{textContent:'Per scaricare i lavori è meglio il browser del telefono: aprilo e scrivi 10.7.7.1'}),el('button',{className:'big',textContent:'Ho capito',onclick:()=>dlg.close()}));dlg.showModal()}
@@ -289,15 +302,15 @@ async function icon(){
   if(!S.local&&S.mode=='home'&&location.hostname!='localhost'&&await reach('http://'+a.name)){location.href='http://'+a.name+a.path+'#icona';return}
   history.replaceState(null,'',a.path)
   const B=t=>el('b',{textContent:t}),L=(...k)=>el('li',{},...k)
-  dlg.replaceChildren(el('h2',{textContent:'EeeKids sul telefono'}),apple?el('ol',{},L('Tocca ',B('Condividi'),', il quadrato con la freccia in su.'),L('Scorri e tocca ',B('Aggiungi alla schermata Home'),'.'),L('Tocca ',B('Aggiungi'),'.')):el('ol',{},L('Tocca i ',B('tre puntini'),' del browser.'),L('Tocca ',B('Aggiungi a schermata Home'),'.'),L('Conferma con ',B('Aggiungi'),'.')),
-    el('p',{className:'hint',textContent:'Funziona quando il telefono è nel Wi-Fi di casa e l’Eee PC è acceso.'}),el('button',{className:'big',textContent:'Fatto',onclick:()=>{store('icon','si');dlg.close();drawNext()}}));dlg.showModal()
+  dlg.replaceChildren(el('h2',{textContent:'EeeKids sul telefono'}),apple?el('ol',{},L('Tocca ',B('Condividi'),', il quadrato con la freccia in su. Se non lo vedi, tocca prima i tre puntini.'),L('Scorri in basso e tocca ',B('Aggiungi alla schermata Home'),'.'),L('Se c’è ',B('Apri come app web'),', lascialo acceso. Poi tocca ',B('Aggiungi'),'.')):el('ol',{},L('Tocca i ',B('tre puntini'),' in alto a destra.'),L('Tocca ',B('Aggiungi a schermata Home'),'.'),L('Se ti fa scegliere, tocca ',B('Crea scorciatoia'),'. Va bene anche ',B('Installa'),'.'),L('Conferma con ',B('Aggiungi'),'.')),
+    el('p',{textContent:'È solo un’icona che apre questa pagina: non scarica niente e non occupa spazio.'}),el('p',{className:'hint',textContent:'Funziona quando il telefono è nel Wi-Fi di casa e l’Eee PC è acceso.'}),el('button',{className:'big',textContent:'Fatto',onclick:()=>{store('icon','si');dlg.close();drawNext()}}));dlg.showModal()
 }
 /* ---- is the Eee PC still there? */
 let moving=false
 const gone=closed=>{
   if(restarting)closed='restart'
   $('goneT').textContent=closed=='restart'?'L’Eee PC si riavvia':closed?'Collegamento chiuso':'Collegamento perso'
-  $('goneP').textContent=closed=='restart'?'Installa la versione nuova e torna pronto in circa 2 minuti. La pagina si riapre da sola.':closed?'L’Eee PC si è spento, oppure ha chiuso la sua rete. Se è acceso, rimetti il telefono nel Wi-Fi di casa e riprova.':'Controlla che l’Eee PC sia acceso e che il telefono sia nel Wi-Fi di casa.'
+  $('goneP').textContent=closed=='restart'?asNew?'Cancella tutto e torna pronto in circa 2 minuti. '+(asNew=='all'?'Poi segui la guida sull’Eee PC.':'La pagina si riapre da sola.'):'Installa la versione nuova e torna pronto in circa 2 minuti. La pagina si riapre da sola.':closed?'L’Eee PC si è spento, oppure ha chiuso la sua rete. Se è acceso, rimetti il telefono nel Wi-Fi di casa e riprova.':'Controlla che l’Eee PC sia acceso e che il telefono sia nel Wi-Fi di casa.'
   dlg.open&&dlg.close();$('upq').open&&$('upq').close();$('gone').hidden=false;$('again').focus()
 }
 async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(r.status==401)return{login:true};if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}

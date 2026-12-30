@@ -41,7 +41,7 @@ function Get-Remote($Script, $Shell) {
     "echo $b64 | base64 -d > /tmp/eee.sh && $Shell /tmp/eee.sh"
 }
 $Key     = Join-Path $PSScriptRoot 'vm-key'
-$SshOpts = @('-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'LogLevel=ERROR')
+$SshOpts = @('-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=6', '-o', 'UserKnownHostsFile=NUL', '-o', 'LogLevel=ERROR')
 $KeyOpts = $SshOpts + @('-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-i', $Key)
 function Run-Root($Command) { & ssh.exe -p 2222 @KeyOpts root@127.0.0.1 $Command }
 

@@ -16,6 +16,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 | File | What it is |
 |---|---|
 | `launcher.c` | Home, planets, *I miei lavori*, USB copy, phone screens, time limits |
+| `blocco.h` | Sleep and the lock screen, part of the launcher |
 | `kit.h` | What all apps share: window, pictures, text, messages, safe saving |
 | `disegno.c`, `architetto.c`, `robot.c` and so on | The apps, one file each, some with a `.h` file for their texts and levels |
 | `aiuto.h` | The **?** button and its explanations |
@@ -53,6 +54,12 @@ Every work is a normal PNG picture, so it opens on any computer. Apps that need 
 ## What the child's account may do
 
 `sudo` allows exactly four things without a password: turn off, open the maintainer's console (which asks for its own password), copy works to a USB stick, and start the parents' page. A USB stick is mounted only during a copy, and nothing on it can be executed. More in [Security](security.md).
+
+## Sleep
+
+`eee-parents`, which runs as root, asks systemd to leave the power button, the sleep key and the lid alone (`systemd-inhibit`). The launcher reads those keys, shows the lock screen above every app and asks `eee-parents` for the real sleep (`systemctl suspend`). If `eee-parents` stops, systemd handles the keys again. All of this is in the update package, so it needed no new image.
+
+To try it without the keys, start the launcher with `EEE_LOCKTEST=1`.
 
 ## Speed
 

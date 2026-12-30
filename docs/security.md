@@ -19,6 +19,16 @@ The Eee PC belongs to a child, sits in a family's home and is looked after from 
 - The parents' page only lets a phone try a code if it was introduced in front of the Eee PC's screen. See [Parents' page](parents-page.md#how-it-is-protected).
 - Nothing on a USB stick can be executed, and links on it are not followed.
 
+## The lock screen
+
+- Any parent's code opens it when the time is over. After 5 wrong codes there is a wait, which gets longer, and restarting does not clear the count.
+- It is there to respect the time limit, not to protect the data: before the time is over, anyone can press *Entra* and go in.
+
+## Making everything as new
+
+- It asks for the parent's code, on a phone that was already introduced.
+- The deleting runs with the child's account, so it can't touch anything else, and it does not follow links. If the power goes, it finishes at the next start.
+
 ## Updates
 
 Only packages signed with the maintainer's key are installed. See [Updates](updates.md). They carry only the launcher and the apps: changes to the system, and Debian's own fixes, arrive with a new image. `make-image.bat` takes Debian's newest ones.
@@ -34,6 +44,7 @@ Reports for the maintainer leave out network and phone names, hardware addresses
 ## Known limits
 
 - The card is not encrypted: whoever takes it out can read it.
+- *Riporta tutto come nuovo* deletes files but does not overwrite the card, so part of them could be recovered. For a stranger, write a new card.
 - The parents' page uses plain HTTP, protected by the Wi-Fi password.
 - The maintainer's console is as strong as the password chosen when Debian was installed. Choose a long one.
 
