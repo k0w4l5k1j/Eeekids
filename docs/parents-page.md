@@ -1,8 +1,6 @@
 # Parents' page
 
-On the home screen of the child's computer, *Collega un telefono* ("Connect a phone") shows a QR code. The phone opens a page, in Italian, with nothing to install.
-
-This page describes version 0.2.0, the newest release. The code in this repository is already the next one: see [Coming in 0.3.0](#coming-in-030).
+Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.3.0. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
 
 ## What parents can do
 
@@ -14,46 +12,34 @@ This page describes version 0.2.0, the newest release. The code in this reposito
 
 There are no limits until a parent sets one. Five minutes before the end the child sees a warning; then the app saves and closes, the screen says *Per oggi basta!* ("That's all for today!") and the computer turns off.
 
-## How the phone connects
+## How a phone connects
 
-- **No home Wi-Fi saved:** the Eee PC makes its own network, `EeeKids`. The first QR code joins it, the second opens the page.
-- **Home Wi-Fi saved:** the Eee PC joins it, and one QR code opens the page.
+**The first time**, open *Collega un telefono* ("Connect a phone") on the child's computer and scan the QR code. Type a name and choose 6 numbers. From then on the phone is remembered, and the page only asks for the 6 numbers, again after 10 minutes without use.
 
-The Wi-Fi is on only while that screen is open, or while the computer looks for an update. Its own network turns off after 10 minutes without use.
+- **Home Wi-Fi saved:** the Eee PC stays connected to it, and the page is always there at <http://eeekids.local>, or at the address shown on its screen.
+- **No home Wi-Fi saved:** while that screen is open, the Eee PC makes its own network, `EeeKids`. The QR code joins it, and the page opens as the phone's "sign in to network" page. If it doesn't, open `10.7.7.1`.
+
+Two cards on the page help to save the home Wi-Fi and to put the icon on the phone's home screen.
+
+Each parent has a name and a code. Under *Impostazioni*, *Chi può entrare*, parents change them, add or remove a person, or unlink other phones. After an update from an older version, the old PIN belongs to a person called *Genitori*.
 
 ## How it is protected
 
-- The QR code holds a secret that is new every time the screen is opened. Without seeing the screen, nobody can even try a PIN.
-- The first phone that connects chooses a PIN of 6 numbers. After 5 wrong tries there is a wait, which gets longer and doesn't start again when the screen is closed.
+- A phone that was never introduced can't even try a code. It is introduced only while *Collega un telefono* is open, with a secret in the QR code that is new every time, or by joining the computer's own network, whose password is on the same screen.
+- After 5 wrong codes there is a wait, which gets longer. Each phone has its own count, so nobody can lock the others out. Changing a code asks for the old one.
+- Only a hash of what identifies a phone is saved, and a phone not used for a year is forgotten.
 - Each computer makes its own random network password of 12 letters and numbers.
 - A home Wi-Fi without a password is refused.
-- The firewall opens the page's port only while the screen is open, and only for the local network.
+- The firewall opens the page's port on the home Wi-Fi, and in the computer's own network while the screen is open. Only addresses of local networks can reach it.
 - The home Wi-Fi password is not kept as typed, only as the derived key that Wi-Fi needs. That key still opens the home network, so it is in a file only root can read.
 
-Its limit: the page uses plain HTTP, so it relies on the password of the Wi-Fi. The rest is in [Security](security.md).
+Its limit: the page uses plain HTTP, so it relies on the password of the Wi-Fi. Guests belong on the router's guest network. The rest is in [Security](security.md).
 
-If the PIN is forgotten, open the maintainer's console (Ctrl + Alt + A) and run:
+If a code is forgotten, another parent can remove that person and add them again. If nobody can enter, open the maintainer's console (Ctrl + Alt + A). This forgets every person and phone:
 
 ```sh
 sudo /usr/local/lib/eee/eee-parents reset-pin
 ```
-
-## Coming in 0.3.0
-
-- **At home, the page is always reachable.** With the home Wi-Fi saved, the Eee PC stays connected and answers at <http://eeekids.local>, or at the address shown on its screen.
-- **A phone is introduced once**, with *Collega un telefono*: scan the code, type a name, choose 6 numbers. The phone is then remembered, and the page only asks for the 6 numbers, again after 10 minutes without use.
-- **Each parent has a name and a code.** Under *Impostazioni*, *Chi può entrare*, parents change them, add or remove a person, or unlink other phones. The PIN of an older version becomes the person *Genitori*.
-- **Without a home Wi-Fi there is one QR code.** It joins the `EeeKids` network, and the page opens as the phone's "sign in to network" page. If it doesn't, open `10.7.7.1`.
-- Two cards on the page help to save the home Wi-Fi and to put the icon on the phone's home screen.
-
-What changes in the protection:
-
-- A phone that was never introduced can't even try a code. A phone is introduced only while *Collega un telefono* is open, with the code on the screen.
-- Wrong codes are counted for each phone, so nobody can lock the others out. Changing a code asks for the old one.
-- Only a hash of what identifies a phone is saved, and a phone not used for a year is forgotten.
-- The page's port is now open the whole time on the home Wi-Fi, to devices in that network. Guests belong on the router's guest network.
-
-`reset-pin` will forget every person and phone.
 
 ## In the virtual machine
 

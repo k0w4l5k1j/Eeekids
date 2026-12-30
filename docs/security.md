@@ -2,13 +2,11 @@
 
 The Eee PC belongs to a child, sits in a family's home and is looked after from far away. So it should need no attention, open no doors, and keep what is on it private. This page describes the finished image. The virtual machine is more open on purpose, because the PC works on it over SSH.
 
-In 0.3.0, not released yet, the Eee PC stays on the home Wi-Fi and the parents' page is reachable there all the time, but only phones introduced before can try a code. The points below that say "only while the screen is open" are about 0.2.0. See [Coming in 0.3.0](parents-page.md#coming-in-030).
-
 ## No open doors
 
-- **Firewall.** Nothing from outside gets in ([`firewall.nft`](../vm/base/firewall.nft)). The port of the parents' page opens only while *Collega un telefono* is on the screen, and only for the local network. IPv6 is off.
+- **Firewall.** Nothing from outside gets in ([`firewall.nft`](../vm/base/firewall.nft)). The one exception is the parents' page: its port is open to devices in the home network, and in the computer's own network while *Collega un telefono* is on the screen. At home the computer also answers to the name `eeekids.local`. IPv6 is off.
 - **No remote login.** The SSH server is removed from the image, along with every key.
-- **Wi-Fi is off** unless that screen is open or the computer looks for an update. It never joins a home network without a password.
+- **Wi-Fi** stays connected to the home network that parents saved. Without one it is on only while that screen is open. It never joins a home network without a password.
 
 ## The child's account
 
@@ -18,7 +16,7 @@ In 0.3.0, not released yet, the Eee PC stays on the home Wi-Fi and the parents' 
 
 ## Phones and sticks
 
-- The parents' page needs the code on the Eee PC's screen, new each time, and then the PIN. See [Parents' page](parents-page.md#how-it-is-protected).
+- The parents' page only lets a phone try a code if it was introduced in front of the Eee PC's screen. See [Parents' page](parents-page.md#how-it-is-protected).
 - Nothing on a USB stick can be executed, and links on it are not followed.
 
 ## Updates

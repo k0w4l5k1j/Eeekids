@@ -2,9 +2,7 @@
 
 What changed in each version, newest first. The packages are on the [releases page](https://github.com/k0w4l5k1j/eeekids/releases). How versions are numbered is in [Updates](docs/updates.md#version-numbers).
 
-## Not released yet
-
-The next version will be 0.3.0.
+## 0.3.0 – 30 December 2026
 
 - **The parents' page is always there at home.** Once the home Wi-Fi is saved, a phone in the same network opens it at `eeekids.local`, without going to the child's computer first.
 - **A phone is introduced once.** The first time, a parent scans the code on the screen, types a name and chooses 6 numbers. From then on that phone only asks for the 6 numbers. Each parent has their own, and phones can be removed.

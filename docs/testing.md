@@ -9,11 +9,11 @@ Updated on 30 December 2026. "Virtual screen" means a program running on a 64-bi
 | Architetto, Tastiera, Scacchi, Sistema solare | yes | not checked one by one | yes, opened and used for a short time |
 | Disegno, Italia, Meteoriti | yes | not checked one by one | no result noted yet |
 | Corpo umano, castles in Architetto (0.2.0) | yes | no result noted yet | not yet |
-| Mondo (0.3.0, not released) | yes, every game and continent | not yet | not yet |
-| New parents' page (0.3.0, not released) | desktop Chrome and simulated Wi-Fi | not yet | not yet; no real iPhone or Android tried |
-| Parents' page | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
+| Mondo (0.3.0) | yes, every game and continent | not yet | not yet |
+| New parents' page (0.3.0) | desktop Chrome and simulated Wi-Fi | not yet | not yet; no real iPhone or Android tried |
+| Parents' page up to 0.2.0 | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057` and 0.1.1 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet. 0.2.0 is published and its checksum is right, but it is not confirmed there |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057` and 0.1.1 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet. 0.2.0 and 0.3.0 are published and their checksums are right, but they are not confirmed there |
 
 The apps and the phone page were tried on the Eee PC with version `202612291919`, from before 0.1.0. Version 0.1.0 also runs there, but its new parts have not been reported on one by one:
 

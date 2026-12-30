@@ -16,7 +16,7 @@ There is no desktop. The computer starts straight into a launcher where every pl
 | ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them |
 | ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff, songs to learn and a rhythm game | ![Scacchi](docs/images/scacchi.png) **Scacchi**: chess against four robots, with hints that explain why, or for two players |
 | ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets, look at 22 places from the cabin, and play three games | ![Corpo umano](docs/images/corpo.png) **Corpo umano**: look at the body layer by layer, from the skin to the blood, zoom in on 8 parts, and put a skeleton together |
-| ![Castles](docs/images/architetto-castle.png) **Castles in Architetto**: draw the walls, and the towers grow at the corners; then add a gate, a moat, buildings and a dragon | ![Mondo](docs/images/mondo.png) **Mondo**: explore the 197 countries of the world, then find them on the map, travel between them or guess them from clues *(coming in 0.3.0)* |
+| ![Castles](docs/images/architetto-castle.png) **Castles in Architetto**: draw the walls, and the towers grow at the corners; then add a gate, a moat, buildings and a dragon | ![Mondo](docs/images/mondo.png) **Mondo**: explore the 197 countries of the world, then find them on the map, travel between them or guess them from clues |
 
 More apps are planned. The ones that are not ready yet are already on their planet, marked "in arrivo" ("coming soon").
 
@@ -24,7 +24,7 @@ More apps are planned. The ones that are not ready yet are already on their plan
 
 - **Made for this machine.** C and SDL2 with plain software drawing, no window manager, no browser. Pictures are drawn in advance, and apps redraw only what changes.
 - **One place for everything.** Works are saved in *I miei lavori* ("My works"). Copying them to a USB stick takes one button.
-- **Parents use their phone.** The child's computer shows a QR code; the phone opens a page to download works, set the minutes per day and choose which apps are visible. See [Parents' page](docs/parents-page.md).
+- **Parents use their phone.** A phone is introduced once with a QR code. After that, at home, it opens a page at any time to download works, set the minutes per day and choose which apps are visible. See [Parents' page](docs/parents-page.md).
 - **Updates from far away.** Small signed packages arrive over the home Wi-Fi. If a new version doesn't work, the computer goes back to the one before. See [Updates](docs/updates.md).
 - **Closed by default.** No accounts, no ads, no tracking, and a firewall that lets nothing in. The only things it asks for online are the time and an update. See [Security](docs/security.md).
 
