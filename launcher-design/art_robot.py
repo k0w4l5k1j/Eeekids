@@ -121,6 +121,8 @@ mini=lambda top,e,d='':G(22,15,.72,f'<g transform="translate(-28 -17)">{tile(top
 svg('a2',44,40,mini('#ffd34e','#d99a25',rim('#fff0b0',.36))); svg('a3',44,40,mini('#57bdf5','#2b86c9',rim('#c2eaff',.36))); svg('a4',44,40,mini('#7fd077','#58ad5c'))
 svg('a5',44,40,G(22,16,.72,poly([pt(-.5,-.5),pt(.5,-.5),pt(.5,.5),pt(-.5,.5)],'none','stroke="#fff" stroke-width="3" stroke-dasharray="6 4"')))
 svg('a6',44,40,G(22,36,.62,robot(1)))
+hand='M12 3Q15 3 15 6V15L24 17Q28 18 27.500 22L26 30Q25 34 21 34H13Q10 34 8 31L3.500 23Q2.500 20.500 5 19.500Q7 19 9 21V6Q9 3 12 3Z'
+svg('dito',34,40,G(3,2,1,P(hand,K,f'stroke="{K}" stroke-width="5" stroke-linejoin="round"')+P(hand,'#ffffff')+L('M15 20V25M19.500 21V25','#c9bfe0',2)))
 svg('moon',120,120,f'<clipPath id="mo"><circle cx="60" cy="60" r="56"/></clipPath>'+C(60,60,56,'#f1e8fb')+P('M99.6 20.4A56 56 0 0 1 20.4 99.6A70 70 0 0 0 99.6 20.4Z','#cdb8e4')+'<g clip-path="url(#mo)">'+G(60,87,1.35,f'<g transform="translate(-28 -17)">{tile("#7fd077","#58ad5c",*soil)}</g>')+G(60,86,1.3,robot(1))+'</g>')
 if __name__=='__main__':
     F=os.path.realpath('fonts' if os.path.isdir('fonts') else 'fonts')

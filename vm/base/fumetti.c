@@ -5,6 +5,7 @@
    the other pages are pictures next to it, made again when they change. */
 #include "kit.h"
 #include "premi.h"
+#include "comune.h"
 
 #define CX 120
 #define CY 64
@@ -22,14 +23,14 @@
 #define FULL "Non riesco a salvare: forse il disco è pieno"
 #define INK 0x21102f
 
-enum { HERO, THING, BALLOON, SOUND, DRAWING, NKIND };
+enum { HERO, THING, BALLOON, SOUND, DRAWING, PICTURE, NKIND };        /* PICTURE: a work of another app; a: its place in pics[], n: its number */
 enum { PARLA, PENSA, URLA, SUSSURRA, RACCONTA, NBAL };
 enum { T_SPOSTA, T_HERO, T_THING, T_BALLOON, T_SOUND, T_PEN, T_RUBBER, T_BACK, NTOOL };
 enum { B_ESCI, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, NBTN };
 enum { I_GIRA, I_COPIA, I_DAVANTI, I_DIETRO, I_CESTINO, I_LEGGI, I_IDEA, I_PIU, I_PAGINA, I_PIENO, NICON };
 enum { PAGE, PANEL, PICK_HERO, PICK_THING, PICK_BALLOON, PICK_SOUND, PICK_BACK, IDEA, OPEN, READ };
 enum { K_NONE, K_BTN, K_TOOL, K_COLOR, K_HERO, K_THING, K_BAL, K_WORD, K_SCENE, K_FACE, K_POSE, K_ACT, K_TSIZE, K_BURST, K_PSIZE, K_FILL, K_PANEL, K_LAYOUT,
-       K_PAGE, K_ADD, K_DEL, K_READ, K_IDEA, K_DEMO, K_MORE, K_START, K_WORK, K_STEP, K_HOW, K_GO };
+       K_PAGE, K_ADD, K_DEL, K_READ, K_IDEA, K_DEMO, K_MORE, K_START, K_WORK, K_STEP, K_HOW, K_GO, K_MINE, K_COVER };
 
 typedef struct {
     Uint8 kind, a, pose, face, flip, col, size, by_hand;        /* by_hand: 1 = the tail was moved, 2 = the balloon was moved; a: which character, object, balloon; for big words 1 = with a burst */
@@ -74,7 +75,6 @@ static const char *TOOL[NTOOL] = {"cartoni_t_sposta", "fumetti_t_personaggi", "f
 static const char *TNAME[NTOOL] = {"Sposta e cambia", "Personaggi", "Oggetti", "Fumetti con le parole", "Rumori e titoli", "Matita", "Gomma per la matita", "Sfondo"};
 static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_nuovo", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
 static const char *ICON[NICON] = {"cartoni_i_gira", "cartoni_i_copia", "fumetti_i_davanti", "fumetti_i_dietro", "cartoni_i_cestino", "fumetti_i_leggi", "fumetti_i_idea", "fumetti_i_piu", "fumetti_i_pagina", "fumetti_i_pieno"};
-static const char *AHINT[5] = {"Girati dall'altra parte", "Fanne uno uguale", "Mettilo davanti", "Mettilo dietro", "Toglilo"};
 #define NCOL 14
 static const Uint32 COL[NCOL] = {0x1d1d2b, 0xffffff, 0x8a5a2b, 0x9aa0b4, 0xe23c36, 0xff7a3d, 0xffc52b, 0x34b257, 0x6fd3ff, 0x2f6df4, 0x8b5cf0, 0xff8fd0, 0xf6c9a4, 0x12b8a6};
 static const int TPX[3] = {16, 21, 29};
@@ -103,10 +103,14 @@ static Step hist[HIST];
 static int low, now, high;
 static Sint16 *pool;                            /* the lines of all drawings; only grows. A line: colour + 16 * filled, thickness * 8, points, then x and y * 4 */
 static int npool, poolmax;
+#define NPICS 16
+#define PICMAX 640
+typedef struct { SDL_Surface *s; Uint8 *png; Uint32 len; Sint32 id; } Pic;
+static Pic pics[NPICS];                         /* the pictures of other apps in this comic: a copy, so the comic stays whole when the work goes away */
 static int mode = PAGE, pg, pn, sel = -1, tool, pen = -1, psize = 1, pfill, color, caret, typing, page, demo, howread, rstep;
 static int idea_who, idea_where, idea_what;
 static enum { D_NONE, D_MOVE, D_TURN, D_WIDE, D_TAIL, D_PEN, D_RUB, D_SWAP } drag_is;
-static int down, moved, edited, saved = 1, times, need = 2, swap_to = -1;     /* need: 1 = only the picture, 2 = everything */
+static int down, moved, edited, saved = 1, drafted, times, need = 2, swap_to = -1;     /* need: 1 = only the picture, 2 = everything */
 static Uint32 changed_at;
 static double sx, sy, lx, ly, ox, oy;
 static char name[256];
@@ -307,6 +311,47 @@ static SDL_Surface *make_word(const Obj *o)
     }
     return s;
 }
+/* ---------------------------------------------------------------- pictures from other apps */
+static void pic_drop(Pic *p) { SDL_FreeSurface(p->s); free(p->png); memset(p, 0, sizeof *p); }
+static int pic_used(int a, int anywhere)        /* in the comic now, or also in a step that can come back */
+{
+    for (int h = anywhere ? low : now; h <= (anywhere ? high : now); h++) {
+        const Comic *c = anywhere ? &hist[h % HIST].c : &C;
+        for (int g = 0; g < c->n; g++) for (int i = 0; i < MAXPN; i++) for (int j = 0; j < c->g[g].p[i].n; j++) if (c->g[g].p[i].o[j].kind == PICTURE && c->g[g].p[i].o[j].a == a) return 1;
+    }
+    return 0;
+}
+static int pic_add(int a, Uint8 *png, Uint32 len)       /* keeps png; returns 0 when it is no good */
+{
+    SDL_RWops *f = SDL_RWFromConstMem(png, (int)len);
+    SDL_Surface *b = f ? IMG_LoadPNG_RW(f) : NULL, *s = b ? SDL_ConvertSurfaceFormat(b, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
+    if (f) SDL_RWclose(f);
+    SDL_FreeSurface(b);
+    if (!s || s->w < 2 || s->h < 2 || s->w > PICMAX || s->h > PICMAX) { SDL_FreeSurface(s); return 0; }
+    pic_drop(&pics[a]);
+    pics[a] = (Pic){s, png, len, (Sint32)(hash(SEED, png, len) & 0x3fffffff) + 1};
+    return 1;
+}
+static int pic_from(SDL_Surface *s)             /* a picture (freed here) into pics[]; -1 = it can't be read, -2 = no more room */
+{
+    SDL_Surface *k = s && (s->w > PICMAX || s->h > PICMAX) ? smaller(s, PICMAX, PICMAX) : s;
+    if (k != s) SDL_FreeSurface(s);
+    if (!k) return -1;
+    size_t room = (size_t)k->w * (size_t)k->h * 4 + (size_t)k->h + 70000;
+    Uint8 *b = malloc(room);
+    SDL_RWops *f = b ? SDL_RWFromMem(b, (int)room) : NULL;
+    int ok = f && !IMG_SavePNG_RW(k, f, 0);
+    Uint32 len = ok ? (Uint32)SDL_RWtell(f) : 0;
+    if (f) SDL_RWclose(f);
+    SDL_FreeSurface(k);
+    if (!ok) { free(b); return -1; }
+    Sint32 id = (Sint32)(hash(SEED, b, len) & 0x3fffffff) + 1;
+    for (int i = 0; i < NPICS; i++) if (pics[i].s && pics[i].id == id) { free(b); return i; }
+    for (int i = 0; i < NPICS; i++) if (!pics[i].s || (!pic_used(i, 1) && !pic_used(i, 0))) { if (pic_add(i, b, len)) return i; free(b); return -1; }
+    free(b);
+    return -2;
+}
+static int pic_take(const char *file) { return pic_from(prendi_ritagliato(file)); }
 static Source *source(const Obj *o)
 {
     char s[60];
@@ -314,10 +359,12 @@ static Source *source(const Obj *o)
     Key k = hash(SEED, &o->kind, 2);
     if (o->kind == HERO) { k = hash(k, &o->pose, 2); snprintf(s, sizeof s, "fumetti_p_%s%d", HEROES[o->a], o->pose); }
     else if (o->kind == THING) snprintf(s, sizeof s, "%s", THINGS[o->a]);
+    else if (o->kind == PICTURE) k = hash(k, &o->n, 4);
     else { k = hash(k, &o->col, 1); k = hash(k, o->t, strlen(o->t)); }
     Source *p = place_for(k, &found);
     if (found) return p;
-    SDL_Surface *b = o->kind == SOUND ? make_word(o) : pic(s);
+    SDL_Surface *b = o->kind == SOUND ? make_word(o) : o->kind == PICTURE ? SDL_ConvertSurface(pics[o->a].s, pics[o->a].s->format, 0) : pic(s);
+    if (!b) { fprintf(stderr, "no memory\n"); exit(1); }
     if (o->kind == HERO) put(faces[o->face], b, (int)lround((HEAD[o->pose][0] + 6) * HK) - 64, (int)lround((HEAD[o->pose][1] + 14) * HK) - 56);
     return levels(p, b);
 }
@@ -649,7 +696,7 @@ static double Z(void) { SDL_Rect r = R(); return SDL_min((double)CW / r.w, (doub
 static SDL_Rect where(void) { SDL_Rect r = R(); int w = (int)lround(r.w * Z()), h = (int)lround(r.h * Z()); return (SDL_Rect){CX + (CW - w) / 2, CY + (CH - h) / 2, w, h}; }
 static int has_words(const Obj *o) { return o && (o->kind == BALLOON || o->kind == SOUND); }
 
-static void changed(void) { edited = 1; saved = 0; changed_at = SDL_GetTicks(); }
+static void changed(void) { edited = 1; saved = drafted = 0; changed_at = SDL_GetTicks(); }
 static void half(const Obj *o, double *w, double *h);
 static void keep_in(Obj *o, SDL_Rect r)         /* a balloon stays where it can be read */
 {
@@ -719,7 +766,7 @@ static void fresh(void)                         /* the steps start again from th
     fit_all();
     hist[0].c = C; hist[0].pg = 0; hist[0].pn = -1;
     pg = pn = 0; sel = pen = -1; mode = PAGE; tool = T_SPOSTA;
-    typing = edited = 0; saved = 1; *name = 0; demo = 0;
+    typing = edited = drafted = 0; saved = 1; *name = 0; demo = 0;
     memset(done, 0, sizeof done);
 }
 static void blank(void)
@@ -728,6 +775,7 @@ static void blank(void)
     C.n = 1;
     for (int i = 0; i < MAXPG; i++) blank_page(&C.g[i], 6);
     npool = 0;
+    for (int i = 0; i < NPICS; i++) pic_drop(&pics[i]);
     for (int i = 0; i < NSPR; i++) forget(&sprites[i]);
     memset(viewkey, 0, sizeof viewkey); memset(smallkey, 0, sizeof smallkey); stagekey = 0;
     fresh();
@@ -751,7 +799,7 @@ static void page_file(char *out, size_t n, int g)       /* "Fumetto 1 pag 2.png"
 {
     char s[256];
     snprintf(s, sizeof s, "%s", name);
-    if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+    nome_corto(s);
     snprintf(out, n, "%s pag %d.png", s, g + 1);
 }
 static int exists(const char *f) { char p[1024]; struct stat st; snprintf(p, sizeof p, "%s/%s", workdir, f); return !lstat(p, &st); }
@@ -764,28 +812,56 @@ static void new_name(void)                      /* a number that no page of an o
         for (int g = 1; g < MAXPG && !used; g++) { page_file(f, sizeof f, g); used = exists(f); }
     }
 }
-static int save(void)                           /* returns 0 when it could not be saved */
+static int empty(void) { for (int g = 0; g < C.n; g++) for (int i = 0; i < LAY[C.g[g].layout].n; i++) if (!is_blank(&C.g[g].p[i])) return 0; return 1; }
+static int unsaved(void) { return !saved && edited && !empty(); }
+static SDL_Surface *first_page(void)
 {
     static SDL_Surface *sheet;
+    if (!sheet) sheet = SDL_CreateRGBSurfaceWithFormat(0, PW, PH, 32, SDL_PIXELFORMAT_XRGB8888);
+    if (sheet) render_page(sheet, 0, 1, 0, 0);
+    return sheet;
+}
+static int pack(Buf *b)                         /* the comic as bytes: pages, things and their lines; then the pictures (version 2) */
+{
+    Uint32 some = 0;
+    for (int g = 0; g < C.n; g++) {
+        Page *q = &C.g[g];
+        add_bytes(b, &q->layout, 4);
+        for (int i = 0; i < MAXPN; i++) {
+            Panel *p = &q->p[i];
+            add_bytes(b, p, 4);
+            for (int j = 0; j < p->n; j++) { add_bytes(b, &p->o[j], sizeof(Obj)); if (p->o[j].kind == DRAWING) add_bytes(b, pool + p->o[j].at, (size_t)p->o[j].n * 2); }
+        }
+    }
+    for (Uint32 i = 0; i < NPICS; i++) if (pics[i].s && pic_used((int)i, 0)) { some = 1; add_bytes(b, &i, 4); add_bytes(b, &pics[i].len, 4); add_bytes(b, pics[i].png, pics[i].len); }
+    Head h = {1 + some, (Uint32)C.n, (Uint32)b->n};
+    add_bytes(b, &h, sizeof h);
+    if (b->bad) free(b->p);
+    return !b->bad;
+}
+static int draft(void)                          /* not in "I miei lavori": only for a power cut or when the time is over */
+{
     Buf b = {0};
+    static SDL_Surface *s;                      /* nobody sees the picture of a draft: a tiny one is quick to make */
+    if (saved || drafted) return 1;
+    drafted = 1;
+    if (!unsaved()) { bozza_via(); return 1; }
+    if (!pack(&b)) return 0;
+    if (!s) s = SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_ARGB8888);
+    int ok = s && bozza_salva(s, name, b.p, b.n, MARK);
+    free(b.p);
+    if (!ok) { drafted = 0; changed_at = SDL_GetTicks() + 20000; }
+    return ok;
+}
+static int save(void)                           /* returns 0 when it could not be saved */
+{
+    Buf b = {0};
+    SDL_Surface *sheet;
     Uint32 t = SDL_GetTicks();
     int made = 1;
     if (saved || !edited) return 1;
     if (!*name) new_name();
-    if (!sheet) sheet = SDL_CreateRGBSurfaceWithFormat(0, PW, PH, 32, SDL_PIXELFORMAT_XRGB8888);
-    if (!sheet) return 0;
-    for (int g = 0; g < C.n; g++) {
-        Page *q = &C.g[g];
-        add_bytes(&b, &q->layout, 4);
-        for (int i = 0; i < MAXPN; i++) {
-            Panel *p = &q->p[i];
-            add_bytes(&b, p, 4);
-            for (int j = 0; j < p->n; j++) { add_bytes(&b, &p->o[j], sizeof(Obj)); if (p->o[j].kind == DRAWING) add_bytes(&b, pool + p->o[j].at, (size_t)p->o[j].n * 2); }
-        }
-    }
-    Head h = {1, (Uint32)C.n, (Uint32)b.n};
-    add_bytes(&b, &h, sizeof h);
-    if (b.bad) { free(b.p); return 0; }
+    if (!(sheet = first_page()) || !pack(&b)) return 0;
     char f[300];
     int ok = 1;
     for (int g = 1; g < C.n && ok; g++) {       /* the other pages first, so that the first one is the newest */
@@ -796,14 +872,23 @@ static int save(void)                           /* returns 0 when it could not b
         ok = save_png(sheet, f); made++;
         if (ok) done[g] = k;
     }
-    render_page(sheet, 0, 1, 0, 0);
-    if (!save_work(sheet, name, b.p, b.n, MARK)) ok = 0;
+    if (!save_work(first_page(), name, b.p, b.n, MARK)) ok = 0;
     free(b.p);
     for (int g = C.n; g < MAXPG && ok; g++) { char p[1024]; page_file(f, sizeof f, g); done[g] = 0; snprintf(p, sizeof p, "%s/%s", workdir, f); unlink(p); }        /* pages that are no longer there */
     printf("saved %d pages, %d pictures, in %u ms\n", C.n, made, SDL_GetTicks() - t);
     fflush(stdout);
-    if (ok) saved = 1, fatto("fumetti"); else changed_at = SDL_GetTicks() + 20000;
+    if (ok) { saved = 1; fatto("fumetti"); bozza_via(); }
     return ok;
+}
+/* before another comic takes its place; returns 0 to stay here */
+static int let_go(void)
+{
+    if (!unsaved()) { if (!saved) bozza_via(); return 1; }
+    int a = chiedi_salva("Se salvi, ritrovi il fumetto in I miei lavori.");
+    if (a == RESTA) return 0;
+    if (a == SALVA) { if (save()) return 1; say(FULL); return 0; }
+    bozza_via(); saved = 1;
+    return 1;
 }
 static int is_comic(const char *n) { return is_picture(n) && work_data(n, NULL, 0, MARK); }
 
@@ -827,13 +912,13 @@ static int read_comic(const Uint8 *d, size_t len, int n)        /* into C and th
                 Obj *o = &p->o[j];
                 if (at + sizeof *o > len) return 0;
                 memcpy(o, d + at, sizeof *o); at += sizeof *o;
-                static const int MOST[NKIND] = {NHERO, NTHING, NBAL, 2, 1};
+                static const int MOST[NKIND] = {NHERO, NTHING, NBAL, 2, 1, NPICS};
                 if (o->kind >= NKIND || o->a >= MOST[o->kind] || o->pose >= NPOSE || o->face >= NFACE || o->col >= NCOL || o->size > 2) return 0;
                 o->x = sane(o->x, -900, 900); o->y = sane(o->y, -900, 900); o->k = sane(o->k, .02f, 6); o->turn = sane(o->turn, -20, 20);
                 o->w = sane(o->w, 30, 800); o->tx = sane(o->tx, -900, 900); o->ty = sane(o->ty, -900, 900);
                 size_t l = strnlen(o->t, TXT - 1);
                 memset(o->t + l, 0, TXT - l);
-                if (o->kind != DRAWING) { o->at = o->n = 0; continue; }
+                if (o->kind != DRAWING) { o->at = o->n = 0; continue; }        /* a picture gets its number below */
                 if (o->n < 5 || o->n > 40000 || at + (size_t)o->n * 2 > len || !grow(o->n)) return 0;
                 memcpy(pool + npool, d + at, (size_t)o->n * 2); at += (size_t)o->n * 2;
                 o->at = npool;
@@ -846,6 +931,20 @@ static int read_comic(const Uint8 *d, size_t len, int n)        /* into C and th
             }
         }
     }
+    while (at + 8 <= len) {                     /* the pictures */
+        Uint32 i, l;
+        memcpy(&i, d + at, 4); memcpy(&l, d + at + 4, 4); at += 8;
+        if (i >= NPICS || l > len - at || l < 8) return 0;
+        Uint8 *b = malloc(l);
+        if (!b) return 0;
+        memcpy(b, d + at, l); at += l;
+        if (!pic_add((int)i, b, l)) { free(b); return 0; }
+    }
+    for (int g = 0; g < n; g++) for (int i = 0; i < MAXPN; i++) for (int j = 0; j < C.g[g].p[i].n; j++) {
+        Obj *o = &C.g[g].p[i].o[j];
+        if (o->kind == PICTURE && !pics[o->a].s) return 0;
+        if (o->kind == PICTURE) o->n = pics[o->a].id;
+    }
     return 1;
 }
 static void open_work(const char *n)
@@ -853,7 +952,7 @@ static void open_work(const char *n)
     char p[1024];
     Head h;
     snprintf(p, sizeof p, "%s/%s", workdir, n);
-    int ok = work_data(n, &h, sizeof h, MARK) && h.version == 1 && h.n >= 1 && h.n <= MAXPG && h.len < 20u << 20;
+    int ok = work_data(n, &h, sizeof h, MARK) && h.version >= 1 && h.version <= 2 && h.n >= 1 && h.n <= MAXPG && h.len < 20u << 20;
     FILE *f = ok ? fopen(p, "rb") : NULL;
     Uint8 *d = f ? malloc(h.len + 1) : NULL;
     ok = d && !fseek(f, -8 - (long)sizeof h - (long)h.len, SEEK_END) && fread(d, 1, h.len, f) == h.len;
@@ -874,6 +973,7 @@ static void half(const Obj *o, double *w, double *h)    /* half its size */
     if (o->kind == BALLOON) { Geo g; geo(o, &g); *w = g.hw; *h = g.hh; }
     else if (o->kind == HERO) { *w = 102 * o->k; *h = 158 * o->k; }
     else if (o->kind == DRAWING) { double b[4]; drawing_box(o, b); *w = (b[2] - b[0]) / 2 * o->k + 4; *h = (b[3] - b[1]) / 2 * o->k + 4; }
+    else if (o->kind == PICTURE) { *w = pics[o->a].s->w * o->k / 2; *h = pics[o->a].s->h * o->k / 2; }
     else if (o->kind == SOUND) { Source *s = source(o); *w = s->lev[0]->w * o->k / 2; *h = s->lev[0]->h * o->k / 2; }
     else *w = *h = 150 * o->k;
 }
@@ -938,6 +1038,39 @@ static int add_thing(int a)
     double h = SDL_min(r.h, r.w) * (a >= 12 && a < 20 ? .5 : .36);
     o->k = (float)(h / 320); o->x = (float)((n % 5 - 2) * r.w * .08); o->y = (float)(a >= 14 && a < 18 ? -r.h * .25 : r.h * .22);
     return 1;
+}
+static void uncover(void)                       /* a picture that was the background goes away: another one comes */
+{
+    Obj *o = P()->o;
+    SDL_Rect r = R();
+    if (!P()->n || o->kind != PICTURE || o->x || o->y || o->turn || o->k * pics[o->a].s->w < r.w || o->k * pics[o->a].s->h < r.h) return;
+    memmove(o, o + 1, (size_t)--P()->n * sizeof *o); sel = -1;
+}
+static void cover_panel(Obj *o);
+static void take_picture(int under)             /* under: as the background */
+{
+    char n[256];
+    if (P()->n >= MAXO) { say("Questa vignetta è piena"); return; }
+    if (!scegli_lavoro(n, sizeof n, under ? (L_IMMAGINI & ~L_FUMETTO) | L_PRIMA : L_IMMAGINI & ~L_FUMETTO, under ? "Scegli lo sfondo" : "I miei lavori")) return;
+    int a = pic_take(n);
+    if (a < 0) { say(a == -1 ? "Non riesco ad aprire questo lavoro" : "Il fumetto ha già 16 immagini: è il massimo"); return; }
+    SDL_Rect r = R();
+    Obj *o = add_obj(PICTURE, a);
+    o->n = pics[a].id;
+    o->k = (float)SDL_min(.62 * r.w / pics[a].s->w, .62 * r.h / pics[a].s->h);
+    if (under) { Obj t = *o; P()->n--; uncover(); P()->o[P()->n++] = t; sel = P()->n - 1; cover_panel(&P()->o[sel]); sel = -1; mode = PANEL; tool = T_SPOSTA; say("Ora metti i personaggi e le parole"); return; }
+    commit(0);
+    say("Trascinalo, giralo, o fallo diventare lo sfondo");
+}
+static void cover_panel(Obj *o)                 /* as big as the whole panel, behind everything */
+{
+    SDL_Rect r = R();
+    Obj t = *o;
+    t.k = (float)SDL_max((r.w + 4.) / pics[o->a].s->w, (r.h + 4.) / pics[o->a].s->h);
+    t.k = SDL_min(t.k, 6); t.x = t.y = t.turn = 0;
+    memmove(P()->o + 1, P()->o, (size_t)sel * sizeof t);
+    P()->o[0] = t; sel = 0;
+    aim(P()); commit(0);
 }
 static int aimed(const Obj *b, double x, double y)       /* the character nearest to a balloon at x,y; -1 = nobody */
 {
@@ -1027,6 +1160,120 @@ static void remove_sel(void)
     sel = pen = -1;
     aim(p); commit(0);
 }
+/* ---------------------------------------------------------------- copy and paste: here with everything, in the other programs as a picture */
+static struct { Panel p; int whole; Sint32 stamp[2]; Sint16 *q[MAXO]; Uint8 *png[MAXO]; Uint32 len[MAXO]; } kept;       /* whole: a panel, not one thing */
+static void keep(const Obj *o, int n)
+{
+    for (int i = 0; i < MAXO; i++) { free(kept.q[i]); free(kept.png[i]); kept.q[i] = NULL; kept.png[i] = NULL; }
+    kept.p.n = 0;
+    for (int i = 0; i < n; i++) {
+        int k = kept.p.n;
+        if (o[i].kind == DRAWING) { if (!(kept.q[k] = malloc((size_t)o[i].n * 2 + 2))) continue; memcpy(kept.q[k], pool + o[i].at, (size_t)o[i].n * 2); }
+        if (o[i].kind == PICTURE) { const Pic *c = &pics[o[i].a]; if (!(kept.png[k] = malloc(c->len))) continue; memcpy(kept.png[k], c->png, c->len); kept.len[k] = c->len; }
+        kept.p.o[kept.p.n++] = o[i];
+    }
+}
+static int put_kept(Panel *p, int i)            /* thing i of the copy at the end of p */
+{
+    Obj o = kept.p.o[i];
+    if (p->n >= MAXO) { say("Questa vignetta è piena"); return 0; }
+    if (o.kind == DRAWING) { if (!grow(o.n)) return 0; memcpy(pool + npool, kept.q[i], (size_t)o.n * 2); o.at = npool; npool += o.n; }
+    if (o.kind == PICTURE) {
+        SDL_RWops *f = SDL_RWFromConstMem(kept.png[i], (int)kept.len[i]);
+        int a = -1;
+        for (int j = 0; j < NPICS; j++) if (pics[j].s && pics[j].id == o.n) a = j;
+        if (a < 0) { SDL_Surface *b = f ? IMG_LoadPNG_RW(f) : NULL; a = pic_from(b ? SDL_ConvertSurfaceFormat(b, SDL_PIXELFORMAT_ARGB8888, 0) : NULL); SDL_FreeSurface(b); }
+        if (f) SDL_RWclose(f);
+        if (a < 0) { say("Il fumetto ha già 16 immagini: è il massimo"); return 0; }
+        o.a = (Uint8)a; o.n = pics[a].id;
+    }
+    p->o[p->n++] = o;
+    return 1;
+}
+static int give(SDL_Surface *s)
+{
+    static Sint32 count;
+    kept.stamp[0] = (Sint32)getpid(); kept.stamp[1] = ++count;
+    return appunti_metti(s, kept.stamp, sizeof kept.stamp, "EEEFUMc1");
+}
+static int is_kept(void) { Sint32 t[2]; return kept.stamp[1] && appunti_miei(t, sizeof t, "EEEFUMc1") && t[0] == kept.stamp[0] && t[1] == kept.stamp[1]; }
+static int copy_obj(void)
+{
+    double w, h;
+    Obj *o = S();
+    if (!o || (o->kind == SOUND && !*o->t)) return 0;
+    keep(o, 1); kept.whole = 0;
+    half(o, &w, &h);
+    Sprite *q = sprite(o, SDL_clamp(200 / SDL_max(1, SDL_max(w, h)), .3, 4));
+    SDL_Surface *c = SDL_ConvertSurface(q->s, q->s->format, 0);
+    if (!c) return 0;
+    colori_pieni(c);
+    c = ritaglia(c, 0);
+    int ok = give(c);
+    SDL_FreeSurface(c);
+    return ok;
+}
+static int copy_panel(const Panel *p, int layout, int i)
+{
+    double z = 480. / LAY[layout].r[i].w;
+    SDL_Rect r = {0, 0, 480, (int)lround(LAY[layout].r[i].h * z)};
+    if (r.h > 400) { z *= 400. / r.h; r.w = (int)lround(LAY[layout].r[i].w * z); r.h = 400; }
+    SDL_Surface *s = layer(r.w, r.h);
+    if (!s) return 0;
+    render_panel(s, r, p, z);
+    keep(p->o, p->n); kept.p.bg = p->bg; kept.p.col = p->col; kept.p.made = p->made; kept.whole = 1;
+    int ok = give(s);
+    SDL_FreeSurface(s);
+    return ok;
+}
+static void paste_panel(void)                   /* a copied panel over this one; the steps bring the old one back */
+{
+    Panel *p = P();
+    blank_panel(p);
+    p->bg = kept.p.bg; p->col = kept.p.col; p->made = kept.p.made;
+    for (int i = 0; i < kept.p.n; i++) put_kept(p, i);
+    sel = -1; commit(mode == PAGE);
+}
+static void paste_here(double x, double y, int near)    /* near: a little beside where it was, otherwise the middle goes to x,y */
+{
+    SDL_Rect r = R();
+    if (is_kept()) {
+        if (kept.whole) { if (is_blank(P())) paste_panel(); else say("Una vignetta si incolla dalla pagina, con il tasto destro"); return; }
+        unselect();
+        if (!put_kept(P(), 0)) return;
+        sel = P()->n - 1; pen = -1;
+        Obj *o = S();
+        if (near) { x = o->x + (o->x > 0 ? -28 : 28); y = o->y + (o->kind == HERO ? 0 : 18); }
+        o->x = (float)SDL_clamp(x, -r.w / 2., r.w / 2.); o->y = (float)SDL_clamp(y, -r.h / 2., r.h / 2.);
+        aim(P());
+    } else {
+        SDL_Surface *s = appunti_prendi();
+        if (!s) { say("Prima copia qualcosa con Ctrl + C"); return; }
+        if (P()->n >= MAXO) { SDL_FreeSurface(s); say("Questa vignetta è piena"); return; }
+        int a = pic_from(s);
+        if (a < 0) { say(a == -1 ? "Non riesco a incollare questa immagine" : "Il fumetto ha già 16 immagini: è il massimo"); return; }
+        unselect();
+        Obj *o = add_obj(PICTURE, a);
+        o->n = pics[a].id;
+        o->k = (float)SDL_min(.62 * r.w / pics[a].s->w, .62 * r.h / pics[a].s->h);
+        if (!near) { o->x = (float)x; o->y = (float)y; }
+    }
+    tool = T_SPOSTA; if (has_words(S())) caret = (int)strlen(S()->t);
+    commit(0);
+}
+enum { DO_COPY, DO_CUT, DO_PASTE, DO_MORE, DO_TURN, DO_FLIP, DO_FRONT, DO_BACK, DO_AWAY };
+static void act(int a);
+static void set_tool(int t);
+static void doing(int k, double x, double y, int near)
+{
+    Obj *o = S();
+    if (k != DO_PASTE && !o) { say(P()->n ? "Prima clicca una cosa della vignetta" : "Qui non c’è ancora niente"); return; }
+    if (k == DO_COPY || k == DO_CUT) { commit(0); if (!copy_obj()) return; if (k == DO_CUT) remove_sel(); say(k == DO_CUT ? "Tagliato! Con Ctrl + V lo incolli" : "Copiato! Con Ctrl + V lo incolli, anche in altri programmi"); }
+    else if (k == DO_PASTE) paste_here(x, y, near);
+    else if (k == DO_TURN) { if (o->kind == BALLOON) { say("I fumetti restano diritti: trascina la coda"); return; } o->turn = (float)remainder(o->turn + M_PI / 4, 2 * M_PI); commit(0); }
+    else act(k == DO_MORE ? 1 : k == DO_FLIP ? 0 : k == DO_FRONT ? 2 : k == DO_BACK ? 3 : 4);
+}
+
 static void to_panel(int mx, int my, double *x, double *y) { SDL_Rect w = where(); double z = Z(); *x = (mx + .5 - w.x - w.w / 2.) / z; *y = (my + .5 - w.y - w.h / 2.) / z; }
 static void to_screen(double x, double y, double *mx, double *my) { SDL_Rect w = where(); double z = Z(); *mx = w.x + w.w / 2. + x * z; *my = w.y + w.h / 2. + y * z; }
 
@@ -1232,7 +1479,7 @@ static const char *title_of(void)
 {
     static char s[256];
     snprintf(s, sizeof s, "%s", *name ? name : demo ? "Esempio" : "Fumetto nuovo");
-    if (*name && strrchr(s, '.')) *strrchr(s, '.') = 0;
+    if (*name) nome_corto(s);
     return s;
 }
 static void draw_page(void)
@@ -1284,9 +1531,6 @@ static void draw_page(void)
         text(f15, s, x + 8, y + 32, i == pg ? DARK : WHITE, 1, 0);
         add(K_PAGE, i, (SDL_Rect){x - 6, y - 6, 97, 62});
     }
-    Item *h = hover >= 0 && hover < nitems ? &items[hover] : NULL;
-    const char *t = !h ? NULL : h->kind == K_ADD ? "Una pagina in più" : h->kind == K_DEL ? "Togli questa pagina" : NULL;
-    if (t) { box(scr, (SDL_Rect){196, 2, 148, 60}, NIGHT); text(f15, t, 200, 23, WHITE, 0, 144); }
 }
 
 static void bar(void)                           /* below the panel: what can be changed */
@@ -1341,6 +1585,9 @@ static void bar(void)                           /* below the panel: what can be 
     } else if (o->kind == SOUND) {
         pill(12, 420, 118, -1, "Scoppio", o->a ? SUN : PLUM, K_BURST, 0);
         text(f16, "Scrivi con la tastiera, scegli un colore", 148, 432, LILAC, 0, 400);
+    } else if (o->kind == PICTURE) {
+        pill(12, 420, 176, -1, "Usa come sfondo", PLUM, K_COVER, 0);
+        text(f16, "Il punto giallo lo ingrandisce e lo gira", 204, 432, LILAC, 0, 360);
     } else text(f16, "Trascina il punto giallo per ingrandire e girare", 20, 432, LILAC, 0, 520);
     for (int i = 0; i < 5; i++) {
         int x = 582 + i * 43;
@@ -1354,8 +1601,8 @@ static void draw_panel_mode(void)
     char s[60];
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     button(B_INDIETRO, 20, 10, 1);
-    button(B_ANNULLA, 690, 10, now > low || typing);
-    button(B_RIFAI, 742, 10, now < high);
+    button(B_ANNULLA, 348, 10, now > low || typing);
+    button(B_RIFAI, 400, 10, now < high);
     for (int i = 0; i < NTOOL; i++) {
         int x = 10 + i % 2 * 52, y = CY + i / 2 * 55;
         small_tile(x, y, i == tool);
@@ -1380,11 +1627,9 @@ static void draw_panel_mode(void)
     }
     show_panel();
     bar();
-    Item *h = hover >= 0 && hover < nitems ? &items[hover] : NULL;
-    Obj *o = S();
-    const char *t = !h ? NULL : h->kind == K_TOOL ? TNAME[h->arg] : h->kind == K_ACT ? AHINT[h->arg] : h->kind == K_FACE ? FACES[h->arg] : h->kind == K_POSE ? POSES[h->arg] : h->kind == K_BAL && mode == PANEL ? BNAMES[h->arg] : NULL;
-    if (!t) t = o && o->kind == BALLOON ? "Scrivi con la tastiera" : tool == T_PEN ? TNAME[T_PEN] : tool == T_RUBBER ? TNAME[T_RUBBER] : title_of();
-    text(f20, t, 204, 20, WHITE, 0, 520);
+    const char *t = title_of();
+    text(f18, t, 204, 21, WHITE, 0, 138);
+    button(B_SALVA, 672, 10, 1);
 }
 
 static void draw_picker(void)
@@ -1399,7 +1644,13 @@ static void draw_picker(void)
     Item *h = hover >= 0 && hover < nitems + 40 ? &items[hover] : NULL;       /* the same list as in the last drawing */
     static const char *TITLE[5] = {"Chi c'è nella vignetta?", "Scegli un oggetto", "Come parla?", "Rumori e titoli", "Dove siamo?"};
     snprintf(s, sizeof s, "%s", h && h->kind == K_SCENE ? BNAME[h->arg] : TITLE[mode - PICK_HERO]);
-    text(f20, s, mid, y0, WHITE, 1, 0);
+    if (mode == PICK_THING || mode == PICK_BACK) {
+        text(f20, s, p.x + 20, y0, WHITE, 0, 0);
+        SDL_Rect q = {p.x + p.w - 262, p.y + 8, 246, 34};
+        capsule(q.x, q.y, q.w, q.h, is_hover() ? SUN : 0xffffff);
+        text(f16, "I miei lavori", q.x + q.w / 2, q.y + 7, DARK, 1, 0);
+        add(K_MINE, 0, q);
+    } else text(f20, s, mid, y0, WHITE, 1, 0);
     if (mode == PICK_HERO) for (int i = 0; i < NHERO; i++) {
         int x = p.x + 16 + i % 7 * 75, y = p.y + 50 + i / 7 * 96;
         Obj o = {.kind = HERO, .a = (Uint8)i};
@@ -1503,7 +1754,7 @@ static void draw_cards(void)
         box(scr, (SDL_Rect){x + 8, y + 10, 160, 112}, CREAM);
         if (t) put(t, scr, x + 88 - t->w / 2, y + 66 - t->h / 2);
         snprintf(s, sizeof s, "%s", works[n].name);
-        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        nome_corto(s);
         text(f18, s, x + 88, y + 136, DARK, 1, 160);
         add(K_WORK, n, (SDL_Rect){x, y, 176, 180});
     }
@@ -1702,7 +1953,7 @@ static void act(int a)
     Obj *o = S(), t;
     if (!o) return;
     commit(0);
-    if (a == 0) { if (o->kind == HERO || o->kind == THING || o->kind == DRAWING) { o->flip = !o->flip; aim(p); } else if (o->kind == BALLOON) { o->tx = -o->tx; o->by_hand |= 1; } else o->turn = -o->turn; }
+    if (a == 0) { if (o->kind == HERO || o->kind == THING || o->kind == DRAWING || o->kind == PICTURE) { o->flip = !o->flip; aim(p); } else if (o->kind == BALLOON) { o->tx = -o->tx; o->by_hand |= 1; } else o->turn = -o->turn; }
     else if (a == 1) {
         t = *o;
         o = add_obj(t.kind, t.a);
@@ -1715,6 +1966,64 @@ static void act(int a)
     else if (a == 4) { remove_sel(); return; }
     pen = -1;
     commit(0);
+}
+static void page_do(int k)                      /* with a whole panel: draw it, copy it, paste there, empty it */
+{
+    Panel *p = P();
+    int full = !is_blank(p);
+    need = 2;
+    if (k == 0) { mode = PANEL; tool = T_SPOSTA; sel = -1; }
+    else if (k == 1) say(!full ? "Questa vignetta è vuota" : copy_panel(p, C.g[pg].layout, pn) ? "Vignetta copiata! Incollala in un’altra con Ctrl + V" : "Non sono riuscito a copiarla");
+    else if (k == 2) { if (is_kept() && kept.whole) { paste_panel(); say("Vignetta incollata. Annulla rimette quella di prima"); } else if (appunti_c_e(NULL)) { mode = PANEL; tool = T_SPOSTA; sel = -1; paste_here(0, 0, 0); } else say("Prima copia qualcosa con Ctrl + C"); }
+    else if (k == 3 && full) { blank_panel(p); commit(1); say("Vignetta svuotata. Annulla la fa tornare"); }
+}
+static void right_button(int mx, int my)
+{
+    double x, y;
+    if (mode == PAGE) {
+        int i = at(mx, my);
+        if (i < 0 || items[i].kind != K_PANEL) return;
+        pn = items[i].arg;
+        Panel *p = P();
+        int full = !is_blank(p);
+        const Voce v[] = {{IC_MATITA, "Disegnala", "Clic", 1}, {IC_COPIA, "Copia la vignetta", "Ctrl C", full}, {IC_INCOLLA, "Incolla qui", "Ctrl V", appunti_c_e(NULL)}, {IC_TOGLI, "Svuotala", "Canc", full}};
+        page_do(menu_destro(mx, my, v, 4));
+        return;
+    }
+    set_tool(T_SPOSTA); drag_is = D_NONE;
+    press_panel(mx, my); down = 0; drag_is = D_NONE;
+    draw(); need = 2;
+    to_panel(mx, my, &x, &y);
+    int one = S() != NULL, words = has_words(S()), b = one && S()->kind == BALLOON;
+    const Voce v[] = {{IC_COPIA, "Copia", "Ctrl C", one}, {IC_TAGLIA, "Taglia", "Ctrl X", one}, {IC_INCOLLA, "Incolla", "Ctrl V", appunti_c_e(NULL)}, {IC_UGUALE, "Fanne uno uguale", "Ctrl D", one}, {IC_GIRA, "Gira", words ? NULL : "R", one && !b},
+        {IC_SPECCHIO, "Dall’altra parte", NULL, one}, {IC_DAVANTI, "Mettilo davanti", NULL, one}, {IC_DIETRO, "Mettilo dietro", NULL, one}, {IC_TOGLI, "Togli", words && b ? NULL : "Canc", one}};
+    int k = menu_destro(mx, my, v, 9);
+    if (k >= 0) doing(k, x, y, 0);
+}
+static int my_cards(int x, int y)
+{
+    static const char *SAY[NTOOL] = {"Clicca una cosa, poi trascinala", "Scegline uno, poi faccia e posa", "Oggetti, e i tuoi disegni e foto", "Le parole che dicono", "BUM, CRASH e i titoli", "Disegni tu, sopra la vignetta", "Toglie le righe a matita", "Dove siamo"};
+    static const char *ASAY[5] = {"Si gira dall’altra parte", "Ne mette un altro accanto", "Passa davanti a tutto", "Passa dietro a tutto", "Lo toglie dalla vignetta"}, *ANAME[5] = {"Specchio", "Fanne uno uguale", "Davanti", "Dietro", "Togli"}, *AKEY[5] = {NULL, "Ctrl D", NULL, NULL, "Canc"};
+    static const char *BNAME[NBTN] = {"Esci", "Annulla", "Rifai", "Nuovo", "Apri", "Salva", "Indietro", "", ""};
+    int i = at(x, y);
+    if (i < 0 || (mode != PAGE && mode != PANEL)) return 0;
+    Item t = items[i];
+    if (t.kind == K_TOOL) aiuto_card(t.r, TOOL[t.arg], TNAME[t.arg], SAY[t.arg], NULL);
+    else if (t.kind == K_ACT) aiuto_card(t.r, NULL, ANAME[t.arg], ASAY[t.arg], AKEY[t.arg]);
+    else if (t.kind == K_FACE) aiuto_card(t.r, NULL, FACES[t.arg], "Cambia la faccia", NULL);
+    else if (t.kind == K_POSE) aiuto_card(t.r, NULL, POSES[t.arg], "Cambia la posa", NULL);
+    else if (t.kind == K_BAL) aiuto_card(t.r, NULL, BNAMES[t.arg], "Cambia la forma del fumetto", NULL);
+    else if (t.kind == K_BTN && t.arg == B_PRIMA) aiuto_card(t.r, NULL, "Vignetta prima", "Torna a quella prima", "Pag su");
+    else if (t.kind == K_BTN && t.arg == B_DOPO) aiuto_card(t.r, NULL, "Vignetta dopo", "Passa alla prossima", "Pag giù");
+    else if (t.kind == K_BTN) return card_barra(t.r, BNAME[t.arg], NULL);
+    else if (t.kind == K_LAYOUT) aiuto_card(t.r, NULL, "Vignette", "Quante sono e come sono messe", NULL);
+    else if (t.kind == K_READ) aiuto_card(t.r, NULL, "Leggi", "Il fumetto a schermo intero", NULL);
+    else if (t.kind == K_IDEA) aiuto_card(t.r, NULL, "Idea", "Una storia da cominciare", NULL);
+    else if (t.kind == K_DEMO) aiuto_card(t.r, NULL, "Esempio", "Un fumetto già fatto da guardare", NULL);
+    else if (t.kind == K_ADD) aiuto_card(t.r, NULL, "Una pagina in più", "La mette dopo questa", NULL);
+    else if (t.kind == K_DEL) aiuto_card(t.r, NULL, "Togli la pagina", "Annulla la fa tornare", NULL);
+    else return 0;
+    return 1;
 }
 static void new_idea(void) { idea_who = rand() % NHERO; idea_where = rand() % NSCENE; int w = rand() % (NPLOT - 1); idea_what = w + (w >= idea_what); }
 static void start_idea(void)                    /* the first empty panel gets the place, the character and the first words */
@@ -1748,7 +2057,7 @@ static void back(void)
 {
     if (picking()) { mode = PANEL; tool = T_SPOSTA; }
     else if (mode == PANEL) { unselect(); mode = PAGE; pen = -1; }
-    else { mode = PAGE; if (demo && !edited) say("Cambialo come vuoi, o premi Nuovo"); }
+    else { mode = PAGE; if (demo && !edited) say("Cambialo come vuoi, o clicca Nuovo"); }
 }
 static int press(int i)                         /* returns 0 to leave the app */
 {
@@ -1756,6 +2065,7 @@ static int press(int i)                         /* returns 0 to leave the app */
     if (i < 0 || i >= nitems) { if (picking()) back(); return 1; }
     Item a = items[i];
     Obj *o = mode == PANEL ? S() : NULL;
+    int was = mode;
     if (a.kind != K_NONE) toast_end = 0;
     if (picking() && (a.kind < K_HERO || a.kind > K_SCENE)) { mode = PANEL; if (a.kind != K_TOOL && a.kind != K_COLOR) tool = T_SPOSTA; }
     switch (a.kind) {
@@ -1778,12 +2088,14 @@ static int press(int i)                         /* returns 0 to leave the app */
         break;
     case K_WORD: mode = PANEL; tool = T_SPOSTA; if (add_word(WORDS[a.arg].t, WORDS[a.arg].col, WORDS[a.arg].burst)) { if (*WORDS[a.arg].t) commit(0); else say("Scrivi con la tastiera!"); } break;
     case K_SCENE:
-        mode = PANEL; tool = T_SPOSTA;
+        mode = PANEL; tool = T_SPOSTA; uncover();
         P()->bg = (Uint8)a.arg;
         if (a.arg >= NSCENE) P()->col = (Uint8)(color == 1 && a.arg > NSCENE ? 8 : color); else P()->col = 1;
         commit(0);
         if (a.arg >= NSCENE) say("Scegli il colore a destra");
         break;
+    case K_MINE: take_picture(was == PICK_BACK); break;
+    case K_COVER: if (o && o->kind == PICTURE) { commit(0); cover_panel(o); } break;
     case K_FACE: if (o) { o->face = (Uint8)a.arg; commit(0); } break;
     case K_POSE: if (o) { o->pose = (Uint8)a.arg; aim(P()); commit(0); } break;
     case K_ACT: act(a.arg); break;
@@ -1814,16 +2126,17 @@ static int press(int i)                         /* returns 0 to leave the app */
     case K_IDEA: new_idea(); mode = IDEA; break;
     case K_MORE: if (a.arg) mode = PAGE; else new_idea(); break;
     case K_START: start_idea(); break;
-    case K_DEMO: if (!save()) { say(FULL); break; } make_demo(); mode = READ; rstep = 0; howread = 0; break;
-    case K_WORK: open_work(works[a.arg].name); break;
+    case K_DEMO: if (!let_go()) break; make_demo(); mode = READ; rstep = 0; howread = 0; break;
+    case K_WORK: if (!let_go()) break;
+        open_work(works[a.arg].name); break;
     case K_PANEL: to_place(pg, a.arg); mode = PANEL; tool = T_SPOSTA; break;
     case K_BTN: switch (a.arg) {
-        case B_ESCI: if (save()) return 0; say(FULL); break;
+        case B_ESCI: if (let_go()) return 0; break;
         case B_ANNULLA: undo_step(-1); break;
         case B_RIFAI: undo_step(1); break;
-        case B_NUOVO: if (!save()) { say(FULL); break; } blank(); say("Clicca su una vignetta"); break;
-        case B_APRI: if (!save()) { say(FULL); break; } load_works(is_comic); page = 0; mode = OPEN; thumb_page(); break;
-        case B_SALVA: if (!edited && !*name) say("Prima disegna qualcosa!"); else say(save() ? "Salvato in I miei lavori" : FULL); break;
+        case B_NUOVO: if (!let_go()) break; blank(); say("Clicca su una vignetta"); break;
+        case B_APRI: load_works(is_comic); page = 0; mode = OPEN; thumb_page(); break;
+        case B_SALVA: if (mode == PANEL) commit(0); if (!edited && !*name) say("Prima disegna qualcosa!"); else say(save() ? "Salvato in I miei lavori" : FULL); break;
         case B_INDIETRO: back(); break;
         case B_PRIMA: if (mode == OPEN) { page--; thumb_page(); } else if (mode == READ) rstep--; else to_place(pg, pn - 1); break;
         case B_DOPO: if (mode == OPEN) { page++; thumb_page(); } else if (mode == READ) rstep++; else to_place(pg, pn + 1); break;
@@ -1841,12 +2154,12 @@ static void walk(int dx, int dy)                /* the arrow keys go from button
     int best = -1;
     double least = 1e9;
     need = 2;
-    if (hover < 0 || hover >= nitems) { for (int i = 0; i < nitems; i++) if (items[i].kind == K_PANEL || items[i].kind == K_HERO || items[i].kind == K_THING || items[i].kind == K_BAL || items[i].kind == K_WORD || items[i].kind == K_SCENE || items[i].kind == K_WORK || items[i].kind == K_START) { hover = i; return; } hover = 0; return; }
+    if (hover < 0 || hover >= nitems) { for (int i = 0; i < nitems; i++) if (items[i].kind == K_PANEL || items[i].kind == K_HERO || items[i].kind == K_THING || items[i].kind == K_BAL || items[i].kind == K_WORD || items[i].kind == K_SCENE || items[i].kind == K_WORK || items[i].kind == K_MINE || items[i].kind == K_START) { hover = i; return; } hover = 0; return; }
     SDL_Rect a = items[hover].r;
     for (int i = 0; i < nitems; i++) {
         SDL_Rect b = items[i].r;
         double x = b.x + b.w / 2. - a.x - a.w / 2., y = b.y + b.h / 2. - a.y - a.h / 2., f = x * dx + y * dy, s = fabs(x * dy) + fabs(y * dx);
-        if (i == hover || items[i].kind == K_NONE || f < 6 || (picking() && (items[i].kind < K_HERO || items[i].kind > K_SCENE || (items[i].kind == K_BAL && mode != PICK_BALLOON)))) continue;
+        if (i == hover || items[i].kind == K_NONE || f < 6 || (picking() && items[i].kind != K_MINE && (items[i].kind < K_HERO || items[i].kind > K_SCENE || (items[i].kind == K_BAL && mode != PICK_BALLOON)))) continue;
         if (f + 2.5 * s < least) { least = f + 2.5 * s; best = i; }
     }
     if (best >= 0) hover = best;
@@ -1894,7 +2207,12 @@ static int key(SDL_KeyboardEvent *k)
         return 1;
     }
     if (ctrl) {
-        if (mode == PAGE || mode == PANEL) { need = 2; if (s == SDLK_z) undo_step(-1); else if (s == SDLK_y) undo_step(1); else if (s == SDLK_d && o) act(1); }
+        if (mode == PAGE || mode == PANEL) { need = 2; if (s == SDLK_z) undo_step(-1); else if (s == SDLK_y) undo_step(1); else if (!k->repeat && mode == PAGE) {
+                int i = hover; if (s != SDLK_c && s != SDLK_v) i = -1;
+                if (i >= 0 && i < nitems && items[i].kind == K_PANEL) { pn = items[i].arg; page_do(s == SDLK_c ? 1 : 2); }
+                else if (s == SDLK_c || s == SDLK_v) say("Metti il mouse su una vignetta");
+                else if (s == SDLK_n) return press_kind(K_BTN, B_NUOVO); else if (s == SDLK_o) return press_kind(K_BTN, B_APRI);
+            } else if (!k->repeat && (s == SDLK_c || s == SDLK_x || s == SDLK_v || s == SDLK_d)) doing(s == SDLK_c ? DO_COPY : s == SDLK_x ? DO_CUT : s == SDLK_v ? DO_PASTE : DO_MORE, 0, 0, 1); }
         if (s == SDLK_s && !k->repeat && edited) { commit(mode == PAGE); say(save() ? "Salvato in I miei lavori" : FULL); need = 2; }
         return 1;
     }
@@ -1913,6 +2231,7 @@ static int key(SDL_KeyboardEvent *k)
         if (mode == OPEN && page + d >= 0 && (page + d) * PER < nworks) { page += d; thumb_page(); }
         return 1;
     }
+    if (mode == PAGE && s == SDLK_DELETE && hover >= 0 && hover < nitems && items[hover].kind == K_PANEL) { pn = items[hover].arg; page_do(3); return 1; }
     if (mode != PANEL) {
         if (s == SDLK_LEFT) walk(-1, 0); else if (s == SDLK_RIGHT) walk(1, 0); else if (s == SDLK_UP) walk(0, -1); else if (s == SDLK_DOWN) walk(0, 1);
         else if ((s == SDLK_RETURN || s == SDLK_KP_ENTER || s == SDLK_SPACE) && hover >= 0 && !k->repeat) return press(hover);
@@ -1933,6 +2252,7 @@ static int key(SDL_KeyboardEvent *k)
         return 1;
     }
     if (s == SDLK_DELETE || s == SDLK_BACKSPACE) { need = 2; remove_sel(); return 1; }
+    if (s == SDLK_r && !k->repeat) { need = 2; doing(DO_TURN, 0, 0, 1); return 1; }
     int dx = (s == SDLK_RIGHT) - (s == SDLK_LEFT), dy = (s == SDLK_DOWN) - (s == SDLK_UP);
     if (dx || dy) { SDL_Rect r = R(); o->x = (float)SDL_clamp(o->x + dx * 4, -r.w * .62, r.w * .62); o->y = (float)SDL_clamp(o->y + dy * 4, -r.h * .7, r.h * .7); aim(P()); typing = 1; changed(); need = SDL_max(need, 1); }
     return 1;
@@ -1950,21 +2270,53 @@ static void help_tips(void)
         aiuto_item(K_MORE, 0, "Un’altra idea.");
         aiuto_item(K_START, -1, "Prepara la prima vignetta, e tu continui la storia.");
     } else if (mode == PAGE) {
+        aiuto_example("esempio_fumetti1 esempio_fumetti2", "Qui inventi fumetti: scegli i personaggi, li metti in posa e scrivi che cosa dicono.");
         aiuto_item(K_PANEL, -1, "Clicca una vignetta per disegnarla. Trascinala su un’altra per scambiarle.");
         aiuto_item(K_LAYOUT, -1, "Quante vignette ha la pagina, e come sono messe.");
-        aiuto_item(K_IDEA, -1, "Ti dà un’idea per cominciare una storia.");
-        aiuto_item(K_READ, -1, "Leggi il fumetto dall’inizio, a schermo intero.");
-        aiuto_item(K_ADD, -1, "Aggiunge una pagina. Il cestino la toglie.");
-        aiuto_item(K_PAGE, -1, "Le pagine del tuo fumetto.");
-        aiuto_item(K_BTN, B_SALVA, "Salva lo mette in I miei lavori. Succede anche da solo quando esci.");
+        aiuto_item(K_READ, -1, "I tre bottoni:\nLeggi|il fumetto a schermo intero\nIdea|una storia da cominciare\nEsempio|un fumetto già fatto da guardare");
+        aiuto_item(K_ADD, -1, "Le pagine:\nFoglio con il più|aggiunge una pagina\nCestino|la toglie");
+        aiuto_item(K_BTN, B_SALVA, "Ricordati di salvare! Quello che salvi lo ritrovi in I miei lavori.");
+        aiuto_key("Clic", "apre una vignetta");
+        aiuto_key("Trascina", "scambia due vignette");
+        aiuto_key("Tasto destro", "copia, incolla o svuota una vignetta");
+        aiuto_key("Rotella", "cambia pagina");
+        aiuto_key("Ctrl + C", "copia la vignetta sotto il mouse");
+        aiuto_key("Ctrl + V", "incolla nella vignetta sotto il mouse");
+        aiuto_key("Pag su, Pag giù", "cambia pagina");
+        aiuto_key("Frecce e Invio", "scegli senza mouse");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Ctrl + N", "fumetto nuovo");
+        aiuto_key("Ctrl + O", "apre un fumetto");
+        aiuto_key("Esc", "chiude Fumetti");
     } else if (mode == PANEL) {
-        aiuto_area(CX, CY, CW, CH, "La vignetta. Clicca una cosa per sceglierla, trascinala per spostarla.");
-        aiuto_item(K_TOOL, T_HERO, "Un personaggio. Poi scegli sotto la faccia e la posa.");
-        aiuto_item(K_TOOL, T_BALLOON, "Un fumetto con le parole: scrivi con la tastiera.");
-        aiuto_item(K_TOOL, T_BACK, "Lo sfondo.");
-        aiuto_item(K_TOOL, -1, "Anche oggetti, rumori come BUM!, penna e gomma. Passaci sopra e leggi il nome in alto.");
+        aiuto_first("vignetta");
+        aiuto_area(CX, CY, CW, CH, "La vignetta. Clicca una cosa per sceglierla, trascinala per spostarla. Il punto giallo la ingrandisce e la gira.");
+        aiuto_item(K_TOOL, -1, "Che cosa ci metti:\n@fumetti_t_personaggi Personaggi|poi faccia e posa\n@fumetti_t_oggetti Oggetti|e i tuoi disegni e foto\n@fumetti_t_balloon Fumetti|le parole che dicono\n@fumetti_t_rumori Rumori|BUM, CRASH e i titoli\n@t_pennello Matita|disegni tu\n@cartoni_t_sfondo Sfondo|un posto pronto, o la tua casa di Architetto");
+        aiuto_item(K_COLOR, -1, "I colori delle parole, della matita e dello sfondo.");
+        aiuto_item(K_ACT, -1, "Per la cosa che hai scelto: girala, fanne un’altra uguale, mettila davanti o dietro, toglila.");
         aiuto_item(K_BTN, B_DOPO, "Passa alla vignetta dopo.");
         aiuto_say("Un segreto dei fumettisti: cambia inquadratura. Un viso grande fa capire che cosa prova, una scena larga fa capire dove siamo.");
+        aiuto_key("Clic", "sceglie una cosa");
+        aiuto_key("Trascina", "la sposta");
+        aiuto_key("Tasto destro", "apre il menu: copia, incolla, gira, togli");
+        aiuto_key("Frecce", "la spostano piano");
+        aiuto_key("Tab", "sceglie la cosa dopo");
+        aiuto_key("Ctrl + C", "copia");
+        aiuto_key("Ctrl + X", "taglia");
+        aiuto_key("Ctrl + V", "incolla, anche da altri programmi");
+        aiuto_key("Ctrl + D", "ne fa una uguale");
+        aiuto_key("R", "la gira");
+        aiuto_key("Canc", "la toglie");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Pag su, Pag giù", "cambia vignetta");
+        aiuto_key("Esc", "torna alla pagina");
+    } else if (mode == PICK_THING) {
+        aiuto_say("Clicca l’oggetto che vuoi mettere nella vignetta.");
+        aiuto_item(K_MINE, -1, "Ci puoi mettere anche un tuo disegno, una foto, una casa o una bandiera che hai salvato.");
     } else aiuto_say("Clicca quello che vuoi mettere nella vignetta. Esc torna indietro.");
 }
 
@@ -1977,7 +2329,7 @@ int main(void)
     times = getenv("EEE_TIMES") != NULL;
     srand((unsigned)time(NULL));
     kit_start("Fumetti");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     for (int i = 0; i < NTOOL; i++) tools[i] = pic(TOOL[i]);
     for (int i = 0; i < NBTN; i++) { btn[i][0] = pic(BTN[i]); snprintf(s, sizeof s, "%s_f", BTN[i]); btn[i][1] = pic(s); }
     for (int i = 0; i < NICON; i++) icon[i] = pic(ICON[i]);
@@ -1985,14 +2337,20 @@ int main(void)
     for (int i = 0; i < NSCENE; i++) { snprintf(s, sizeof s, "fumetti_f_%s_s", SCENES[i]); minis[i] = pic(s); }
     tile = pic("tile"); tile_h = pic("tile_h"); tile_on = pic("tile_on"); card = pic("card"); card_f = pic("card_f"); bg_plain = pic("bg_plain");
     blank();
-    say("Clicca su una vignetta, o premi Idea");
+    char file[256], was[256];
+    say("Clicca su una vignetta, o clicca Idea");
+    if (bozza_c_e(file, was)) {
+        bozza_dentro(); open_work(file); bozza_fuori();
+        if (mode == PAGE) { snprintf(name, sizeof name, "%s", was); edited = drafted = 1; saved = 0; say("Ecco il fumetto che avevi lasciato"); }
+        else { mode = PAGE; bozza_via(); }
+    }
     SDL_StartTextInput();
     while (run) {
         if (need) draw();
         int got = SDL_WaitEventTimeout(&e, toast_end || typing || !saved ? 100 : 1000);
         for (; got && run; got = SDL_PollEvent(&e)) {
             switch (e.type) {
-            case SDL_QUIT: release(); if (mode == PANEL || picking()) unselect(); save(); run = 0; break;
+            case SDL_QUIT: release(); if (mode == PANEL || picking()) unselect(); draft(); run = 0; break;
             case SDL_KEYDOWN: run = key(&e.key); break;
             case SDL_TEXTINPUT: if (mode == PANEL && !down && !(SDL_GetModState() & KMOD_CTRL)) put_text(e.text.text); break;
             case SDL_MOUSEMOTION:
@@ -2000,6 +2358,12 @@ int main(void)
                 else { int h = at(e.motion.x, e.motion.y); if (h != hover) { hover = h; need = 2; } }
                 break;
             case SDL_MOUSEBUTTONDOWN: {
+                if (e.button.button == SDL_BUTTON_RIGHT && !down) {
+                    if (need) draw();
+                    SDL_Rect f = mode == PANEL ? where() : (SDL_Rect){0, 0, W, H};
+                    if ((mode == PANEL || mode == PAGE) && SDL_PointInRect(&(SDL_Point){e.button.x, e.button.y}, &f)) right_button(e.button.x, e.button.y);
+                    break;
+                }
                 if (e.button.button != SDL_BUTTON_LEFT || down) break;
                 if (need) draw();               /* so that the buttons are where they are seen */
                 SDL_Rect w = {0, 0, 0, 0};
@@ -2012,13 +2376,21 @@ int main(void)
             case SDL_MOUSEBUTTONUP:
                 if (e.button.button == SDL_BUTTON_LEFT) { release(); if (need) draw(); int h = at(e.button.x, e.button.y); if (h != hover) { hover = h; need = 2; } }
                 break;
+            case SDL_MOUSEWHEEL: {
+                int d = e.wheel.y > 0 ? -1 : 1;
+                if (!e.wheel.y || down) break;
+                if (mode == PAGE && pg + d >= 0 && pg + d < C.n) to_place(pg + d, 0);
+                if (mode == OPEN && page + d >= 0 && (page + d) * PER < nworks) { page += d; thumb_page(); }
+                if (mode == READ && rstep + d >= 0 && rstep + d < steps()) rstep += d;
+                need = 2;
+            } break;
             case SDL_WINDOWEVENT: if (e.window.event == SDL_WINDOWEVENT_EXPOSED) need = 2; break;
             }
         }
         Uint32 t = SDL_GetTicks();
         if (toast_end && SDL_TICKS_PASSED(t, toast_end)) { toast_end = 0; need = 2; }
         if (typing && !down && SDL_TICKS_PASSED(t, changed_at + 1500)) { commit(0); need = SDL_max(need, 2); }
-        if (run && !saved && !down && !typing && SDL_TICKS_PASSED(t, changed_at + 8000)) { if (!save()) { say(FULL); need = 2; } }
+        if (run && !saved && !drafted && !down && !typing && SDL_TICKS_PASSED(t, changed_at + 8000)) draft();
     }
     SDL_Quit();
     return 0;

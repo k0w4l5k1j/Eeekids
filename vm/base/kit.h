@@ -144,14 +144,52 @@ KIT void load_works(int (*want)(const char *))
     char p[1024];
     struct stat st;
     struct dirent *e;
+    static char sub[40][256];                   /* the folders, one level: a work in one is called "Spazio/Razzo.png" */
+    int nsub = 0;
     while (nworks) free(works[--nworks].name);
-    DIR *d = opendir(workdir);
-    while (d && (e = readdir(d)) && nworks < MAXFILE) {
-        snprintf(p, sizeof p, "%s/%s", workdir, e->d_name);
-        if (want(e->d_name) && !lstat(p, &st) && S_ISREG(st.st_mode)) works[nworks++] = (Work){strdup(e->d_name), st.st_mtime};
+    for (int k = -1; k < nsub; k++) {
+        char n[520];
+        snprintf(p, sizeof p, "%s%s%s", workdir, k < 0 ? "" : "/", k < 0 ? "" : sub[k]);
+        DIR *d = opendir(p);
+        while (d && (e = readdir(d)) && nworks < MAXFILE) {
+            if (*e->d_name == '.') continue;
+            snprintf(n, sizeof n, "%s%s%s", k < 0 ? "" : sub[k], k < 0 ? "" : "/", e->d_name);
+            snprintf(p, sizeof p, "%s/%s", workdir, n);
+            if (lstat(p, &st)) continue;
+            if (S_ISDIR(st.st_mode) && k < 0 && nsub < 40) snprintf(sub[nsub++], sizeof sub[0], "%s", e->d_name);
+            else if (S_ISREG(st.st_mode) && strlen(n) < 256 && is_picture(e->d_name) && want(n)) works[nworks++] = (Work){strdup(n), st.st_mtime};
+        }
+        if (d) closedir(d);
     }
-    if (d) closedir(d);
     qsort(works, nworks, sizeof *works, newest);
+}
+/* the work named when a program is started, "Film 1.png" or "Spazio/Film 1.png"; of a longer path only the last name */
+KIT const char *nome_dato(const char *a)
+{
+    const char *b = strrchr(a, '/');
+    if (*a == '/' || *a == '.' || strstr(a, "/.")) return b ? b + 1 : a;
+    return b && strchr(a, '/') != b ? b + 1 : a;
+}
+/* "Spazio/Razzo.png" becomes "Razzo", to show it */
+KIT void nome_corto(char *s)
+{
+    char *d = strrchr(s, '/');
+    if (d) memmove(s, d + 1, strlen(d));
+    if ((d = strrchr(s, '.'))) *d = 0;
+}
+/* a work goes into the bin, ".cestino/Spazio|Razzo.png"; "I miei lavori" can take it back. 1 = done */
+KIT int nel_cestino(const char *name)
+{
+    char from[1024], to[1100], flat[300], *dot, end[20] = "";
+    struct stat st;
+    snprintf(from, sizeof from, "%s/.cestino", workdir); mkdir(from, 0755);
+    snprintf(from, sizeof from, "%s/%s", workdir, name);
+    snprintf(flat, sizeof flat, "%s%s", strchr(name, '/') ? "" : "|", name);
+    for (char *c = flat; *c; c++) if (*c == '/') *c = '|';
+    snprintf(to, sizeof to, "%s/.cestino/%s", workdir, flat);
+    if ((dot = strrchr(flat, '.'))) { snprintf(end, sizeof end, "%s", dot); *dot = 0; }
+    for (int i = 2; !lstat(to, &st) && i < 1000; i++) snprintf(to, sizeof to, "%s/.cestino/%s (%d)%s", workdir, flat, i, end);
+    return !rename(from, to);
 }
 /* first free "Disegno 1", "Disegno 2"... */
 KIT void free_name(char *out, size_t n, const char *word, const char *ext)

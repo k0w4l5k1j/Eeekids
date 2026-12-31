@@ -22,12 +22,14 @@ static const char *const I_CASA[IDEAS + 1] = {"Costruisci una scuola con due aul
 static const char *const I_FUMETTI[IDEAS + 1] = {"Racconta una storia in tre vignette", "Fai un fumetto con un finale a sorpresa", "Racconta la tua giornata, ma nello spazio", "Fai un fumetto senza parole", "Racconta di un robot che impara a ridere", "Fai parlare un oggetto di casa", "Racconta un mistero da risolvere", "Fai incontrare un pirata e un astronauta"};
 static const char *const I_CANZONI[IDEAS + 1] = {"Fai una canzone allegra e veloce", "Fai una canzone triste e lenta", "Fai una canzone per un videogioco", "Fai una canzone che usa solo cinque note", "Fai una canzone per un film dell’orrore", "Fai una ninna nanna", "Fai una canzone con una parte che ritorna", "Fai la sigla di un programma"};
 static const char *const I_MATTONCINI[IDEAS + 1] = {"Costruisci un ponte", "Costruisci un animale", "Costruisci una torre altissima", "Costruisci un veicolo mai visto", "Costruisci una casetta con il tetto", "Costruisci la lettera del tuo nome", "Costruisci qualcosa di simmetrico", "Costruisci un robot"};
+static const char *const I_SCRIVI[IDEAS + 1] = {"Scrivi una lettera ai nonni", "Racconta il tuo sogno più strano", "Scrivi una storia che comincia con «Quella notte…»", "Scrivi le regole di un gioco inventato", "Scrivi una ricetta magica", "Racconta la giornata del tuo animale", "Scrivi una filastrocca con quattro rime", "Scrivi una notizia da giornale", "Descrivi un amico senza dire il nome", "Scrivi una storia e mettici un tuo disegno", NULL};
 static const Task TASK[] = {
     {"disegno", "disegno", "Disegno", "Fai un disegno e salvalo", 0, NULL, I_DISEGNO},
     {"mattoncini", "mattoncini", "Mattoncini", "Finisci un modello o salva una costruzione", 0, NULL, I_MATTONCINI},
     {"cartoni", "cartoni", "Cartoni animati", "Crea un film e salvalo", 0, NULL, I_CARTONI},
     {"casa", "architetto", "Architetto", "Costruisci qualcosa e salva", 0, NULL, I_CASA},
     {"fumetti", "fumetti", "Fumetti", "Fai un fumetto e salvalo", 0, NULL, I_FUMETTI},
+    {"scrivi", "scrivi", "Scrivi", "Scrivi qualcosa e salvalo", 0, NULL, I_SCRIVI},
     {"tastiera", "tastiera", "Tastiera", "Suona una canzone fino in fondo", 0, NULL, NULL},
     {"canzoni", "canzoni", "Canzoni", "Salva una canzone o completa una melodia", 0, NULL, I_CANZONI},
     {"ritmi", "ritmi", "Ritmi", "Risolvi una sfida o salva un ritmo", 0, "Vinci tre stelle in una sfida", NULL},
@@ -43,6 +45,7 @@ static const Task TASK[] = {
     {"italia", "italia", "Italia", "Finisci un gioco con la mappa", 1, "Vinci tre stelle in un gioco", NULL},
     {"mondo", "mondo", "Mondo", "Finisci un gioco con la mappa", 1, "Vinci due stelle in Medio o in Difficile", NULL},
     {"bandiere", "bandiere", "Bandiere", "Finisci una partita o inventa una bandiera", 1, "Vinci due stelle in Difficile o in Esperto", NULL},
+    {"computer", "computer", "Il computer", "Finisci una lezione", 1, NULL, NULL},
     {"scacchi", "scacchi", "Scacchi", "Fai una lezione o un problema", 2, "Risolvi da solo un matto in 2, o batti un robot", NULL},
     {"sudoku", "sudoku", "Sudoku", "Completa uno schema", 2, "6 × 6 o 9 × 9 in Difficile o in Esperto, con meno di 6 aiuti", NULL},
     {"memoria", "memoria", "Memoria", "Finisci una partita", 2, "Finisci una partita difficile, o ricorda 8 luci", NULL},
@@ -472,16 +475,23 @@ static int check(void)                          /* all the pictures are there, t
 static void help_tips(void)
 {
     if (mode == DAY) {
-        aiuto_say("Ogni giorno ci sono tre missioni nuove. Falle tutte, una sola o nessuna: scegli tu.");
+        aiuto_example("esempio_missioni", "Ogni giorno ci sono tre missioni nuove. Falle tutte, una sola o nessuna: scegli tu.");
         aiuto_item(K_GO, 0, "Vai apre il programma. Quando hai finito torna qui.");
         aiuto_say("Con il tempo arrivano anche missioni più difficili, con due buste invece di una.");
         aiuto_item(K_CHANGE, 0, "Non ti va? Cambia ne propone un’altra, una volta sola.");
         aiuto_item(K_OPEN, -1, "Clicca la busta per aprirla: c’è un adesivo.");
         aiuto_item(K_ALBUM, -1, "Nell’album ci sono tutti gli adesivi che hai trovato.");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Frecce", "vanno da un bottone all’altro");
+        aiuto_key("Invio o Spazio", "sceglie, o apre una busta");
+        aiuto_key("Esc", "chiude Missioni");
     } else if (mode == ALBUM) {
+        aiuto_first("album");
         aiuto_item(K_PAGE, -1, "L’album ha quattro pagine.");
         aiuto_item(K_STICK, -1, "Clicca un adesivo per vederlo grande e leggere una curiosità.");
         if (aiuto_n < 2) aiuto_say("Le ombre sono gli adesivi che mancano. Li trovi nelle buste delle missioni.");
+        aiuto_key("Clic", "apre un adesivo");
+        aiuto_key("Frecce e Invio", "scegli senza mouse");
     } else aiuto_say("Ogni adesivo ha una curiosità da leggere.");
 }
 

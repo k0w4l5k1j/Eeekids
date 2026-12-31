@@ -14,6 +14,15 @@ find_stick() {
     done < <(lsblk -Pno NAME,TYPE,FSTYPE,TRAN,PKNAME | sed -E 's/NAME="([^"]*)" TYPE="([^"]*)" FSTYPE="([^"]*)" TRAN="([^"]*)" PKNAME="([^"]*)"/\1|\2|\3|\4|\5/')
     return 1
 }
+# films become GIF and songs MP3, so they open everywhere; the work itself stays here. Made as kid in a folder of kid: gives the new file, or nothing
+lib=$(dirname "$(realpath "$0")")
+convert() {     # work
+    local mark tool new
+    mark=$(runuser -u kid -- tail -c 8 -- "$1" | tr -cd 'A-Z0-9')
+    case $mark in EEEFILM1) tool=cartoni-gif new=film.gif;; EEECANZ1|EEERITM1|EEETAST1) tool=eee-mp3 new=song.mp3;; *) return 0;; esac
+    runuser -u kid -- rm -f -- "$tmp/$new"
+    runuser -u kid -- timeout 120 prlimit --fsize=100000000 "$lib/$tool" "$1" "$tmp/$new" >/dev/null 2>&1 && echo "$tmp/$new"
+}
 case ${1:-} in
 status) if find_stick >/dev/null; then echo ready; else echo none; fi;;
 copy)
@@ -23,25 +32,37 @@ copy)
     case $fs in ntfs) t=ntfs3;; *) t=$fs;; esac
     opt=nosuid,nodev,noexec; [ "$t" = vfat ] && opt=$opt,utf8
     mount -t "$t" -o "$opt" "${stick%|*}" "$m" || { rmdir "$m"; exit 4; }
-    code=0; to="$m/I miei lavori"
+    code=4; tmp=; to="$m/I miei lavori"
+    finish() {      # whatever happened: nothing stays behind and the stick is free
+        [ -n "$tmp" ] && runuser -u kid -- rm -rf -- "$tmp"
+        sync -f "$m" || code=4
+        umount "$m" || code=4
+        rmdir "$m" 2>/dev/null
+        exit $code
+    }
+    trap finish EXIT
+    code=0
     # a prepared stick or folder must not lead anywhere else through a link
     if [ -L "$to" ] || [ -L "$from" ]; then code=4; else mkdir -p "$to" || code=4; fi
+    tmp=$(runuser -u kid -- mktemp -d /var/tmp/eee-copy.XXXXXX) || code=4
     for f in "$@"; do
         [ $code = 0 ] || break
-        case $f in */*|.*) continue;; esac
+        case $f in .*|*/.*|*/*/*|/*|*/) continue;; esac       # "Razzo.png" or "Spazio/Razzo.png"
         s="$from/$f"; [ -f "$s" ] && [ ! -L "$s" ] || continue
+        case $f in */*) sub=${f%%/*}; [ -L "$from/$sub" ] && continue
+            if [ -L "$to/$sub" ] || ! mkdir -p "$to/$sub"; then code=4; break; fi;; esac      # the same folder on the stick
         base=${f%.*}; ext=; [ "$base" != "$f" ] && ext=.${f##*.}
-        d="$to/$f"; n=2
+        made=$(convert "$s"); [ -n "$made" ] && { s=$made; ext=.${made##*.}; }     # when it can't be made, the work goes as it is
+        d="$to/$base$ext"; n=2
         while [ -L "$d" ] || { [ -e "$d" ] && ! runuser -u kid -- cat -- "$s" | cmp -s - "$d"; }; do d="$to/$base ($n)$ext"; n=$((n+1)); done
         [ -e "$d" ] && continue             # the same file is already there
         if ! runuser -u kid -- cat -- "$s" > "$d"; then     # read as kid: root never opens what kid may not
-            rm -f -- "$d"; code=4
-            [ "$(df --output=avail -k "$m" | tail -1)" -lt $(( $(stat -c %s "$s") / 1024 + 64 )) ] && code=2
+            rm -f -- "$d"
+            size=$(runuser -u kid -- stat -c %s -- "$s" 2>/dev/null) || continue       # it was moved just now: the others go on
+            code=4
+            [ "$(df --output=avail -k "$m" | tail -1)" -lt $(( size / 1024 + 64 )) ] && code=2
         fi
     done
-    sync -f "$m" || code=4
-    umount "$m" || code=4
-    rmdir "$m" 2>/dev/null
     exit $code;;
 *) exit 1;;
 esac

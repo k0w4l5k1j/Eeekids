@@ -25,7 +25,7 @@ The Eee PC tries up to four times, then keeps the version it has and tries again
 | `FIRMA` | `latest.json` and its signature don't match. Just after a release this can happen for a minute, while GitHub puts the new files in place |
 | `PACCHETTO` | The package doesn't match its checksum |
 | `FILE` | A file is missing or is not as expected |
-| `SPAZIO` | The card is too full. The update to 0.4.1 needs about 171 MB free |
+| `SPAZIO` | The card is too full. The update to 0.5.0 needs about 190 MB free |
 | `PROGRAMMI` | A program doesn't find its libraries on this system |
 
 A code that comes back every time is for the maintainer. The report that parents can download has the details.
@@ -65,6 +65,7 @@ The first release, 0.1.0, is the exception: its tag is the date number, `v202612
 
 1. Run `vm/make-update.bat`. It asks what is new and for the version number; Enter takes the next fix. Then it compiles the package in the virtual machine, signs it on the PC, installs it in the machine as the Eee PC would, restarts it and waits for the result.
 2. If it says that the version works, the three files are in `vm/updates/<date number>`.
+   If the window stops waiting for the machine, run `vm/finish-update.bat`: it asks the machine again, and accepts the package only if the machine says that the new version works. `vm/help-update.bat` gives the machine full speed for a moment and shows its log (make an empty folder `vm/check` first; the log is saved there).
 3. Move the lines under *Not released yet* in [CHANGELOG.md](../CHANGELOG.md) to the new version.
 4. Run `vm/publish-update.bat`. With [GitHub CLI](https://cli.github.com/), signed in once with `gh auth login`, it does everything by itself. Without it, it opens the release page, already filled in, and a folder with the three files to drag onto it. Then it waits until the Eee PC would see the new version, and says so. In your own copy, change `$Repo` at the top of `publish-update.ps1`.
 

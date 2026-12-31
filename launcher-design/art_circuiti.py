@@ -45,17 +45,18 @@ def led(on):
     a,b=('#ff4a5e','#ffb3bd') if on else ('#b8475a','#d98a98')
     s=lead(-16,18)+P('M-19 -17H1A17 17 0 0 1 1 17H-19Z',K,f'stroke="{K}" stroke-width="5" stroke-linejoin="round"')+P('M-17 -15H1A15 15 0 0 1 1 15H-17Z',a)+R(-19,-17,6,34,'#7c2536' if not on else '#c22d42',2)+L('M-8 -9H2',b,4)
     return s+P('M-8 -5L3 1.500L-8 8Z','#fff')
-OBJ=['chiave','moneta','alluminio','matita','righello','gomma','legno','vetro']
-def obj(i):
-    s=lead(-24,24)
+OBJ=['chiave','moneta','chiodo','matita','righello','gomma','legno','vetro']
+def obj(i,bare=0):
+    s='' if bare else lead(-24,24)
     if i==0: s+=L('M-4 0H20M12 0V8M18 0V7',K,9)+C(-12,0,12,K)+L('M-4 0H20M12 0V8M18 0V7','#e3b341',4.5)+C(-12,0,9,'#e3b341')+C(-13,0,3.6,K)
     if i==1: s+=C(0,0,19,K)+C(0,0,16,'#e3b341')+C(0,0,10.5,'#dfe4ee')+f'<text x="0" y="6" text-anchor="middle" font-family="Rubik" font-weight="700" font-size="16" fill="{K}">1</text>'
-    if i==2: s+=P('M-20 -13L-10 -16L2 -13L13 -17L21 -11L19 2L22 12L10 16L-2 13L-13 17L-21 11L-19 0Z',K,f'stroke="{K}" stroke-width="5" stroke-linejoin="round"')+P('M-20 -13L-10 -16L2 -13L13 -17L21 -11L19 2L22 12L10 16L-2 13L-13 17L-21 11L-19 0Z','#d5dbe6')+L('M-12 -8L-4 2L-10 10M4 -8L10 0L4 9','#9aa3b5',2.5)
+    if i==2: s+=P('M-19 -10H-15V-3H16L23 0L16 3H-15V10H-19Z',K,f'stroke="{K}" stroke-width="6" stroke-linejoin="round"')+P('M-15 -3H16L23 0L16 3H-15Z','#b9c1d1')+P('M-15 0H23L16 3H-15Z','#8d96aa')+R(-19,-10,4,20,'#dfe4ee',1)
     if i==3: s+=R(-23,-8,46,16,K,4)+R(-21,-5.5,34,11,'#ff9a3c')+R(-21,-1.5,34,3,'#e07a18')+P('M13 -5.500L22 0L13 5.500Z','#f3d9ae')+R(-24,-2,6,4,'#1c1c24',1)+P('M18 -2.500L23 0L18 2.500Z','#1c1c24')
     if i==4: s+=R(-24,-10,48,20,K,4)+R(-21,-7,42,14,'#6fd38b',2)+L('M-16 -6V0M-10 -6V-2M-4 -6V0M2 -6V-2M8 -6V0M14 -6V-2',K,2)
     if i==5: s+=R(-21,-12,42,24,K,7)+R(-18,-9,36,18,'#ff8fb0',5)+P('M4 -9H13A5 5 0 0 1 18 -4V4A5 5 0 0 1 13 9H4Z','#4db2ff')
     if i==6: s+=R(-24,-8,48,16,K,8)+R(-21,-5,42,10,'#d9a066',5)+L('M-14 -1H4M-6 2H14','#a8703a',2)
-    if i==7: s+=R(-19,-15,38,30,K,9)+R(-16,-12,32,24,'#a9e3ee',6)+C(0,0,6,'#7fcbd9')+C(0,0,2.600,'#fff')+L('M-11 -7H-4','#fff',3)
+    if i==7: s+=P('M-15 -17H15L11 17H-11Z',K,f'stroke="{K}" stroke-width="7" stroke-linejoin="round"')+P('M-15 -17H15L11 17H-11Z','#c9f1f7')+P('M-13.500 -4H13.500L11 17H-11Z','#6cc4e8')+L('M-9 -12L-6 12','#fff',3)
+    if bare: return s
     for x,d in((-25,1),(25,-1)): s+=R(x-6,-7,12,14,K,4)+R(x-3.5,-4.5,7,9,'#ff5b72' if d>0 else '#8a8fa3',2)
     return s
 def wire(): return L('M-37 0H37',WIRED,9)+L('M-37 0H37',WIRE,5)
@@ -80,9 +81,12 @@ svg('alone4',90,90,f'<g transform="translate(45 45)">{halo(45,"#ff5b72",.75)}</g
 svg('alone5',110,110,f'<g transform="translate(55 55)">{halo(55,"#ff3030",.9)}</g>')     # hot battery
 svg('punto',12,12,C(6,6,5.5,K)+C(6,6,4.2,SUN)); svg('punto_r',12,12,C(6,6,5.5,K)+C(6,6,4.2,'#ff5b72'))
 svg('nodo',14,14,C(7,7,5,'#8a62b4')); svg('nodo_f',14,14,C(7,7,6.5,WIRED)+C(7,7,4,'#fff'))
+svg('gira',30,30,C(15,15,14.5,K)+C(15,15,12,SUN)+L('M20.500 12.500A6.200 6.200 0 1 0 20.800 17.500M21.500 7.500V13H16',K,3))
+svg('si',16,16,C(8,8,8,K)+C(8,8,6.5,'#4cc06a')+L('M5 8.300L7.300 10.600L11 6','#fff',2.2)); svg('no',16,16,C(8,8,8,K)+C(8,8,6.5,'#ff5b72')+L('M5.700 5.700L10.300 10.300M10.300 5.700L5.700 10.300','#fff',2.2))
 G=lambda x,y,k,s:f'<g transform="translate({x} {y}) scale({k})">{s}</g>'
 rub=R(-20,-12,40,24,K,7)+R(-17,-9,34,18,'#ff8fb0',5)+R(-17,-9,14,18,'#fff',5)
-for i,(b,dy) in enumerate(((wire(),0),(pila(),0),(lamp(2),11),(switch(0),5),(button(0),3),(fan()+blades(10),0),(buzz(0),0),(led(1),0),(obj(0),0),(rub,0))): svg(f"i{i}",42,34,G(21,17+dy*.5,.53,b))
+for i,(b,dy) in enumerate(((wire(),0),(pila(),0),(lamp(2),11),(switch(0),5),(button(0),3),(fan()+blades(10),0),(buzz(0),0),(led(1),0),(obj(2),0),(rub,0))): svg(f"i{i}",42,34,G(21,17+dy*.5,.53,b))
+for i in range(8): svg(f'cosa{i}',40,40,G(20,20,.78,obj(i,1)))
 svg('m0',110,90,G(55,58,1.45,lamp(3)))
 svg('m1',110,90,G(55,45,1.2,cup())); svg('m2',110,90,G(55,44,1.2,book())); svg('m3',110,90,G(55,45,1.12,tri()))
 svg('presa',150,110,G(75,55,1.1,socket())); svg('attento',90,80,G(45,41,1,tri()))

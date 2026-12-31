@@ -2,6 +2,7 @@
    Nothing moves by itself: the picture is made again only after a change, so a slow computer is enough. */
 #include "kit.h"
 #include "premi.h"
+#include "comune.h"
 #include <stddef.h>
 
 #define VX 104                                  /* the drawing area in the window */
@@ -48,8 +49,8 @@ typedef struct {                                            /* the house as seen
 } View;
 
 enum { STANZA, MURO, PORTA, FINESTRA, MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA, CMURA, CTORRI, CPORTE, CFOSSATO, NTOOL };
-enum { B_HOME, B_ANNULLA, B_RIFAI, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, NBTN };
-enum { K_NONE, K_BTN, K_TOOL, K_MODE, K_LEVEL, K_TURN, K_MORE, K_FLOOR, K_COLOR, K_ROOF, K_PICK, K_WORK, K_NEW, K_SPIN, K_TAB, K_SHAPE, K_RAIL, K_WHICH, K_ONROOF, K_TOP, K_ALLTOP, K_GATEK, K_MOAT, K_PAIR, K_PART, K_CCOL, K_ZOOM };
+enum { B_HOME, B_ANNULLA, B_RIFAI, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, B_NUOVO, NBTN };
+enum { K_NONE, K_BTN, K_TOOL, K_MODE, K_LEVEL, K_TURN, K_MORE, K_FLOOR, K_COLOR, K_ROOF, K_PICK, K_WORK, K_NEW, K_SPIN, K_TAB, K_SHAPE, K_RAIL, K_WHICH, K_ONROOF, K_TOP, K_ALLTOP, K_GATEK, K_MOAT, K_PAIR, K_PART, K_CCOL, K_ZOOM, K_FOTO, K_SHOOT, K_CHIP, K_OPEN, K_ALLBACK, K_SKY, K_AROUND, K_WALK, K_SHOTOK };
 enum { ID_CELL = 1, ID_ITEM, ID_H, ID_V, ID_EXT, ID_ROOF, ID_NODE };
 #define ID(k, l, i) ((Uint32)(k) << 24 | (Uint32)(l) << 16 | (Uint32)(i))
 
@@ -63,7 +64,7 @@ static const char *HELP[NTOOL] = {"Trascina sul foglio per fare una stanza.", "T
 static const int INPLAN[] = {STANZA, MURO, PORTA, FINESTRA, BALCONE, MOBILI, GIARDINO, SPOSTA, GOMMA};
 static const int INMODEL[] = {MOBILI, GIARDINO, PAVIMENTO, COLORE, TETTO, BALCONE, SPOSTA, GOMMA};
 static const int CPLAN[] = {CMURA, CTORRI, CPORTE, CFOSSATO, MOBILI, GIARDINO, COLORE, SPOSTA, GOMMA};      /* the same for a castle; in the model without the first */
-static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
+static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo", "b_nuovo"};
 
 #define NCOL 16
 static const Uint32 COL[NCOL] = {0xffffff, 0xfff1d6, 0xffc52b, 0xffb36b, 0xe23c36, 0xff8fd0, 0xb9a2ff, 0x8b5cf0, 0x6fd3ff, 0x2f6df4, 0x9be05a, 0x34b257, 0xc98a3d, 0x8a5a2b, 0x9aa6c4, 0x4a4f6e};
@@ -301,7 +302,7 @@ static House ho, past[UNDO];
 static int upos, ulow, uhigh;
 static View vw;
 static int model, lv, turn, tool = STANZA, kind, gkind = 20, inhand, rot, tab[2] = {0, 5}, rsel = 1, flo = 1, col = 1, picking, opening, started, page;       /* opening: 1 all works, 2 the first page; started: something was chosen there */
-static int hover = -1, down, mx, my, dirty = 1, saved = 1;
+static int hover = -1, down, mx, my, dirty = 1, saved = 1, drafted;
 static float dx0, dy0;
 static Piece held;
 static int holding;                             /* moving a piece that is already in the house */
@@ -325,23 +326,38 @@ static int ids;                                 /* draw "what is here" numbers i
 static Uint32 cur;
 static float T = 48, OX, OY;
 static int iso;
+static int pro, dim, oside = 1;                /* "Foto": seen by somebody who stands on the ground; sunset 1 or night 2; -1 while a wall is painted on its left side */
+static float ex, ey, ez;                        /* the eyes; they look towards smaller y */
+#define FACING(m) (pro ? (ex - x) * cosf(m) + (ey - y) * sinf(m) > 0 : cosf(m) + sinf(m) > 0)        /* can this side of a round thing at x, y be seen? */
+#define LIT 0x40000000                          /* a window with the light on: the night does not make it dark */
+static Uint32 dimmed(Uint32 c)
+{
+    if (c & LIT) return dim == 2 ? 0xffe08a : c & 0xffffff;
+    static const Uint16 K[3][3] = {{256, 256, 256}, {262, 218, 200}, {138, 142, 200}};
+    Uint32 r = ((c >> 16 & 255) * K[dim][0] >> 8), g = (c >> 8 & 255) * K[dim][1] >> 8, b = (c & 255) * K[dim][2] >> 8;
+    return SDL_min(r, 255u) << 16 | g << 8 | b;
+}
 
 static Uint32 sh(Uint32 c, float k)
 {
     int o = 0;
     for (int s = 16; s >= 0; s -= 8) { int v = (c >> s) & 255; v = k <= 1 ? (int)(v * k) : (int)(v + (255 - v) * (k - 1)); o = o << 8 | v; }
-    return (Uint32)o;
+    return (Uint32)o | (c & 0x40000000);
 }
-typedef struct { float x, y; } P2;
+typedef struct { float x, y, d; } P2;           /* d: how far, only for the photos */
 static P2 at3(float x, float y, float z)
 {
     if (!iso) return (P2){2 * (OX + x * T), 2 * (OY + y * T)};
+    if (pro) return (P2){x - ex, z - ez, ey - y};
     return (P2){2 * (OX + (x - y) * T / 2), 2 * (OY + (x + y) * T / 4 - z * T * .62f)};
 }
+static void poly3(const P2 *p, int n, Uint32 c);
+static void ball3(float x, float y, float z, float r, Uint32 c, Uint32 d);
 static void poly(const P2 *p, int n, Uint32 c)  /* convex */
 {
+    if (pro) { poly3(p, n, c); return; }
     float lo = 1e9, hi = -1e9;
-    if (ids) c = cur;
+    if (ids) c = cur; else if (c & LIT) c = dimmed(c);
     for (int i = 0; i < n; i++) { lo = SDL_min(lo, p[i].y); hi = SDL_max(hi, p[i].y); }
     int y0 = SDL_max(0, (int)ceilf(lo - .5f)), y1 = SDL_min(BH - 1, (int)ceilf(hi - .5f) - 1);
     for (int y = y0; y <= y1; y++) {
@@ -398,7 +414,7 @@ static void bricks(int s, float a, float b, float z0, float z1, float at, Uint32
         face(s, x, x + .2f, z, z + .11f, at, sh(c, h % 3 ? .88f : 1.35f), 0);
     }
 }
-static void block(float x0, float y0, float x1, float y1, float z0, float z1, Uint32 c) { top(x0, y0, x1, y1, z1, sh(c, 1.25f)); bricks(0, x0, x1, z0, z1, y1, c); bricks(1, y0, y1, z0, z1, x1, c); }
+static void block(float x0, float y0, float x1, float y1, float z0, float z1, Uint32 c) { top(x0, y0, x1, y1, z1, sh(c, 1.25f)); bricks(0, x0, x1, z0, z1, y1, c); if (pro && ex < x0) bricks(1, y0, y1, z0, z1, x0, sh(c, 1.06f)); bricks(1, y0, y1, z0, z1, x1, c); }
 static void cube(float x0, float y0, float z0, float x1, float y1, float z1, Uint32 c, int kind_) { box3(&(Box){x0, y0, z0, x1, y1, z1, c, kind_}, 0, 0, 0); }
 static void teeth(int v, float a, float b, float t0, float t1, float z, Uint32 c)       /* one row of battlements */
 {
@@ -435,7 +451,7 @@ static void tube(float x, float y, float r, float r2, float z0, float z1, Uint32
     if (C[0] < 1) for (int i = 0; i <= NS; i++) { C[i] = cosf(i * 2 * (float)M_PI / NS); S[i] = sinf(i * 2 * (float)M_PI / NS); }
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < NS; i++) {
         float m = (i + .5f) * 2 * (float)M_PI / NS;
-        if ((cosf(m) + sinf(m) > 0) != pass || (!pass && r2 > .01f && r2 >= r)) continue;
+        if (FACING(m) != pass || (!pass && r2 > .01f && r2 >= r)) continue;
         quad(x + r * C[i], y + r * S[i], z0, x + r * C[i + 1], y + r * S[i + 1], z0, x + r2 * C[i + 1], y + r2 * S[i + 1], z1, x + r2 * C[i], y + r2 * S[i], z1, sh(c, round_light(m) + (r2 < .01f && !pass ? .1f : 0)));
         if (ids || !pass || r != r2 || c != STO) continue;
         for (int k = 0; z0 + .12f + k * .2f < z1 - .1f; k++) {
@@ -460,7 +476,7 @@ static void shape3(const Box *b, float x, float y, float z)     /* the special k
     case CONE: tube(xm, ym, r, 0, z0, z1, b->c); break;
     case BRICK: block(x0, y0, x1, y1, z0, z1, b->c); break;
     case MERLI: block(x0, y0, x1, y1, z0, z1, b->c); merli(x0, y0, x1, y1, z1, b->c); break;
-    case WIN: arch(s, a, at, z0, w, z1 - z0, SNOW); arch(s, a, at, z0 + .04f, w - .04f, z1 - z0 - .08f, 0x4fa8dc); break;
+    case WIN: arch(s, a, at, z0, w, z1 - z0, SNOW); arch(s, a, at, z0 + .04f, w - .04f, z1 - z0 - .08f, 0x4fa8dc | LIT); break;
     case GATE_: arch(s, a, at, z0, w, z1 - z0, SUN); arch(s, a, at, z0, w - .05f, z1 - z0 - .05f, b->c); break;
     case HOLE: arch(s, a, at, z0, w, z1 - z0, VOID_); break;
     default: flag(xm, ym, z0, z1 - z0, b->c);
@@ -494,7 +510,7 @@ static void tower(float x, float y, int kind_)
     if (kind_ == T_DOME) { dome(x, y, h + .08f, r * .95f, TET); return; }
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 9; i++) {
         float a = (i + .2f) * 2 * (float)M_PI / 9, b = a + .42f, m = (a + b) / 2, q = R - .12f, z = h + .12f, u = z + .2f;
-        if ((cosf(m) + sinf(m) > 0) != pass) continue;
+        if (FACING(m) != pass) continue;
         #define ON(rr_, an) x + (rr_) * cosf(an), y + (rr_) * sinf(an)
         if (!pass) quad(ON(q, a), z, ON(q, b), z, ON(q, b), u, ON(q, a), u, sh(STO, .84f)); else quad(ON(R, a), z, ON(R, b), z, ON(R, b), u, ON(R, a), u, sh(STO, round_light(m)));
         quad(ON(R, a), z, ON(q, a), z, ON(q, a), u, ON(R, a), u, sh(STO, .8f)); quad(ON(q, a), u, ON(q, b), u, ON(R, b), u, ON(R, a), u, sh(STO, 1.3f));
@@ -528,6 +544,7 @@ static void box3(Box *b, float x, float y, float z)
     Box q;
     if (b->c >> 24) { q = *b; q.c = tint(b->c); b = &q; }
     if (b->ball >= TUBE) { shape3(b, x, y, z); return; }
+    if (b->ball == 1 && pro) { ball3(x + (b->x0 + b->x1) / 2, y + (b->y0 + b->y1) / 2, z + (b->z0 + b->z1) / 2, (b->x1 - b->x0) / 2, b->c, sh(b->c, .8f)); return; }
     if (b->ball == 1) {
         P2 p = at3(x + (b->x0 + b->x1) / 2, y + (b->y0 + b->y1) / 2, z + (b->z0 + b->z1) / 2);
         round_(p.x, p.y, (b->x1 - b->x0) * T, b->c, sh(b->c, .8f));
@@ -538,6 +555,15 @@ static void box3(Box *b, float x, float y, float z)
         float ax = b->ball == RIDGEX ? x0 : xm, bx2 = b->ball == RIDGEX ? x1 : xm, ay = b->ball == RIDGEY ? y0 : ym, by = b->ball == RIDGEY ? y1 : ym;
         quad(x0, y0, lo, x1, y0, lo, bx2, ay, hi, ax, ay, hi, sh(b->c, iso ? 1.22f : 1.15f)); quad(x0, y0, lo, x0, y1, lo, ax, by, hi, ax, ay, hi, sh(b->c, 1.3f));
         quad(x0, y1, lo, x1, y1, lo, bx2, by, hi, ax, by, hi, sh(b->c, iso ? 1.05f : .92f)); quad(x1, y0, lo, x1, y1, lo, bx2, by, hi, bx2, ay, hi, sh(b->c, .8f));
+        return;
+    }
+    if (pro) {                                  /* from the ground one can see the left side and from below, too */
+        float u = x + b->x0, v = x + b->x1;
+        if (z + b->z0 > ez) top(u, y + b->y0, v, y + b->y1, z + b->z0, sh(b->c, .7f));
+        if (ex < u) right(u, y + b->y0, y + b->y1, z + b->z0, z + b->z1, sh(b->c, .86f));
+        if (z + b->z1 < ez) top(u, y + b->y0, v, y + b->y1, z + b->z1, sh(b->c, 1.25f));
+        left(u, v, y + b->y1, z + b->z0, z + b->z1, b->c);
+        if (ex > v) right(v, y + b->y0, y + b->y1, z + b->z0, z + b->z1, sh(b->c, .78f));
         return;
     }
     top(x + b->x0, y + b->y0, x + b->x1, y + b->y1, z + b->z1, sh(b->c, iso ? 1.25f : 1));
@@ -711,14 +737,14 @@ static void floor_cell(float x, float y, float z, int f)
 /* a window or a door painted on a wall: side 0 faces the lower left, 1 the lower right */
 static void face(int side, float a, float b, float z0, float z1, float at, Uint32 c, float off)
 {
-    if (side) right(at + off, a, b, z0, z1, sh(c, .82f)); else left(a, b, at + off, z0, z1, c);
+    if (side) right(at + off * oside, a, b, z0, z1, sh(c, .82f)); else left(a, b, at + off, z0, z1, c);
 }
 static void opening_on(int side, float a, float at, float z, int what)
 {
     if (ids || what < DOOR) return;
     if (what == WINDOW) {
         face(side, a + .12f, a + .88f, z + .6f, z + 1.38f, at, SNOW, .01f);
-        face(side, a + .19f, a + .47f, z + .67f, z + 1.31f, at, 0x8fdcff, .01f); face(side, a + .53f, a + .81f, z + .67f, z + 1.31f, at, 0x8fdcff, .01f);
+        face(side, a + .19f, a + .47f, z + .67f, z + 1.31f, at, 0x8fdcff | LIT, .01f); face(side, a + .53f, a + .81f, z + .67f, z + 1.31f, at, 0x8fdcff | LIT, .01f);
     } else {
         face(side, a + .12f, a + .88f, z, z + 1.45f, at, SNOW, .01f); face(side, a + .19f, a + .81f, z, z + 1.38f, at, DWOOD, .01f);
         face(side, a + .28f, a + .72f, z + .75f, z + 1.25f, at, 0xa8742f, .01f); face(side, a + .28f, a + .72f, z + .15f, z + .6f, at, 0xa8742f, .01f);
@@ -1431,14 +1457,14 @@ static void remember(void)
     past[upos % UNDO] = ho;
     uhigh = upos;
     if (uhigh - ulow >= UNDO) ulow = uhigh - UNDO + 1;
-    dirty = 1; saved = 0; changed_at = SDL_GetTicks();
+    dirty = 1; saved = drafted = 0; changed_at = SDL_GetTicks();
 }
 static void step(int d)
 {
     if (upos + d < ulow || upos + d > uhigh) return;
     upos += d; sel = -1;
     ho = past[upos % UNDO];
-    dirty = 1; saved = !*name && upos == 0; changed_at = SDL_GetTicks();
+    dirty = 1; saved = !*name && upos == 0; drafted = 0; changed_at = SDL_GetTicks();
 }
 static void begin(void) { sel = -1; upos = ulow = uhigh = 0; past[0] = ho; dirty = 1; saved = 1; }
 static void blank(int as_castle)
@@ -1477,10 +1503,34 @@ static int save(void)
     copy = ho; copy.ext[0] ^= OLDNO;
     if (!save_work(s, name, &copy, sizeof copy, MARK)) { changed_at = SDL_GetTicks() + 20000; return 0; }
     printf("saved in %u ms\n", SDL_GetTicks() - t); fflush(stdout);
-    saved = 1; fatto("casa");
+    saved = 1; fatto("casa"); bozza_via();
     return 1;
 }
 #define FULL "Non riesco a salvare: forse il disco è pieno"
+static int unsaved(void) { return !saved && (*name || !empty()); }
+static int draft(void)                          /* not in "I miei lavori": only for a power cut or when the time is over */
+{
+    static SDL_Surface *s;                      /* nobody sees the picture of a draft: a tiny one is quick to make */
+    if (saved || drafted) return 1;
+    drafted = 1;
+    if (!unsaved()) { bozza_via(); return 1; }
+    if (!s) s = SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_ARGB8888);
+    static House copy;
+    copy = ho; copy.ext[0] ^= OLDNO;
+    if (s && bozza_salva(s, name, &copy, sizeof copy, MARK)) return 1;
+    drafted = 0; changed_at = SDL_GetTicks() + 20000;
+    return 0;
+}
+/* before another building takes its place; returns 0 to stay here */
+static int let_go(void)
+{
+    if (!unsaved()) { if (!saved) bozza_via(); return 1; }
+    int a = chiedi_salva(castle() ? "Se salvi, ritrovi il castello in I miei lavori." : "Se salvi, ritrovi la casa in I miei lavori.");
+    if (a == RESTA) return 0;
+    if (a == SALVA) { if (save()) return 1; say(FULL); return 0; }
+    bozza_via(); saved = 1;
+    return 1;
+}
 
 static int bad_castle(const House *h)
 {
@@ -2097,7 +2147,7 @@ static void pill(int x, int y, int w, int h, const char *t, int on, int kind_, i
 {
     int hov = is_hover() && !on;
     rbox(x, y, w, h, h / 2, on ? SUN : hov ? MAUVE : off);
-    text(h > 34 ? f18 : f15, t, x + w / 2, y + h / 2 - (h > 34 ? 11 : 9), on ? DARK : WHITE, 1, 0);
+    text(h > 34 && w > 80 ? f18 : f15, t, x + w / 2, y + h / 2 - (h > 34 && w > 80 ? 11 : 9), on ? DARK : WHITE, 1, 0);
     add(kind_, arg, (SDL_Rect){x, y, w, h});
 }
 static void words(const char *t, int x, int y, int w)       /* small text on several lines, centred */
@@ -2393,7 +2443,7 @@ static void draw_start(void)                    /* the first page: what to build
         rbox(x, 364, 168, 106, 14, is_hover() ? SUN : 0xffffff);
         if (thumbs[i]) put(thumbs[i], scr, x + 84 - thumbs[i]->w / 2, 370);
         snprintf(s, sizeof s, "%s", works[i].name);
-        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        nome_corto(s);
         text(f15, s, x + 84, 448, DARK, 1, 156);
         add(K_WORK, i, (SDL_Rect){x, 364, 168, 106});
     }
@@ -2421,15 +2471,17 @@ static void draw_open(void)
         }
         if (thumbs[i]) put(thumbs[i], scr, x + 88 - thumbs[i]->w / 2, y + 66 - thumbs[i]->h / 2);
         snprintf(s, sizeof s, "%s", works[k].name);
-        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        nome_corto(s);
         text(f18, s, x + 88, y + 136, DARK, 1, 152);
         add(K_WORK, k, (SDL_Rect){x, y, 176, 180});
     }
 }
+#include "architetto_foto.h"
 static void draw(void)
 {
     if (!(scr = SDL_GetWindowSurface(win))) return;
     nitems = 0;
+    if (foto) { draw_foto(); return; }
     if (castle()) lv = 0;
     if (opening) { if (opening == 2) draw_start(); else draw_open(); draw_toast(W / 2, 424); SDL_UpdateWindowSurface(win); return; }
     if (dirty) {
@@ -2443,10 +2495,10 @@ static void draw(void)
     }
     SDL_FillRect(scr, NULL, rgb(scr, NIGHT));
     button(B_HOME, 20, 10, 1);
-    rbox(222, 10, 216, 44, 22, PLUM);
-    pill(225, 13, 105, 38, "Pianta", !model, K_MODE, 0, PLUM);
-    pill(330, 13, 105, 38, "Modello", model, K_MODE, 1, PLUM);
-    button(B_ANNULLA, 466, 10, upos > ulow); button(B_RIFAI, 518, 10, upos < uhigh);
+    rbox(194, 10, 150, 44, 22, PLUM);
+    pill(197, 13, 68, 38, "Pianta", !model, K_MODE, 0, PLUM);
+    pill(265, 13, 76, 38, "Modello", model, K_MODE, 1, PLUM);
+    button(B_ANNULLA, 348, 10, upos > ulow); button(B_RIFAI, 400, 10, upos < uhigh); button(B_NUOVO, 452, 10, 1);
     button(B_APRI, 570, 10, 1); button(B_SALVA, 672, 10, 1);
     int n = castle() ? (int)SDL_arraysize(CPLAN) - model : (int)(model ? SDL_arraysize(INMODEL) : SDL_arraysize(INPLAN));
     int step_ = SDL_min(50, VH / n);
@@ -2477,6 +2529,11 @@ static void draw(void)
         box(scr, (SDL_Rect){cx - 8, cy - 2, 16, 4}, on ? 0xffffff : 0x8a68a8);
         if (i) box(scr, (SDL_Rect){cx - 2, cy - 8, 4, 16}, on ? 0xffffff : 0x8a68a8);
         add(on ? K_ZOOM : K_NONE, i ? 1 : -1, (SDL_Rect){cx - 21, cy - 21, 42, 42});
+    }
+    {                                           /* to the photos */
+        int x = VX + VW - 104, hot = is_hover();
+        rbox(x, VY + 10, 94, 40, 20, hot ? SUN : 0xffffff); camera(x + 13, VY + 20, NIGHT, hot ? SUN : 0xffffff); text(f16, "Foto", x + 43, VY + 20, DARK, 0, 0);
+        add(K_FOTO, 0, (SDL_Rect){x, VY + 10, 94, 40});
     }
     if (picking && tool == TETTO) {
         SDL_Rect r = {VX + 22, VY + 76, 540, 234};
@@ -2671,7 +2728,8 @@ static int press(int i)
     case K_FLOOR: flo = it.arg + 1; break;
     case K_COLOR: col = it.arg; break;
     case K_ROOF: if (ho.roof[rsel] != it.arg) { ho.roof[rsel] = (Uint8)it.arg; remember(); } break;
-    case K_NEW: blank(it.arg); opening = 0; started = 1; other_kind(); break;
+    case K_NEW: if (!let_go()) break;
+        blank(it.arg); opening = 0; started = 1; other_kind(); break;
     case K_TOP: ctower = it.arg; break;
     case K_ALLTOP:
         ho.ctop = (Uint8)ctower;
@@ -2689,13 +2747,16 @@ static int press(int i)
     case K_PAIR: { const Uint8 *p = PAIR[it.arg]; ho.cstone = p[0]; ho.croof = p[1]; ho.cflag = p[2]; if (memcmp(&ho, &past[upos % UNDO], sizeof ho)) remember(); break; }
     case K_PART: cpart = it.arg; break;
     case K_ZOOM: zoom_by(it.arg, 0); break;
+    case K_FOTO: foto_open(1); break;
     case K_CCOL: { Uint8 *c = cpart == 0 ? &ho.cstone : cpart == 1 ? &ho.croof : &ho.cflag; if (*c != it.arg) { *c = (Uint8)it.arg; remember(); } break; }
-    case K_WORK: if (load(works[it.arg].name)) { opening = 0; started = 1; } else say("Non riesco ad aprire questo lavoro"); break;
+    case K_WORK: if (!let_go()) break;
+        if (load(works[it.arg].name)) { opening = 0; started = 1; } else say("Non riesco ad aprire questo lavoro"); break;
     case K_BTN: switch (it.arg) {
-        case B_HOME: if (save()) return 0; say(FULL); break;
+        case B_HOME: if (let_go()) return 0; break;
         case B_ANNULLA: step(-1); break;
         case B_RIFAI: step(1); break;
-        case B_APRI: if (!save()) { say(FULL); break; } load_works(is_house); page = 0; opening = 1; toast_end = 0; thumb_page(); break;
+        case B_NUOVO: if (let_go()) { load_works(is_house); page = 0; opening = 2; toast_end = 0; thumb_page(); } break;
+        case B_APRI: load_works(is_house); page = 0; opening = 1; toast_end = 0; thumb_page(); break;
         case B_SALVA: if (!*name && empty()) say(castle() ? "Prima disegna le mura!" : "Prima disegna una stanza!"); else say(save() ? castle() ? "Salvato in I miei lavori" : "Salvata in I miei lavori" : FULL); break;
         case B_INDIETRO: go_back(); break;
         case B_PRIMA: page--; thumb_page(); break;
@@ -2704,12 +2765,115 @@ static int press(int i)
     }
     return 1;
 }
+/* copy and paste: a piece goes in the hand again, here or in another house; the other programs get its picture */
+typedef struct { Sint32 type, rot, castle; } Kept;
+#define COPIED "EEEARCc1"
+static int whole_picture(void)                  /* the finished building without sky and grass */
+{
+    static SDL_Surface *s;
+    int z = zi[1], n = 0;
+    float x = vcx[1], y = vcy[1];
+    SDL_Surface *c = SDL_CreateRGBSurfaceWithFormat(0, VW, VH, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!c) return 0;
+    frame(1); ids = 0; render_model(2); s = halve(s);
+    ids = 1; render_model(2); ids = 0;
+    for (int v = 0; s && v < VH; v++) for (int u = 0; u < VW; u++) {
+        int k = 0;
+        for (int q = 0; q < 4; q++) k += big[(2 * v + q / 2) * BW + 2 * u + q % 2] >> 24 != 0;
+        n += k;
+        ((Uint32 *)((Uint8 *)c->pixels + v * c->pitch))[u] = (Uint32)(k * 255 / 4) << 24 | (((Uint32 *)((Uint8 *)s->pixels + v * s->pitch))[u] & 0xffffff);
+    }
+    zi[1] = z; vcx[1] = x; vcy[1] = y; dirty = 1;
+    c = ritaglia(c, 0);
+    int ok = n && appunti_metti(c, NULL, 0, NULL);
+    SDL_FreeSurface(c);
+    return ok;
+}
+static int copy_piece(int i)
+{
+    Kept q = {ho.it[i].type, ho.it[i].rot, castle()};
+    castle_colours();
+    SDL_Surface *s = picture(q.type, q.rot & 3, 0, 90, NULL, NULL);
+    dirty = 1; sprite_key = -1;
+    int ok = s && appunti_metti(s, &q, sizeof q, COPIED);
+    SDL_FreeSurface(s);
+    return ok;
+}
+static void in_the_hand(int type, int r)
+{
+    int out = KIND[type].cat >= (castle() ? C_PEOPLE : C_PLANT) || (castle() && KIND[type].cat < C_CBUILD);
+    set_tool(out ? GIARDINO : MOBILI);
+    if (out) gkind = type; else kind = type;
+    rot = r & 3; inhand = 1; sel = -1; picking = 0;
+    if (!castle() && KIND[type].flags & ONROOF) { model = 1; lv = 2; dirty = 1; }
+    else if (!castle() && KIND[type].flags & OUT && lv != (model ? 2 : 0)) { lv = model ? 2 : 0; dirty = 1; }
+}
+enum { DO_COPY, DO_CUT, DO_PASTE, DO_MORE, DO_TURN, DO_AWAY };
+static int chosen(void) { return sel >= 0 && sel < ho.n ? sel : in_view() ? piece_here() : -1; }        /* the chosen piece, or the one under the pointer */
+static void doing(int k)
+{
+    int i = holding ? -1 : chosen();
+    if (k == DO_PASTE) {
+        Kept q;
+        if (!appunti_miei(&q, sizeof q, COPIED)) { say(appunti_c_e(NULL) ? "Qui si incollano solo le cose di Architetto" : "Prima copia qualcosa con Ctrl + C"); return; }
+        if (q.type < 0 || q.type >= NKIND) return;
+        if (!!q.castle != castle()) { say(q.castle ? "Questa cosa va in un castello" : "Questa cosa va in una casa"); return; }
+        in_the_hand(q.type, q.rot); say("Clicca dove lo vuoi");
+        return;
+    }
+    if (i < 0) {
+        if (k == DO_COPY) { if (empty()) say("Prima disegna qualcosa!"); else say(whole_picture() ? "Copiata tutta! Incollala in Disegno o in Fumetti" : "Non riesco a copiare"); }
+        else if (k != DO_TURN) say("Metti il mouse sulla cosa che vuoi");
+        return;
+    }
+    sel = i;
+    if (k == DO_COPY || k == DO_CUT) { if (!copy_piece(i)) return; if (k == DO_CUT) { remove_piece(i); sel = -1; remember(); } say(k == DO_CUT ? "Tagliato! Con Ctrl + V lo rimetti" : "Copiato! Con Ctrl + V ne metti un altro"); }
+    else if (k == DO_MORE) { in_the_hand(ho.it[i].type, ho.it[i].rot); say("Clicca dove lo vuoi"); }
+    else if (k == DO_TURN) spin_piece(1);
+    else if (k == DO_AWAY) { remove_piece(i); sel = -1; remember(); }
+}
+static void right_button(void)
+{
+    int bx = mx, by = my;
+    if (inhand) {
+        const Voce v[] = {{IC_GIRA, "Gira", "R", 1}, {IC_NO, "Lascia", "Esc", 1}};
+        int k = menu_destro(bx, by, v, 2);
+        if (k == 0) rot = (rot + 1) & 3; else if (k == 1) inhand = 0;
+        return;
+    }
+    int one = (sel = piece_here()) >= 0;
+    if (one && tool != SPOSTA && tool != MOBILI && tool != GIARDINO) { int k = sel; set_tool(SPOSTA); sel = k; }
+    draw();
+    const Voce v[] = {{IC_COPIA, one ? "Copia" : castle() ? "Copia il castello" : "Copia la casa", "Ctrl C", one || !empty()}, {IC_TAGLIA, "Taglia", "Ctrl X", one}, {IC_INCOLLA, "Incolla", "Ctrl V", appunti_c_e(COPIED)}, {IC_UGUALE, "Fanne uno uguale", "Ctrl D", one}, {IC_GIRA, "Gira", "R", one}, {IC_TOGLI, "Togli", "Canc", one}};
+    int k = menu_destro(bx, by, v, 6);
+    if (k >= 0) doing(k);
+}
+static int at(int x, int y);
+static int my_cards(int x, int y)
+{
+    static const char *SAY[NTOOL] = {"Trascina sul foglio per farla", "Trascina lungo le righe", "Clicca su un muro", "Clicca su un muro", "Scegli, poi clicca dove lo vuoi", "Alberi, giochi e cose per fuori", "Clicca su una stanza", "Le stanze e i muri fuori", "La forma, i colori e le tegole", "Trascina accanto a una stanza", "Clicca una cosa, poi trascinala", "Toglie quello che clicchi", "Trascina sul foglio per farle", "Clicca sulle mura", "Clicca sulle mura", "L’acqua intorno alle mura"};
+    static const char *BN[NBTN] = {"Esci", "Annulla", "Rifai", "Apri", "Salva", "", "", "", "Nuovo"};
+    int i = at(x, y);
+    if (i < 0 || opening || picking) return 0;
+    Item t = items[i];
+    if (foto) return foto_cards(t);
+    if (t.kind == K_FOTO) { aiuto_card(t.r, NULL, "Foto", "Cammina davanti, togli i muri, fai la foto", "F"); return 1; }
+    if (t.kind == K_TOOL) aiuto_card(t.r, t.arg < CMURA ? ICON[t.arg] : NULL, tool_name(t.arg), t.arg == MOBILI && castle() ? "Case, torri e tende" : t.arg == GIARDINO && castle() ? "Persone, piante e cose da guerra" : SAY[t.arg], NULL);
+    else if (t.kind == K_BTN) return card_barra(t.r, BN[t.arg], NULL);
+    else if (t.kind == K_MODE) aiuto_card(t.r, NULL, t.arg ? "Modello" : "Pianta", t.arg ? "La costruzione finita" : "Vista dall’alto, qui si disegna", "Tab");
+    else if (t.kind == K_ZOOM) aiuto_card(t.r, NULL, t.arg > 0 ? "Più vicino" : "Più lontano", "Va bene anche la rotella", t.arg > 0 ? "+" : "−");
+    else if (t.kind == K_TURN) aiuto_card(t.r, NULL, "Gira intorno", "La vedi da un altro lato", NULL);
+    else if (t.kind == K_SPIN) aiuto_card(t.r, NULL, "Gira", "Volta la cosa scelta", "R");
+    else return 0;
+    return 1;
+}
 static void turn_one(void) { if (holding) held.rot = (held.rot + 1) & 3; else if (moving()) { if (!down) spin_piece(1); } else rot = (rot + 1) & 3; }
 static int key(SDL_KeyboardEvent *k)
 {
     SDL_Keycode s = k->keysym.sym;
     int b = -1, ctrl = k->keysym.mod & KMOD_CTRL;
     if (kit_key(k)) return 1;
+    if (foto) return foto_key(k);
     if (s == SDLK_r && !ctrl && !k->repeat) { turn_one(); return 1; }
     if (down || pan) return 1;
     if (!picking && !opening) {
@@ -2723,7 +2887,11 @@ static int key(SDL_KeyboardEvent *k)
     if (ctrl && s == SDLK_y) b = B_RIFAI;
     if (ctrl && s == SDLK_s) b = B_SALVA;
     if (ctrl && s == SDLK_o && !k->repeat) b = B_APRI;
+    if (ctrl && s == SDLK_n && !k->repeat) b = B_NUOVO;
+    if (!opening && !k->repeat && ctrl && (s == SDLK_c || s == SDLK_x || s == SDLK_v || s == SDLK_d)) { doing(s == SDLK_c ? DO_COPY : s == SDLK_x ? DO_CUT : s == SDLK_v ? DO_PASTE : DO_MORE); return 1; }
+    if (!opening && !k->repeat && s == SDLK_DELETE) { if (inhand) inhand = 0; else doing(DO_AWAY); return 1; }
     if (s == SDLK_TAB && !k->repeat) set_mode(!model);
+    if (s == SDLK_f && !ctrl && !k->repeat) foto_open(1);
     for (int i = 0; b >= 0 && i < nitems; i++) if (items[i].kind == K_BTN && items[i].arg == b) return press(i);
     return 1;
 }
@@ -2736,15 +2904,20 @@ static int at(int x, int y)
 /* ---------------------------------------------------------------- the "?" */
 static void help_tips(void)
 {
-    if (opening == 2) {
-        aiuto_say("Disegna una casa o un castello visto dall’alto, poi guardalo costruito.");
-        aiuto_item(K_WORK, -1, "Continua uno degli ultimi lavori.");
+    if (foto) foto_help();
+    else if (opening == 2) {
+        aiuto_example("esempio_architetto1 esempio_architetto2", "Disegna una casa o un castello visto dall’alto, poi guardalo costruito.");
+        aiuto_item(K_NEW, -1, "Scegli che cosa vuoi costruire: una casa o un castello.");
+        aiuto_item(K_WORK, -1, "Oppure continua uno degli ultimi lavori.");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Esc", "chiude Architetto");
     } else if (opening) aiuto_say("Clicca un lavoro per riaprirlo e continuarlo.");
     else if (picking) {
         aiuto_say(tool == TETTO ? "Scegli la forma del tetto." : "Scegli che cosa mettere, poi clicca dove lo vuoi.");
         aiuto_item(K_TAB, -1, "Le cose sono divise per tipo.");
     } else {
-        aiuto_area(222, 10, 216, 44, "Pianta: vista dall’alto, come disegna un architetto. Modello: la costruzione finita.");
+        aiuto_first(castle() ? "castello" : "casa");
+        aiuto_area(194, 10, 150, 44, "Due modi di guardare:\nPianta|vista dall’alto, come disegna un architetto\nModello|la costruzione finita");
         if (castle()) {
             aiuto_item(K_TOOL, CMURA, "Trascina sul foglio per fare le mura. Le torri vengono agli angoli.");
             aiuto_item(K_TOOL, CPORTE, "Metti la porta e il ponte.");
@@ -2754,11 +2927,31 @@ static void help_tips(void)
             aiuto_item(K_TOOL, PORTA, "Metti le porte e le finestre cliccando sui muri.");
         }
         aiuto_item(K_TOOL, MOBILI, castle() ? "Case, torri e tende: scegli qui a destra, poi clicca dove le vuoi." : "Mobili e oggetti: scegli qui a destra, poi clicca dove li vuoi.");
-        aiuto_item(K_TOOL, SPOSTA, "Sposta: clicca una cosa per sceglierla, trascinala o girala.");
+        aiuto_item(K_TOOL, -1, castle() ? "@a_sposta Sposta|clicca una cosa, poi trascinala\n@a_colore Colore|pietre, tetti e bandiere\n@a_gomma Gomma|toglie quello che clicchi" : model ? "@a_sposta Sposta|clicca una cosa, poi trascinala\n@a_colore Colore|stanze e muri\n@a_tetto Tetto|la forma e le tegole\n@a_gomma Gomma|toglie quello che clicchi" : "@a_muro Muro|divide una stanza\n@a_balcone Balcone|al piano 2\n@a_sposta Sposta|clicca una cosa, poi trascinala\n@a_gomma Gomma|toglie quello che clicchi");
         if (!castle()) aiuto_item(K_LEVEL, -1, "Il piano che stai guardando.");
         aiuto_item(K_TURN, -1, "Gira intorno alla costruzione.");
-        aiuto_item(K_ZOOM, -1, "Più grande o più piccolo.");
-        aiuto_item(K_BTN, B_SALVA, "Salva mette il lavoro in I miei lavori. Succede anche da solo quando esci.");
+        aiuto_item(K_FOTO, 0, castle() ? "Vai davanti al castello, togli quello che vuoi e fagli una foto." : "Vai davanti alla casa, togli quello che vuoi e falle una foto.");
+        aiuto_item(K_BTN, B_SALVA, "Ricordati di salvare! Quello che salvi lo ritrovi in I miei lavori.");
+        aiuto_key("Clic", "mette o sceglie una cosa");
+        aiuto_key("Trascina", castle() ? "fa le mura, o sposta" : "fa una stanza, o sposta");
+        aiuto_key("Tasto destro", "apre il menu: copia, incolla, gira, togli");
+        aiuto_key("Destro + trascina", "sposta il foglio");
+        aiuto_key("Rotella, + e −", "più grande o più piccolo");
+        aiuto_key("Frecce", "spostano il foglio");
+        aiuto_key("R", "gira la cosa scelta");
+        aiuto_key("Tab", "Pianta o Modello");
+        aiuto_key("F", "Foto");
+        aiuto_key("Ctrl + C", "copia la cosa scelta, o tutta la costruzione");
+        aiuto_key("Ctrl + X", "taglia");
+        aiuto_key("Ctrl + V", "incolla: poi clicca dove la vuoi");
+        aiuto_key("Ctrl + D", "ne prende una uguale");
+        aiuto_key("Canc", "toglie la cosa scelta");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Ctrl + N", "nuova costruzione");
+        aiuto_key("Ctrl + O", "apre");
+        aiuto_key("Esc", "lascia, poi esce");
     }
 }
 
@@ -2766,7 +2959,7 @@ int main(void)
 {
     char s[40];
     kit_start("Architetto");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     f13 = font("Rubik-Bold", 13);
     make_pieces();
     for (int i = 0; i < CMURA; i++) icon[i] = pic(ICON[i]);
@@ -2775,18 +2968,27 @@ int main(void)
     blank(0);
     load_works(is_house);
     opening = 2; thumb_page();
+    char file[256], was[256];
+    if (bozza_c_e(file, was)) {
+        bozza_dentro();
+        int ok = load(file);
+        bozza_fuori();
+        if (ok) { snprintf(name, sizeof name, "%s", was); saved = 0; drafted = started = 1; opening = 0; say("Ecco il lavoro che avevi lasciato"); }
+        else { *name = 0; bozza_via(); }
+    }
     printf("architetto ready after %u ms\n", SDL_GetTicks()); fflush(stdout);
     draw();
     int seen = -1;
     for (;;) {
         SDL_Event ev;
         int again = 0;
-        if (SDL_WaitEventTimeout(&ev, 400)) do switch (ev.type) {
-            case SDL_QUIT: if (holding) { ho = past[upos % UNDO]; holding = 0; } save(); return 0;
+        if (SDL_WaitEventTimeout(&ev, foto_moving() ? 15 : 400)) do switch (ev.type) {
+            case SDL_QUIT: if (holding) { ho = past[upos % UNDO]; holding = 0; } draft(); return 0;
             case SDL_WINDOWEVENT: again = 1; break;
             case SDL_KEYDOWN: if (!key(&ev.key)) return 0; again = 1; break;
             case SDL_MOUSEMOTION: {
                 mx = ev.motion.x; my = ev.motion.y;
+                if (foto) { int h = at(mx, my); if (fgrab) foto_mouse(&ev, h); if (fgrab || h != hover || foto_new_thing(h)) again = 1; hover = h; break; }
                 if (down && moving() && !holding && hypot(mx - gx, my - gy) > 7) { held = ho.it[grab]; holding = 1; sel = -1; remove_piece(grab); dirty = again = 1; }
                 if (pan) { pan_move(); again = 1; break; }
                 int h = down ? hover : at(mx, my), now = 0;
@@ -2800,6 +3002,7 @@ int main(void)
                 break; }
             case SDL_MOUSEBUTTONDOWN:
                 mx = ev.button.x; my = ev.button.y;
+                if (foto) { foto_mouse(&ev, at(mx, my)); hover = -1; draw(); hover = at(mx, my); again = 1; break; }
                 if (pan) break;
                 if (ev.button.button == SDL_BUTTON_RIGHT) { if (in_view() && !picking && !opening && !down) pan_start(2); else turn_one(); again = 1; break; }
                 if (ev.button.button != SDL_BUTTON_LEFT || down) break;
@@ -2807,12 +3010,15 @@ int main(void)
                 else { if (!press(at(mx, my))) return 0; hover = -1; draw(); hover = at(mx, my); }
                 again = 1;
                 break;
-            case SDL_MOUSEWHEEL: if (!opening && !picking && in_view() && !down && !pan && ev.wheel.y) { zoom_by(ev.wheel.y > 0 ? 1 : -1, 1); again = 1; } break;
+            case SDL_MOUSEWHEEL: if (foto) { foto_mouse(&ev, -1); again = 1; break; }
+                if (!opening && !picking && in_view() && !down && !pan && ev.wheel.y) { zoom_by(ev.wheel.y > 0 ? 1 : -1, 1); again = 1; } break;
             case SDL_MOUSEBUTTONUP: mx = ev.button.x; my = ev.button.y;
-                if (pan) { if (ev.button.button != (pan == 2 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT)) break; if (pan == 2 && !panned) turn_one(); pan = 0; again = 1; break; } if (ev.button.button == SDL_BUTTON_LEFT) { release(); again = 1; } break;
+                if (foto || fgrab) { foto_mouse(&ev, at(mx, my)); again = 1; break; }
+                if (pan) { if (ev.button.button != (pan == 2 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT)) break; int menu = pan == 2 && !panned; pan = 0; if (menu) { right_button(); hover = -1; draw(); hover = at(mx, my); } again = 1; break; } if (ev.button.button == SDL_BUTTON_LEFT) { release(); again = 1; } break;
         } while (SDL_PollEvent(&ev));
         if (toast_end && SDL_TICKS_PASSED(SDL_GetTicks(), toast_end)) { toast_end = 0; again = 1; }
-        if (!saved && !down && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 8000)) { if (!save()) say(FULL); again = 1; }
+        if (!saved && !drafted && !down && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 8000)) draft();
+        if (foto_step()) again = 1;
         if (again) draw();
     }
 }

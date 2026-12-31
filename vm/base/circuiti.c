@@ -6,6 +6,7 @@
 #include "kit.h"
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define SAVEFILE ".circuiti"
 #define MARK "EEECIRC1"
@@ -20,16 +21,19 @@
 
 enum { HOME, LAB, LIST, PLAY, PAGE, SAFE, OPEN };
 enum { NONE, WIRE, PILA, LUCE, INTER, TASTO, VENTO, CICA, LED, OGG, NKIND, GOMMA = NKIND };
-enum { K_BACK, K_CARD, K_TOOL, K_UNDO, K_CLEAR, K_OPEN, K_SAVE, K_CHAL, K_NEXT, K_PAGE, K_OK, K_FILE, K_MORE, K_TRY };
+enum { K_BACK, K_CARD, K_TOOL, K_UNDO, K_CLEAR, K_OPEN, K_SAVE, K_CHAL, K_NEXT, K_PAGE, K_OK, K_FILE, K_MORE, K_OBJ, K_REDO };
 enum { GOOD = 0x4cc06a, BAD = 0xff7a8c, DEEP = 0x461a66 };
 typedef struct { Uint8 kind, v; } Edge;         /* v: battery, fan, LED 1 = turned round; switch 1 = closed; button 1 = pressed; bulb 1 = burnt; object: which */
+#define TURNS(k) ((k) == PILA || (k) == VENTO || (k) == LED)      /* parts with two different ends */
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 
 static const char *TNAME[NKIND + 1] = {"", "Filo", "Pila", "Lampadina", "Interruttore", "Pulsante", "Ventilatore", "Cicalino", "LED", "Oggetto", "Gomma"};
-static const char *TIP[NKIND + 1] = {"", "Filo: tieni premuto e trascina da un puntino all’altro.", "Pila: dà la spinta, 1,5 volt. Cliccala per girarla.", "Lampadina: con poca corrente fa poca luce, con troppa si brucia.",
-    "Interruttore: cliccalo per aprire o chiudere il circuito.", "Pulsante: funziona solo mentre lo tieni premuto.", "Ventilatore: cliccalo per scambiare i suoi due fili.", "Cicalino: suona quando passa la corrente.",
-    "LED: la corrente passa solo nel verso della freccia. Vuole 2 pile.", "Oggetto: cliccalo per cambiarlo. Conduce o no?", "Gomma: clicca quello che vuoi togliere."};
-static const char *ONAME[8] = {"chiave di metallo", "moneta", "foglio di alluminio", "mina della matita", "righello di plastica", "gomma da cancellare", "bastoncino di legno", "pezzetto di vetro"};
+static const char *TIP[NKIND + 1] = {"", "Filo: tieni premuto e trascina da un puntino all’altro.", "Pila: dà la spinta, 1,5 volt. Per girarla: freccia tonda o tasto R.", "Lampadina: con poca corrente fa poca luce, con troppa si brucia.",
+    "Interruttore: cliccalo per aprire o chiudere il circuito.", "Pulsante: funziona solo mentre lo tieni premuto.", "Ventilatore: gira con la corrente. Per scambiare i fili: freccia tonda.", "Cicalino: suona quando passa la corrente.",
+    "LED: passa solo nel verso del triangolo, e vuole 2 pile. Lo giri con la freccia tonda.", "Oggetto: mettilo nel giro e scopri se fa passare la corrente.", "Gomma: clicca quello che vuoi togliere."};
+static const char *ONAME[8] = {"La chiave", "La moneta", "Il chiodo", "La mina", "Il righello", "La gomma", "Il legno", "Il vetro"};     /* the first four conduct */
+#define CONDUCT 15
+#define ASK "Fa passare la corrente?"
 static const double OOHM[8] = {.05, .05, .05, 10, 0, 0, 0, 0};          /* 0 = does not conduct */
 static const SDL_Color YELLOW = {255, 212, 92, 255};
 static const SDL_Rect BOARD = {174, 62, 614, 344}, STRIP = {174, 412, 614, 60};
@@ -49,40 +53,42 @@ static const Chal CHAL[NCHAL] = {
     {"Due stanze", "Due lampadine e due interruttori: ognuno comanda soltanto la sua luce.", "p3 4h0 l2 1h0 l5 1h0", "Ogni strada ha il suo interruttore: per questo a casa puoi spegnere una stanza sola.", {0, 99, 1, 2, 2}},
     {"Vento al contrario", "Fai girare il ventilatore nell’altro verso, in senso antiorario.", "m3 1h0 p3 3h1 f2 1h0 f2 1v0 f2 2v0 f2 3h0 f4 1h0 f5 1v0 f5 2v0 f4 3h0", "Se scambi il + e il −, la corrente fa il giro al contrario, e il motorino gira al contrario.", {0, 99, 1, 0, 0, 0, 1}},
     {"Il LED testardo", "Accendi il LED. Attento al verso, e ricorda che gli servono due pile.", "d3 1h0 p3 3h0", "Il LED lascia passare la corrente in un verso solo. Fa molta luce e consuma poco.", {0, 99, 2, 0, 0, 0, 0, 0, 1}},
-    {"Quale oggetto?", "Manca un pezzo di filo: con quale oggetto si accende la luce?", "p3 3h0 l3 1h0 o5 1v6 f2 1h0 f2 1v0 f2 2v0 f2 3h0 f4 1h0 f5 2v0 f4 3h0", "I metalli e la grafite della matita conducono; plastica, gomma, legno asciutto e vetro sono isolanti.", {0, 12, 1, 1, 0, 0, 0, 0, 0, 1}},
+    {"Passa o non passa?", "Clicca l’oggetto nel giro: trova i 4 che fanno passare la corrente.", "p3 3h0 l3 1h0 o5 1v6 f2 1h0 f2 1v0 f2 2v0 f2 3h0 f4 1h0 f5 2v0 f4 3h0", "I metalli e la mina della matita sono conduttori. Plastica, gomma, legno asciutto e vetro sono isolanti.", {0, 12, 1, 1, 0, 0, 0, 0, 0, 1}},
     {"Trova il guasto", "La lampadina deve brillare forte. Qui ci sono due guasti: trovali!", "p2 3h0 p4 3h1 l3 1h1 f3 3h0 f2 1h0 f2 1v0 f2 2v0 f5 3v0 f5 4h0 f6 3v0 f5 3h0 f4 1h0 f5 1h0 f6 1v0 f6 2v0", "Una pila era girata, e la lampadina era bruciata. Chi ripara controlla una cosa alla volta!", {0, 99, 2, 1}},
     {"La casetta", "Un interruttore spegne tutto, l’altro solo il ventilatore. Accendi tutto!", "p3 4h0 l3 2h0 m3 0h0", "Hai costruito l’impianto di una casetta, con il suo interruttore generale!", {0, 99, 1, 1, 2, 0, 1}},
 };
 static const struct { const char *title, *plan, *txt[3], *tryit; } PAGES[NPAGE] = {
     {"Un giro completo", "p1 3h0 l1 1h0 i0 1v0 f0 1h0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"La corrente elettrica è fatta di tantissime particelle piccolissime, gli elettroni, che si muovono insieme nei fili.", "Si muovono solo se la strada è un giro completo: dalla pila alla lampadina e di nuovo alla pila.", "Questo giro si chiama circuito."}, "Clicca l’interruttore: apre e chiude il giro."},
-    {"La pila", "p1 3h0 m1 1h0 f0 1h0 f0 1v0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"La pila ha due punte: il più (+) e il meno (−). Dentro, delle sostanze chimiche danno la spinta agli elettroni.", "La spinta si misura in volt: una pila stilo ha 1,5 volt.", "I puntini vanno dal + al −: gli scienziati hanno scelto così. Gli elettroni, in realtà, vanno al contrario!"}, "Clicca la pila per girarla: che cosa fa il ventilatore?"},
+    {"La pila", "p1 3h0 m1 1h0 f0 1h0 f0 1v0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"La pila ha due punte: il più (+) e il meno (−). Dentro, delle sostanze chimiche danno la spinta agli elettroni.", "La spinta si misura in volt: una pila stilo ha 1,5 volt.", "I puntini vanno dal + al −: gli scienziati hanno scelto così. Gli elettroni, in realtà, vanno al contrario!"}, "Gira la pila con la freccia tonda: che cosa succede?"},
     {"In serie", "p1 3h0 l0 1h0 l2 1h0 f1 1h0 f0 1v0 f0 2v0 f0 3h0 f3 1v0 f3 2v0 i2 3h1", {"In serie vuol dire in fila: la corrente ha una strada sola e attraversa tutte le lampadine.", "Le lampadine si dividono la spinta della pila, e fanno meno luce.", "Se una si brucia o la togli, il giro si apre e si spengono tutte."}, "Apri l’interruttore: si spengono insieme."},
     {"In parallelo", "p1 4h0 l1 1h0 l1 3h0 i0 1h1 i0 3h1 f0 1v0 f0 2v0 f0 3v0 f0 4h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0 f3 3v0 f2 4h0", {"In parallelo ogni lampadina ha la sua strada, e riceve tutta la spinta della pila.", "Se ne spegni una, l’altra continua a brillare.", "A casa le luci e le prese sono collegate così. La pila però si scarica più in fretta."}, "Spegni una luce sola."},
-    {"Conduce o no?", "p1 3h0 l1 1h0 o0 1v0 f0 1h0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"Nei conduttori la corrente passa bene: ferro, rame, alluminio, e un po’ anche la grafite della matita.", "Negli isolanti non passa: plastica, gomma, vetro, legno asciutto. Per questo i fili sono coperti di plastica.", "Anche il tuo corpo e l’acqua di casa conducono: ecco perché le prese sono pericolose."}, "Clicca l’oggetto per cambiarlo."},
+    {"Conduce o no?", "p1 3h0 l1 1h0 o0 1v0 f0 1h0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"Nei conduttori la corrente passa bene: ferro, rame, alluminio, e un po’ anche la mina della matita.", "Negli isolanti non passa: plastica, gomma, vetro, legno asciutto. Per questo i fili sono coperti di plastica.", "Anche il tuo corpo e l’acqua di casa conducono: ecco perché le prese sono pericolose."}, "Scegli un oggetto e provalo."},
     {"Corto circuito", "p1 3h0 l1 1h0 f0 1h0 f0 1v0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0 i1 2h0 f0 2h0 f2 2h0", {"Se un filo unisce le due punte della pila, la corrente passa quasi tutta di lì, perché è la strada più facile.", "La corrente diventa fortissima: fili e pila si scaldano, e possono bruciare.", "Non farlo mai con una pila vera! A casa, se succede, un interruttore di sicurezza toglie la corrente."}, "Qui è solo un gioco: chiudi l’interruttore."},
-    {"Il LED", "p0 3h0 p1 3h0 d1 1h0 f0 1h0 f0 1v0 f0 2v0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"Il LED non ha un filo che si scalda: la luce nasce dentro un minuscolo cristallo.", "Per questo resta quasi freddo e consuma molto meno di una lampadina a filo.", "La corrente può passare in un verso solo, quello della freccia."}, "Clicca il LED per girarlo."},
+    {"Il LED", "p0 3h0 p1 3h0 d1 1h0 f0 1h0 f0 1v0 f0 2v0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"Il LED non ha un filo che si scalda: la luce nasce dentro un minuscolo cristallo.", "Per questo resta quasi freddo e consuma molto meno di una lampadina a filo.", "La corrente può passare in un verso solo, quello della freccia."}, "Gira il LED con la freccia tonda."},
     {"Il motorino", "p1 3h0 m1 1h0 t0 1v0 f0 1h0 f0 2v0 f0 3h0 f2 1h0 f3 1v0 f3 2v0 f2 3h0", {"Quando la corrente passa in un filo arrotolato, il filo diventa una calamita.", "Nel motorino questa calamita spinge contro un’altra calamita, e l’asse gira.", "Ci sono motorini nel frullatore, nella lavatrice, nei treni e nelle auto elettriche."}, "Tieni premuto il pulsante."},
 };
 
-static SDL_Surface *part_pic[NKIND][8][4], *lamp_pic[5][2], *blade[8], *halo[6], *dot[2], *node_pic[2], *icon[10], *card_pic[4], *socket_pic, *warn_pic, *home[2], *back[2], *star[2], *base, *thumbs[8];
+static SDL_Surface *part_pic[NKIND][8][4], *lamp_pic[5][2], *blade[8], *halo[6], *dot[2], *node_pic[2], *icon[10], *card_pic[4], *socket_pic, *warn_pic, *turn_pic, *obj_pic[8], *mark_pic[2], *home[2], *back[2], *star[2], *base, *thumbs[8];
 static int mode = HOME, hover = -1, nitems, tool = WIRE, chal, page, fpage, won, from_page;
 static Item items[60];
-static Edge brd[NEDGE], undo[40][NEDGE];
-static int nundo;
+static Edge brd[NEDGE], undo[40][NEDGE], redo[40][NEDGE];
+static int nundo, nredo, tool_v;
+static Edge saved[NEDGE];                      /* the board as it was opened or saved: any difference is unsaved work */
+static int sel = -1, answer, tested, tool_rev;  /* the object being tried, 1 yes 2 no 0 not in a complete circuit; the tried ones; the next part is put turned */
 static char cur[128];                           /* the saved circuit that is on the board */
-/* the solved circuit */
-static double amp[NEDGE], drop_v[NEDGE], volt[NNODE], pile_amp;
-static int lit[NEDGE], shorted, burnt_now, n_on;
 /* pointer */
 static int mx, my, down, down_x, down_y, trail = -1, grab = -1, carry_on, held = -1, over = -1;
 static Edge carry;
+/* the solved circuit */
+static double amp[NEDGE], drop_v[NEDGE], volt[NNODE], pile_amp;
+static int lit[NEDGE], shorted, burnt_now, n_on;
 /* things that move */
 static SDL_Rect dirty[2 * NEDGE + 8];
 static int ndirty, frame;
 static double phase, spin_a;
 static SDL_AudioDeviceID dev;
 static int buzzing;
-static struct { char mark[8]; Edge lab[NEDGE]; Uint8 done[NCHAL], read[NPAGE], safe, pad; } keep = {.mark = "CIRC__1"};
+static struct { char mark[8]; Edge lab[NEDGE]; Uint8 done[NCHAL], read[NPAGE], safe, pad; char cur[128]; } keep = {.mark = "CIRC__1"};
 static int trace, times;
 static Uint32 d_n, d_sum, d_max, a_n, a_sum, a_max;
 
@@ -128,7 +134,8 @@ static void header(const char *title, const char *right)
 {
     put((mode == HOME ? home : back)[is_hover()], scr, 12, 2);
     add(K_BACK, 0, (SDL_Rect){20, 10, 118, 44});
-    if (mode != LAB) text(f28, title, 204, 14, WHITE, 0, 350); else text(f20, title, 204, 20, WHITE, 0, 212);
+    if (mode == PLAY) { char n[20]; snprintf(n, sizeof n, "Sfida %d", chal + 1); text(f18, n, 204, 10, WHITE, 0, 138); text(f15, title, 204, 34, LILAC, 0, 140); }
+    else if (mode == LAB) text(f18, title, 204, 21, WHITE, 0, 138); else text(f28, title, 204, 14, WHITE, 0, 350);
     if (right) text(f18, right, 780, 21, WHITE, 2, 0);
 }
 
@@ -164,6 +171,14 @@ static int edge_at(int x, int y)                /* the line nearest to the point
     }
     return b;
 }
+static SDL_Rect turn_at(int e)                  /* the round arrow beside a part that can be turned */
+{
+    int y = cy(e) - 30;
+    if (y < 78) y = cy(e) + 30;
+    return (SDL_Rect){cx(e) + 16, y - 15, 30, 30};
+}
+static int on_turn(int e, int x, int y) { SDL_Rect r; if (e < 0 || !TURNS(brd[e].kind)) return 0; r = turn_at(e); return SDL_PointInRect(&(SDL_Point){x, y}, &r); }
+static int spot(int x, int y) { return on_turn(over, x, y) ? over : edge_at(x, y); }
 static void read_plan(const char *p, Edge *to)
 {
     static const char K[] = " fplitmcdo";
@@ -265,6 +280,19 @@ static void work_out(void)                      /* after every change */
     sound();
 }
 
+/* does the object let the current through? Only a circuit that would be complete with a wire in its place can tell */
+static void try_object(void)
+{
+    Edge b[NEDGE];
+    answer = 0;
+    if (sel < 0 || brd[sel].kind != OGG) { sel = -1; return; }
+    memcpy(b, brd, sizeof b);
+    b[sel] = (Edge){WIRE, 0};
+    solve_board(b);
+    if (fabs(amp[sel]) > 1e-3) { answer = OOHM[brd[sel].v] ? 1 : 2; tested |= 1 << brd[sel].v; }
+    solve_board(brd);
+}
+
 /* ---------------------------------------------------------------- challenges: tried for every position of the switches */
 static int same(int kind, int *e) { int n = 0; for (int i = 0; i < NEDGE; i++) if (brd[i].kind == kind && n < 4) e[n++] = i; return n; }
 static int short_in(const Edge *b) { for (int e = 0; e < NEDGE; e++) if (b[e].kind == PILA && fabs(amp[e]) > 3.5) return 1; return 0; }
@@ -277,7 +305,7 @@ static int check(void)
     memcpy(b, brd, sizeof b);
     switch (chal) {
     case 0: return nl == 1 && lit[l[0]] > 0;
-    case 9: { int o[4], no = same(OGG, o); return nl == 1 && no == 1 && lit[l[0]] > 0 && fabs(amp[o[0]]) > .01; }     /* through the thing, not through a wire in its place */
+    case 9: { int o[4], no = same(OGG, o); return nl == 1 && no == 1 && lit[l[0]] > 0 && fabs(amp[o[0]]) > .01 && (tested & CONDUCT) == CONDUCT; }     /* through the thing, not through a wire in its place */
     case 1:
         if (nl != 1 || ns != 1 || !lit[l[0]]) return 0;
         b[s[0]].v = 0; solve_board(b); ok = !power(b, l[0]) && !short_in(b); break;
@@ -334,14 +362,29 @@ static void load_keep(void)
     file_name(p, sizeof p);
     FILE *f = fopen(p, "rb");
     if (!f) return;
-    if (fread(&k, sizeof k, 1, f) == 1 && !memcmp(k.mark, keep.mark, 8)) { clean(k.lab); keep = k; }
+    memset(&k, 0, sizeof k);
+    if (fread(&k, 1, sizeof k, f) >= offsetof(typeof(keep), cur) && !memcmp(k.mark, keep.mark, 8)) {
+        k.cur[sizeof k.cur - 1] = 0;
+        if (strchr(k.cur, '/')) *k.cur = 0;
+        clean(k.lab); keep = k; }
     fclose(f);
+}
+static int unsaved(void)                        /* opening a switch is not work */
+{
+    int any = carry_on, diff = carry_on;
+    for (int e = 0; e < NEDGE; e++) {
+        any |= brd[e].kind != NONE;
+        diff |= brd[e].kind != saved[e].kind || (brd[e].v != saved[e].v && brd[e].kind != INTER && brd[e].kind != TASTO && brd[e].kind != LUCE);
+    }
+    return any && diff;
 }
 static void store_keep(void)
 {
     char p[700], t[720];
-    if (mode == LAB) memcpy(keep.lab, brd, sizeof brd);
-    if (mode == LAB && carry_on && grab >= 0) keep.lab[grab] = carry;
+    if (mode == LAB) {                          /* the lab in the file is the hidden draft: only work that was not saved */
+        if (unsaved()) { memcpy(keep.lab, brd, sizeof brd); if (carry_on && grab >= 0) keep.lab[grab] = carry; snprintf(keep.cur, sizeof keep.cur, "%s", cur); }
+        else { memset(keep.lab, 0, sizeof keep.lab); *keep.cur = 0; }
+    }
     file_name(p, sizeof p);
     snprintf(t, sizeof t, "%s.tmp", p);
     FILE *f = fopen(t, "wb");
@@ -353,7 +396,7 @@ static int is_circuit(const char *n) { const char *x = strrchr(n, '.'); return *
 static void remember(void)
 {
     if (nundo == (int)SDL_arraysize(undo)) memmove(undo, undo + 1, sizeof undo - sizeof *undo), nundo--;
-    memcpy(undo[nundo++], brd, sizeof brd);
+    memcpy(undo[nundo++], brd, sizeof brd); nredo = 0;
 }
 static void thumb_page(void)
 {
@@ -492,7 +535,7 @@ static void live(int all)
             SDL_Rect r = {cx(over) - 39 + (up ? glass : 0), cy(over) - 39 - (up ? 0 : glass), 78, 78};
             for (int i = 0; i < 4; i++) { SDL_Rect q = i < 2 ? (SDL_Rect){r.x + 6, r.y + i * 75, 66, 3} : (SDL_Rect){r.x + (i - 2) * 75, r.y + 6, 3, 66}; box(scr, q, c); mark_dirty(q); }
         } else if (tool != WIRE && left_of(tool) > 0) {
-            Edge g = {(Uint8)tool, 0};
+            Edge g = {(Uint8)tool, (Uint8)(tool == OGG ? tool_v : tool_rev && TURNS(tool))};
             SDL_Surface *s = look(&g, up, 0);
             SDL_SetSurfaceAlphaMod(s, 130); centred(s, cx(over), cy(over)); SDL_SetSurfaceAlphaMod(s, 255);
             mark_dirty((SDL_Rect){cx(over) - 40, cy(over) - 40, 80, 80});
@@ -501,6 +544,7 @@ static void live(int all)
             box(scr, r, 0x2a86d0); mark_dirty(r);
         }
     }
+    if (over >= 0 && !down && TURNS(brd[over].kind) && tool != GOMMA) { SDL_Rect r = turn_at(over); put(turn_pic, scr, r.x, r.y); mark_dirty(r); }
     if (all) return;
     for (int i = 0; i < ndirty; i++) sent[n++] = dirty[i];
     if (n) SDL_UpdateWindowSurfaceRects(win, sent, n);
@@ -536,6 +580,28 @@ static const char *status(void)
     if (np > 1) return "Niente corrente: il giro è aperto, oppure le pile spingono l’una contro l’altra.";
     return "Niente corrente: il giro non è completo. Segui i fili con lo sguardo.";
 }
+static const char *object_words(void)
+{
+    static char s[120];
+    if (!answer) return mode == PLAY ? "Prima completa il giro." : "Completa il giro e lo scopri.";
+    if (mode == PLAY && chal == 9) { int n = 0; for (int i = 0; i < 4; i++) n += tested >> i & 1; snprintf(s, sizeof s, "%s: %s Trovati: %d di 4", ONAME[brd[sel].v], answer == 1 ? "sì!" : "no.", n); }
+    else snprintf(s, sizeof s, answer == 1 ? "%s: sì, passa!" : "%s: no, si ferma.", ONAME[brd[sel].v]);
+    return s;
+}
+static void draw_objects(int x, int y, int w)   /* the question, and the eight things to try */
+{
+    if (mode != PAGE) {
+        rbox(STRIP.x, STRIP.y, STRIP.w, STRIP.h, 18, PLUM);
+        text(f18, ASK, STRIP.x + 14, STRIP.y + 7, YELLOW, 0, 218);
+        text(f15, object_words(), STRIP.x + 14, STRIP.y + 33, answer == 1 ? (SDL_Color){140, 235, 165, 255} : answer ? (SDL_Color){255, 170, 182, 255} : WHITE, 0, 220);
+    }
+    for (int i = 0; i < 8; i++, x += w) {
+        rbox(x, y, w - 4, 46, 11, brd[sel].v == i ? SUN : is_hover() ? MAUVE : NIGHT);
+        put(obj_pic[i], scr, x + (w - 4 - 40) / 2, y + 3);
+        if (tested >> i & 1) put(mark_pic[OOHM[i] == 0], scr, x + w - 20, y + 30);
+        add(K_OBJ, i, (SDL_Rect){x, y, w - 4, 46});
+    }
+}
 static void draw_strip(void)
 {
     char s[200];
@@ -545,6 +611,7 @@ static void draw_strip(void)
         pill(STRIP.x + 468, STRIP.y + 10, 134, 40, chal + 1 < NCHAL ? "Avanti" : "Alle sfide", K_NEXT, 0, NIGHT, WHITE);
         return;
     }
+    if (sel >= 0 && !toast_end && !shorted) { draw_objects(STRIP.x + 236, STRIP.y + 7, 46); return; }
     if (toast_end) {                            /* messages go here, so that they never cover the circuit */
         rbox(STRIP.x, STRIP.y, STRIP.w, STRIP.h, 18, SUN);
         text(f18, toast, STRIP.x + STRIP.w / 2, STRIP.y + 19, DARK, 1, STRIP.w - 24);
@@ -555,32 +622,29 @@ static void draw_strip(void)
     if (over >= 0 && brd[over].kind > WIRE && mode == LAB) {
         const Edge *e = &brd[over];
         double v = e->kind == PILA || !ohm(e) ? 0 : fabs(drop_v[over]);
-        if (e->kind == OGG) snprintf(s, sizeof s, "Oggetto: %s. Cliccalo per cambiarlo.", ONAME[e->v & 7]);
+        if (e->kind == OGG) snprintf(s, sizeof s, "%s. Cliccalo, poi scegli che cosa provare.", ONAME[e->v & 7]);
         else if (lit[over] || (v > .05 && e->kind != INTER && e->kind != TASTO)) { snprintf(s, sizeof s, "%s: riceve %.1f volt, passano %.0f milliampere.", TNAME[e->kind], v, fabs(amp[over]) * 1000); comma(s); }
         else snprintf(s, sizeof s, "%s", TIP[e->kind]);
         top = s;
     }
-    if (mode == PLAY && over >= 0 && brd[over].kind == OGG && !lit[over]) { snprintf(s, sizeof s, "Ora c’è: %s. Clicca per cambiare.", ONAME[brd[over].v & 7]); low = s; }
+    if (mode == PLAY && over >= 0 && !lit[over] && TURNS(brd[over].kind)) low = "Per girarlo clicca la freccia tonda, oppure premi R.";
     int w;
     TTF_SizeUTF8(f16, top, &w, NULL);
     text(w > STRIP.w - 28 ? f15 : f16, top, STRIP.x + 16, STRIP.y + 9, YELLOW, 0, STRIP.w - 26);
     text(f15, low, STRIP.x + 16, STRIP.y + 33, WHITE, 0, STRIP.w - 26);
 }
+static void bar(int i, int kind, int on) { SDL_Rect r = barra_tasto(i, is_hover(), on); if (on) add(kind, 0, r); }
 static void draw_bench(void)
 {
     char s[40];
     box(scr, (SDL_Rect){0, 0, W, H}, NIGHT);
-    if (mode == PLAY) snprintf(s, sizeof s, "%d. %s", chal + 1, CHAL[chal].name);
-    header(mode == PLAY ? s : "Laboratorio", NULL);
-    if (mode == LAB) {
-        pill(424, 14, 86, 36, "Annulla", K_UNDO, 0, nundo ? 0xffffff : 0x9b86b4, DARK);
-        pill(518, 14, 86, 36, "Svuota", K_CLEAR, 0, 0xffffff, DARK);
-        pill(612, 14, 80, 36, "Apri", K_OPEN, 0, 0xffffff, DARK);
-        pill(700, 14, 88, 36, "Salva", K_SAVE, 0, SUN, DARK);
-    } else {
-        pill(564, 14, 96, 36, "Annulla", K_UNDO, 0, nundo ? 0xffffff : 0x9b86b4, DARK);
-        pill(668, 14, 120, 36, "Ricomincia", K_CLEAR, 0, 0xffffff, DARK);
-    }
+    char t[140];
+    snprintf(t, sizeof t, "%s", mode == PLAY ? CHAL[chal].name : *cur ? cur : "Laboratorio");
+    if (mode == LAB && *cur) nome_corto(t);
+    header(t, NULL);
+    bar(B_UNDO, K_UNDO, nundo); bar(B_REDO, K_REDO, nredo);
+    if (mode == LAB) { bar(B_NEW, K_CLEAR, 1); bar(B_OPEN, K_OPEN, 1); bar(B_SAVE, K_SAVE, 1); }
+    else pill(652, 10, 134, 44, "Ricomincia", K_CLEAR, 0, 0xffffff, DARK);
     int y = 62;
     for (int k = WIRE; k <= GOMMA; k++) {
         int have = k == GOMMA ? 99 : left_of(k);
@@ -650,7 +714,11 @@ static void draw_page(void)
     for (int i = 0; i < 3; i++) y = para(f16, PAGES[page].txt[i], 340, y, 428, 21, WHITE) + 8;
     rbox(332, 354, 440, 42, 16, shorted ? 0xa3263c : NIGHT);
     const char *tip = PAGES[page].tryit;
-    for (int e = 0; e < NEDGE; e++) if (brd[e].kind == OGG) { snprintf(tr, sizeof tr, "%s: %s Clicca per cambiare.", ONAME[brd[e].v & 7], n_on ? "conduce!" : "non conduce."); *tr = (char)SDL_toupper(*tr); tip = tr; }
+    if (sel >= 0) {
+        text(f18, ASK, 340, 274, YELLOW, 0, 0);
+        draw_objects(338, 300, 54);
+        if (answer) { snprintf(tr, sizeof tr, "%s Provane un altro.", object_words()); tip = tr; }
+    }
     text(f16, tip, 552, 364, YELLOW, 1, 428);
     if (page) pill(318, 418, 150, 46, "Prima", K_PAGE, -1, 0xffffff, DARK);
     pill(636, 418, 150, 46, page + 1 < NPAGE ? "Dopo" : "Fine", K_PAGE, 1, SUN, DARK);
@@ -688,7 +756,7 @@ static void draw_open(void)
         SDL_Color c = is_hover() ? DARK : WHITE;
         if (thumbs[i]) put(thumbs[i], scr, x + 114 - thumbs[i]->w / 2, y + 10);
         snprintf(s, sizeof s, "%s", works[fpage * 6 + i].name);
-        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        nome_corto(s);
         text(f15, s, x + 114, y + 128, c, 1, 210);
         add(K_FILE, i, (SDL_Rect){x, y, 228, 156});
     }
@@ -713,6 +781,7 @@ static void draw(void)
 static void changed(void)
 {
     work_out();
+    try_object();
     if (mode == PLAY && !won && check()) {
         won = 1; keep.done[chal] = 1; store_keep(); fatto_bene("circuiti", chal >= 6); suono(SU_WIN);
         if (trace) { printf("WON %d\n", chal); fflush(stdout); }
@@ -720,47 +789,90 @@ static void changed(void)
 }
 static void open_board(const char *plan)
 {
-    nundo = won = 0; over = trail = grab = held = -1; carry_on = down = 0; toast_end = 0;
+    nundo = nredo = won = 0; over = trail = grab = held = -1; carry_on = down = 0; toast_end = 0; sel = -1; tested = tool_rev = tool_v = 0;
     read_plan(plan, brd);
-    work_out();
+    if (mode != LAB) for (int e = 0; e < NEDGE; e++) if (brd[e].kind == OGG) sel = e;
+    work_out(); try_object();
 }
 static void open_page(int p) { page = p; mode = PAGE; open_board(PAGES[p].plan); if (!keep.read[p]) { keep.read[p] = 1; store_keep(); } }
 static void open_chal(int c) { chal = c; mode = PLAY; tool = WIRE; open_board(CHAL[c].plan); }
-static void open_lab(void) { mode = LAB; open_board(""); memcpy(brd, keep.lab, sizeof brd); work_out(); }
+static void open_lab(void)
+{
+    mode = LAB; open_board("");
+    memset(saved, 0, sizeof saved);
+    memcpy(brd, keep.lab, sizeof brd); snprintf(cur, sizeof cur, "%s", keep.cur);
+    work_out();
+    if (unsaved()) say("Ecco il circuito che avevi lasciato.");
+}
 static void let_go(void)                        /* a held button comes up, a part in hand goes back */
 {
     if (held >= 0) { if (brd[held].kind == TASTO) brd[held].v = 0; held = -1; }
     if (carry_on && grab >= 0) brd[grab] = carry;
     carry_on = down = 0; grab = trail = -1;
 }
-static int save(void)
+static SDL_Surface *board_picture(void)         /* the board as it is, nothing chosen */
 {
-    char n[128];
     SDL_Surface *b;
-    snprintf(n, sizeof n, "%s", cur);
-    if (!*n) free_name(n, sizeof n, "Circuito", "png");
-    hover = over = -1; toast_end = 0; let_go(); changed(); draw();
-    if (!(b = SDL_CreateRGBSurfaceWithFormat(0, BOARD.w, BOARD.h, 32, SDL_PIXELFORMAT_ARGB8888))) return 0;
+    hover = over = sel = -1; toast_end = 0; let_go(); changed(); draw();
+    if (!(b = SDL_CreateRGBSurfaceWithFormat(0, BOARD.w, BOARD.h, 32, SDL_PIXELFORMAT_ARGB8888))) return NULL;
     SDL_SetSurfaceBlendMode(scr, SDL_BLENDMODE_NONE);
     box(b, (SDL_Rect){0, 0, b->w, b->h}, DEEP);
     SDL_BlitSurface(scr, &BOARD, b, NULL);
+    return b;
+}
+static int save(void)
+{
+    char n[128];
+    snprintf(n, sizeof n, "%s", cur);
+    if (!*n) free_name(n, sizeof n, "Circuito", "png");
+    SDL_Surface *b = board_picture();
+    if (!b) return 0;
     int ok = save_work(b, n, brd, sizeof brd, MARK);
     SDL_FreeSurface(b);
-    if (ok) snprintf(cur, sizeof cur, "%s", n);
+    if (ok) { snprintf(cur, sizeof cur, "%s", n); memcpy(saved, brd, sizeof saved); }
     store_keep();
     return ok;
+}
+static int may_go(void)                         /* before the board is left or replaced: 1 = go on */
+{
+    let_go(); changed();
+    if (!unsaved()) return 1;
+    quiet();
+    switch (chiedi_salva(NULL)) {
+    case SALVA: if (save()) return 1; say(FULL); return 0;
+    case BUTTA: return 1;
+    default: work_out(); return 0;
+    }
+}
+static void empty_lab(void) { memset(brd, 0, sizeof brd); memset(saved, 0, sizeof saved); *cur = 0; nundo = nredo = 0; sel = -1; work_out(); }
+static void turn(int e, int step)               /* the round arrow, the wheel, R */
+{
+    if (carry_on) { if (TURNS(carry.kind)) carry.v ^= 1; return; }
+    if (e >= 0 && TURNS(brd[e].kind)) { remember(); brd[e].v ^= 1; won = 0; changed(); }
+    else if (e >= 0 && brd[e].kind == OGG) { remember(); sel = e; brd[e].v = (Uint8)((brd[e].v + step) & 7); won = 0; changed(); }
+    else if (e >= 0 && brd[e].kind > WIRE) say("Per metterlo in piedi, trascinalo tra due puntini in verticale.");
+    else if (TURNS(tool)) tool_rev ^= 1;
+}
+static void step_back(Edge (*from)[NEDGE], int *nf, Edge (*to)[NEDGE], int *nt)
+{
+    if (!*nf) return;
+    let_go();
+    memcpy(to[(*nt)++], brd, sizeof brd); memcpy(brd, from[--*nf], sizeof brd);
+    for (int e = 0; e < NEDGE; e++) if (brd[e].kind == TASTO) brd[e].v = 0;
+    if (sel >= 0 && brd[sel].kind != OGG) sel = -1;
+    won = 0; changed();
 }
 /* returns 0 to leave the app */
 static int press(int kind, int arg)
 {
-    char s[90];
+    char s[190];
     hover = over = -1;
     switch (kind) {
     case K_BACK:
-        let_go(); quiet(); toast_end = 0;
-        if (mode == LAB) store_keep();
+        if (mode == LAB) { if (!may_go()) break; empty_lab(); store_keep(); }
+        let_go(); quiet(); toast_end = 0; sel = -1;
         if (mode == HOME) return 0;
-        if (mode == OPEN) { mode = LAB; work_out(); break; }
+        if (mode == OPEN) { mode = LAB; over = -1; work_out(); break; }
         mode = mode == PLAY ? LIST : HOME;
         break;
     case K_CARD:
@@ -771,23 +883,32 @@ static int press(int kind, int arg)
         else { mode = SAFE; from_page = 0; }
         break;
     case K_OK: if (!keep.safe) { keep.safe = 1; store_keep(); } if (from_page) open_lab(); else mode = HOME; from_page = 0; break;
-    case K_TOOL: tool = arg; break;
-    case K_UNDO: if (nundo) { let_go(); memcpy(brd, undo[--nundo], sizeof brd); for (int e = 0; e < NEDGE; e++) if (brd[e].kind == TASTO) brd[e].v = 0; won = 0; changed(); } break;
+    case K_TOOL: tool = arg; sel = -1; tool_rev = tool_v = 0; break;
+    case K_OBJ: if (sel >= 0) { if (mode == LAB || mode == PLAY) remember(); brd[sel].v = (Uint8)arg; won = 0; changed(); } break;
+    case K_UNDO: step_back(undo, &nundo, redo, &nredo); break;
+    case K_REDO: step_back(redo, &nredo, undo, &nundo); break;
     case K_CLEAR:
+        if (mode == LAB) { if (may_go()) { empty_lab(); store_keep(); } break; }
         let_go(); remember(); won = 0;
-        if (mode == PLAY) read_plan(CHAL[chal].plan, brd); else { memset(brd, 0, sizeof brd); *cur = 0; }
-        changed(); break;
+        read_plan(CHAL[chal].plan, brd);
+        if (chal == 9) tested = 0;
+        for (int e = 0; e < NEDGE; e++) if (brd[e].kind == OGG) sel = e;
+        changed();
+        break;
     case K_SAVE:
         if (!count(WIRE) && !count(PILA)) { say("Prima costruisci qualcosa!"); break; }
         if (!save()) { say(FULL); break; }
-        snprintf(s, sizeof s, "Salvato: %.*s", SDL_min(70, (int)strcspn(cur, ".")), cur); say(s); break;
+        { char t[128]; snprintf(t, sizeof t, "%s", cur); nome_corto(t); snprintf(s, sizeof s, "Salvato in I miei lavori: %s", t); say(s); } break;
     case K_OPEN: let_go(); store_keep(); quiet(); load_works(is_circuit); fpage = 0; thumb_page(); toast_end = 0; mode = OPEN; break;
     case K_MORE: fpage += arg; thumb_page(); break;
     case K_FILE: {
         Edge b[NEDGE];
-        const char *n = works[fpage * 6 + arg].name;
+        char n[128];
+        snprintf(n, sizeof n, "%s", works[fpage * 6 + arg].name);
         if (!work_data(n, b, sizeof b, MARK)) { say("Non riesco ad aprire questo circuito."); break; }
-        clean(b); mode = LAB; remember(); memcpy(brd, b, sizeof brd); snprintf(cur, sizeof cur, "%s", n); work_out(); break; }
+        clean(b); mode = LAB;
+        if (!may_go()) break;
+        nundo = nredo = 0; sel = -1; toast_end = 0; memcpy(brd, b, sizeof brd); memcpy(saved, b, sizeof saved); snprintf(cur, sizeof cur, "%s", n); work_out(); store_keep(); break; }
     case K_CHAL: open_chal(arg); break;
     case K_NEXT: quiet(); if (chal + 1 < NCHAL) open_chal(chal + 1); else mode = LIST; break;
     case K_PAGE: quiet(); if (page + arg >= NPAGE) mode = HOME; else if (page + arg >= 0) open_page(page + arg); break;
@@ -799,7 +920,7 @@ static int operate(int e)                       /* a click on a part */
     switch (brd[e].kind) {
     case PILA: case VENTO: case LED: remember(); brd[e].v ^= 1; break;
     case INTER: brd[e].v ^= 1; break;
-    case OGG: brd[e].v = (brd[e].v + 1) & 7; break;
+    case OGG: sel = e; try_object(); return 1;       /* the things to try show up below */
     case LUCE: if (!brd[e].v) return 0; brd[e].v = 0; break;
     default: return 0;
     }
@@ -817,9 +938,11 @@ static void wire_to(int n)                      /* from the last dot to this one
 }
 static int board_down(int x, int y)
 {
-    int e = edge_at(x, y), n = node_at(x, y, 20);
+    int e = spot(x, y), n = node_at(x, y, 20), arrow = on_turn(over, x, y);
     if (mode != PAGE && !SDL_PointInRect(&(SDL_Point){x, y}, &BOARD)) return 0;
     down = 1; down_x = x; down_y = y; grab = trail = -1;
+    if (arrow && tool != GOMMA) { down = 0; turn(e, 1); if (mode == PAGE) nundo = nredo = 0; return 1; }
+    if (mode != PAGE) sel = -1;
     if (mode == PAGE) {
         if (e < 0 || e % (e < FLAT ? NX - 1 : NX) > 3) { down = 0; return 0; }
         if (brd[e].kind == TASTO) { brd[e].v = 1; held = e; changed(); } else operate(e);
@@ -831,7 +954,7 @@ static int board_down(int x, int y)
         remember(); brd[e] = (Edge){0, 0}; won = 0; changed();
         return 1;
     }
-    if (tool == WIRE && n >= 0) { remember(); trail = n; return 1; }
+    if (tool == WIRE && n >= 0 && !(e >= 0 && brd[e].kind > WIRE && node_at(x, y, 12) < 0)) { remember(); trail = n; return 1; }
     if (e < 0) return 0;
     if (brd[e].kind > WIRE) {
         grab = e;
@@ -845,7 +968,8 @@ static int board_down(int x, int y)
         return 1;
     }
     if (left_of(tool) <= 0) { say("Questo pezzo è finito: usa quelli che hai."); return 1; }
-    remember(); brd[e] = (Edge){(Uint8)tool, 0}; won = 0; changed();
+    remember(); brd[e] = (Edge){(Uint8)tool, (Uint8)(tool == OGG ? tool_v : tool_rev && TURNS(tool))}; won = 0; if (tool == OGG) sel = e;
+    changed();
     return 1;
 }
 static int board_move(int x, int y)             /* 1 = draw all again */
@@ -881,22 +1005,84 @@ static int board_up(int x, int y)
     down = 0; grab = trail = -1;
     return again;
 }
-static void take_away(int e) { if (e >= 0 && brd[e].kind) { remember(); brd[e] = (Edge){0, 0}; won = 0; changed(); } }
+static void take_away(int e) { if (e >= 0 && brd[e].kind) { remember(); brd[e] = (Edge){0, 0}; if (sel == e) sel = -1; won = 0; changed(); } }
+/* copy and paste: a part of the circuit, or (nothing under the pointer) the picture of the whole circuit */
+#define COPIED "EEECIRc1"
+static void in_hand(Edge c) { tool = c.kind; tool_rev = TURNS(c.kind) && c.v; tool_v = c.kind == OGG ? c.v & 7 : 0; sel = -1; say("Clicca tra due puntini per metterlo."); }
+static void copy(int e, int away)
+{
+    if (e >= 0 && brd[e].kind) {
+        Edge c = brd[e];
+        SDL_Surface *s = c.kind == WIRE ? icon[WIRE - 1] : look(&c, 0, 0);
+        if (c.kind == TASTO || c.kind == INTER || c.kind == LUCE) c.v = 0;
+        if (!appunti_metti(s, &c, sizeof c, COPIED)) { say(FULL); return; }
+        if (away) take_away(e);
+        say(away ? "Tagliato. Ctrl + V lo rimette." : "Copiato. Ctrl + V lo mette dove vuoi.");
+    } else if (!away) {
+        SDL_Surface *b = board_picture();
+        say(b && appunti_metti(b, NULL, 0, NULL) ? "Copiata l’immagine del circuito: puoi incollarla in Disegno o Fumetti." : FULL);
+        SDL_FreeSurface(b);
+    }
+}
+static void paste(int e)
+{
+    Edge c;
+    if (!appunti_miei(&c, sizeof c, COPIED) || c.kind < WIRE || c.kind >= NKIND) { say(appunti_c_e(NULL) ? "Qui si incollano solo i pezzi dei circuiti." : "Prima copia un pezzo con Ctrl + C."); return; }
+    if (c.kind == OGG) c.v &= 7; else c.v = TURNS(c.kind) && c.v;
+    if (left_of(c.kind) <= 0) { say("Questo pezzo è finito: usa quelli che hai."); return; }
+    if (e >= 0 && brd[e].kind == NONE) { remember(); brd[e] = c; won = 0; if (c.kind == OGG) sel = e; changed(); }
+    else in_hand(c);
+}
+static void another(int e)                      /* one more of the same */
+{
+    if (e < 0 || !brd[e].kind) return;
+    Edge c = brd[e];
+    if (!TURNS(c.kind) && c.kind != OGG) c.v = 0;
+    if (left_of(c.kind) <= 0) say("Questo pezzo è finito: usa quelli che hai."); else in_hand(c);
+}
+static void menu(int x, int y)
+{
+    int e = edge_at(x, y), part = e >= 0 && brd[e].kind;
+    toast_end = 0; hover = -1; over = e; draw();
+    const Voce v[] = {{IC_COPIA, part ? "Copia" : "Copia il circuito", "Ctrl C", 1}, {IC_TAGLIA, "Taglia", "Ctrl X", part}, {IC_INCOLLA, "Incolla", "Ctrl V", appunti_c_e(COPIED)}, {IC_UGUALE, "Fanne uno uguale", "Ctrl D", part}, {IC_GIRA, "Gira", "R", part && TURNS(brd[e].kind)}, {IC_TOGLI, "Togli", "Canc", part}};
+    switch (menu_destro(x, y, v, 6)) {
+    case 0: copy(e, 0); break;
+    case 1: copy(e, 1); break;
+    case 2: paste(e); break;
+    case 3: another(e); break;
+    case 4: turn(e, 1); break;
+    case 5: take_away(e); break;
+    }
+}
+static void next_tool(int d) { int t = tool; do t = t + d < WIRE ? GOMMA : t + d > GOMMA ? WIRE : t + d; while (mode == PLAY && t < GOMMA && !CHAL[chal].have[t]); press(K_TOOL, t); }
 static int key(SDL_KeyboardEvent *k)
 {
     SDL_Keycode s = k->keysym.sym;
-    if (kit_key(k) || k->repeat || down) return 1;
+    if (kit_key(k) || k->repeat) return 1;
+    if (carry_on && s == SDLK_r) { turn(-1, 1); draw(); return 1; }
+    if (down) return 1;
     int n = s >= SDLK_1 && s <= SDLK_9 ? s - SDLK_0 : s == SDLK_0 ? 10 : 0, enter = s == SDLK_RETURN || s == SDLK_KP_ENTER;
     if (s == SDLK_ESCAPE) { if (!press(K_BACK, 0)) return 0; }
     else if (mode == LAB || mode == PLAY) {
-        if (n && (mode == LAB || n == GOMMA || CHAL[chal].have[n])) press(K_TOOL, n);
-        else if (s == SDLK_z && k->keysym.mod & KMOD_CTRL) press(K_UNDO, 0);
-        else if (s == SDLK_s && k->keysym.mod & KMOD_CTRL && mode == LAB) press(K_SAVE, 0);
+        if (k->keysym.mod & KMOD_CTRL) {
+            if (s == SDLK_z) press(k->keysym.mod & KMOD_SHIFT ? K_REDO : K_UNDO, 0);
+            else if (s == SDLK_y) press(K_REDO, 0);
+            else if (s == SDLK_c) copy(over, 0);
+            else if (s == SDLK_x) copy(over, 1);
+            else if (s == SDLK_v) paste(over);
+            else if (s == SDLK_d) another(over);
+            else if (mode == LAB && s == SDLK_s) press(K_SAVE, 0);
+            else if (mode == LAB && s == SDLK_o) press(K_OPEN, 0);
+            else if (mode == LAB && s == SDLK_n) press(K_CLEAR, 0);
+            else return 1;
+        } else if (n && (mode == LAB || n == GOMMA || CHAL[chal].have[n])) press(K_TOOL, n);
         else if ((s == SDLK_DELETE || s == SDLK_BACKSPACE) && over >= 0) take_away(over);
         else if (s == SDLK_SPACE && over >= 0) operate(over);
+        else if (s == SDLK_r) turn(over, 1);
         else if (enter && won) press(K_NEXT, 0);
         else return 1;
-    } else if (mode == PAGE && (s == SDLK_RIGHT || s == SDLK_LEFT || enter)) { if (s == SDLK_LEFT && !page) return 1; press(K_PAGE, s == SDLK_LEFT ? -1 : 1); }
+    } else if (mode == PAGE && s == SDLK_r) { turn(over, 1); nundo = nredo = 0; }
+    else if (mode == PAGE && (s == SDLK_RIGHT || s == SDLK_LEFT || enter)) { if (s == SDLK_LEFT && !page) return 1; press(K_PAGE, s == SDLK_LEFT ? -1 : 1); }
     else if (mode == SAFE && enter) press(K_OK, 0);
     else if (mode == HOME && n >= 1 && n <= 4) press(K_CARD, n - 1);
     else return 1;
@@ -915,42 +1101,8 @@ static SDL_Surface *art(const char *f, int a, int b)
     snprintf(n, sizeof n, "circuiti_%s", s);
     return pic(n);
 }
-#ifdef TEST
-#include "test.h"
-#endif
-
-/* ---------------------------------------------------------------- the "?" */
-static void help_tips(void)
+static void load_art(void)
 {
-    if (mode == HOME) {
-        aiuto_say("Un laboratorio per costruire circuiti veri, senza pericolo.");
-        aiuto_item(K_CARD, 0, "Nel laboratorio provi quello che vuoi.");
-        aiuto_item(K_CARD, 1, "Dodici sfide, dalla prima lampadina a circuiti più difficili.");
-        aiuto_item(K_CARD, 2, "Qui è spiegato come funziona la corrente.");
-        aiuto_item(K_CARD, 3, "Leggi questa pagina: la corrente di casa è pericolosa.");
-    } else if (mode == LAB || mode == PLAY) {
-        aiuto_say(mode == PLAY ? "Leggi che cosa devi ottenere nella riga in basso, poi costruisci il circuito." : "La corrente gira solo se il giro è completo: dalla pila, attraverso i fili, e di nuovo alla pila.");
-        aiuto_item(K_TOOL, -1, "Scegli un pezzo: filo, pila, lampadina… Se c’è un numero, è quanti ne hai.");
-        aiuto_area(BOARD.x, BOARD.y, BOARD.w, BOARD.h, "Poi trascina da un punto a quello vicino. I fili puoi disegnarli tutti di seguito.");
-        aiuto_area(STRIP.x, STRIP.y, STRIP.w, STRIP.h, "Qui leggi che cosa succede. Passa sopra un pezzo per vedere quanta corrente riceve.");
-        aiuto_item(K_UNDO, -1, "Annulla l’ultima cosa fatta.");
-        aiuto_item(K_SAVE, -1, "Salva il circuito. Lo ritrovi con Apri.");
-        aiuto_item(K_NEXT, -1, "Riuscita! Passa alla prossima sfida.");
-    } else if (mode == LIST) aiuto_item(K_CHAL, -1, "Puoi scegliere la sfida che vuoi. Ogni sfida insegna una cosa nuova.");
-    else if (mode == PAGE) aiuto_item(K_PAGE, -1, "Otto pagine corte. Vai avanti e indietro da qui.");
-    else if (mode == SAFE) aiuto_say("Le pile sono sicure, le prese no. Queste regole valgono per tutti, anche per i grandi.");
-    else aiuto_item(K_FILE, -1, "Questi sono i circuiti che hai salvato. Clicca per aprirne uno.");
-    if (!aiuto_n) aiuto_say("Qui troverai i circuiti che salvi.");
-}
-
-int main(void)
-{
-#ifdef TEST
-    return self_test();
-#endif
-    kit_start("Circuiti");
-    aiuto_tell = help_tips;
-    trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     for (int r = 0; r < 4; r++) {
         part_pic[PILA][0][r] = art("pila_%d", r, 0); part_pic[VENTO][0][r] = art("fan_%d", r, 0);
         for (int i = 0; i < 2; i++) part_pic[LED][i][r] = art("led%d_%d", i, r);
@@ -965,16 +1117,91 @@ int main(void)
     for (int i = 0; i < 10; i++) icon[i] = art("i%d", i, 0);
     for (int i = 0; i < 4; i++) card_pic[i] = art("m%d", i, 0);
     dot[0] = art("punto", 0, 0); dot[1] = art("punto_r", 0, 0); node_pic[0] = art("nodo", 0, 0); node_pic[1] = art("nodo_f", 0, 0);
+    turn_pic = art("gira", 0, 0); mark_pic[0] = art("si", 0, 0); mark_pic[1] = art("no", 0, 0);
+    for (int i = 0; i < 8; i++) obj_pic[i] = art("cosa%d", i, 0);
     socket_pic = art("presa", 0, 0); warn_pic = art("attento", 0, 0);
     home[0] = pic("b_esci"); home[1] = pic("b_esci_f"); back[0] = pic("b_indietro"); back[1] = pic("b_indietro_f");
     for (int i = 0; i < 2; i++) { SDL_Surface *s = pic(i ? "sistema_stella1" : "sistema_stella0"); star[i] = smaller(s, 42, 42); SDL_FreeSurface(s); }
     base = SDL_ConvertSurface(scr, scr->format, 0);
-    if (!base) { fprintf(stderr, "no memory\n"); return 1; }
+    if (!base) { fprintf(stderr, "no memory\n"); exit(1); }
     SDL_SetSurfaceBlendMode(base, SDL_BLENDMODE_NONE);
+}
+#if defined TEST || defined SHOTS
+#include "test.h"
+#endif
+
+/* ---------------------------------------------------------------- the "?" */
+static void help_tips(void)
+{
+    if (mode == HOME) {
+        aiuto_example("circuiti_es0 circuiti_es1 circuiti_es2", "Qui costruisci circuiti: luci, ventilatori e campanelli che funzionano davvero. E senza pericolo!");
+        aiuto_item(K_CARD, 1, "Se è la prima volta, comincia da qui: la sfida 1 è facile, poi crescono piano piano.");
+        aiuto_item(K_CARD, 0, "Nel laboratorio costruisci quello che vuoi.");
+        aiuto_item(K_CARD, 2, "Qui scopri come funziona la corrente, con circuiti da provare.");
+        aiuto_item(K_CARD, 3, "Leggi questa pagina: la corrente di casa è pericolosa.");
+        aiuto_key("Clic", "apre una parte"); aiuto_key("1 - 4", "apre una parte");
+    } else if (mode == LAB || mode == PLAY) {
+        aiuto_first(mode == LAB ? "laboratorio" : "sfida");
+        if (mode == PLAY) aiuto_area(STRIP.x, STRIP.y, STRIP.w, STRIP.h, "In giallo c’è che cosa devi ottenere, sotto che cosa succede adesso.");
+        else aiuto_say("La corrente gira solo se il giro è completo: dalla pila, attraverso i fili, e di nuovo alla pila.");
+        aiuto_item(K_TOOL, -1, mode == LAB ? "Prima scegli un pezzo qui." : "Prima scegli un pezzo qui. Il numero dice quanti ne hai ancora.");
+        aiuto_area(BOARD.x, BOARD.y, BOARD.w, BOARD.h, "Filo|trascina da un puntino all’altro\nAltri pezzi|clicca tra due puntini\nSposta|trascina il pezzo\nButta|trascinalo fuori da qui");
+        aiuto_example("circuiti_girare", "Pila, ventilatore e LED hanno due punte diverse. Vai sul pezzo e clicca la freccia tonda: si gira.");
+        if (mode == LAB) aiuto_area(STRIP.x, STRIP.y, STRIP.w, STRIP.h, "Qui leggi che cosa succede. Vai con il mouse su un pezzo per sapere quanta corrente riceve.");
+        aiuto_item(K_SAVE, -1, "Ricordati di salvare! Il circuito va in I miei lavori, e lo riapri con Apri.");
+        aiuto_item(K_NEXT, -1, "Riuscita! Passa alla prossima sfida.");
+        aiuto_key("Clic", "mette, gira o accende"); aiuto_key("Trascina", "fili, o sposta un pezzo");
+        aiuto_key("Tasto destro", "apre il menu del pezzo"); aiuto_key("Rotella", "cambia il pezzo scelto"); aiuto_key("R", "gira il pezzo"); aiuto_key("Spazio", "usa il pezzo"); aiuto_key("Canc", "toglie il pezzo");
+        aiuto_key("1 - 9", "sceglie un pezzo"); aiuto_key("0", "sceglie la gomma");
+        aiuto_key("Ctrl + C", "copia il pezzo"); aiuto_key("Ctrl + X", "taglia il pezzo"); aiuto_key("Ctrl + V", "incolla"); aiuto_key("Ctrl + D", "ne prende uno uguale");
+        aiuto_key("Ctrl + Z", "annulla"); aiuto_key("Ctrl + Y", "rifà");
+        if (mode == LAB) { aiuto_key("Ctrl + S", "salva"); aiuto_key("Ctrl + N", "circuito nuovo"); aiuto_key("Ctrl + O", "apre un circuito"); } else if (won) aiuto_key("Invio", "prossima sfida");
+    } else if (mode == LIST) aiuto_item(K_CHAL, -1, "Scegli la sfida che vuoi: ognuna insegna una cosa nuova. La stella dice che l’hai risolta.");
+    else if (mode == PAGE) {
+        aiuto_first("scopri");
+        aiuto_area(14, 66, 292, 400, "Questo circuito funziona: provalo! Il testo a destra ti dice che cosa cliccare.");
+        aiuto_item(K_PAGE, -1, "Otto pagine corte. Vai avanti e indietro da qui.");
+        aiuto_key("Clic", "usa un pezzo del circuito"); aiuto_key("R", "gira il pezzo"); aiuto_key("Rotella", "cambia pagina"); aiuto_key("Frecce", "cambiano pagina"); aiuto_key("Invio", "pagina dopo");
+    } else if (mode == SAFE) { aiuto_say("Le pile sono sicure, le prese no. Queste regole valgono per tutti, anche per i grandi."); aiuto_key("Invio", "ho capito"); }
+    else aiuto_item(K_FILE, -1, "Questi sono i circuiti che hai salvato. Clicca per aprirne uno.");
+    if (!aiuto_n) aiuto_say("Qui troverai i circuiti che salvi.");
+}
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    static const char *const SAY[GOMMA + 1] = {"", "Trascina da un puntino all’altro", "Dà la spinta alla corrente", "Fa luce quando passa la corrente", "Un clic apre o chiude il giro", "Chiude il giro finché lo tieni premuto", "Gira quando passa la corrente", "Suona quando passa la corrente", "Fa luce, ma solo da un verso", "Una cosa da provare: conduce o no?", "Toglie il pezzo che clicchi"};
+    static char key_[4];
+    int i = at(x, y);
+    if (i < 0) return 0;
+    Item t = items[i];
+    switch (t.kind) {
+    case K_BACK: return card_barra(t.r, mode == HOME ? "Esci" : "Indietro", NULL);
+    case K_UNDO: return card_barra(t.r, "Annulla", NULL);
+    case K_REDO: return card_barra(t.r, "Rifai", NULL);
+    case K_OPEN: return card_barra(t.r, "Apri", "Riprende un circuito salvato");
+    case K_SAVE: return card_barra(t.r, "Salva", NULL);
+    case K_CLEAR: if (mode == LAB) return card_barra(t.r, "Nuovo", "Un circuito vuoto"); aiuto_card(t.r, NULL, "Ricomincia", "Rimette la sfida come all’inizio", NULL); return 1;
+    case K_TOOL: snprintf(key_, sizeof key_, "%d", t.arg == GOMMA ? 0 : t.arg); aiuto_card(t.r, NULL, TNAME[t.arg], SAY[t.arg], key_); return 1;
+    }
+    return 0;
+}
+
+int main(void)
+{
+#ifdef TEST
+    return self_test();
+#endif
+    kit_start("Circuiti");
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
+    trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
+    load_art();
+#ifdef SHOTS
+    return shots();
+#endif
     load_keep();
     printf("circuiti ready after %u ms\n", SDL_GetTicks()); fflush(stdout);
     draw();
-    Uint32 last = SDL_GetTicks();
+    Uint32 last = SDL_GetTicks(), stored = last;
     for (;;) {
         SDL_Event ev;
         int again = 0, moved = 0;
@@ -990,18 +1217,26 @@ int main(void)
             case SDL_MOUSEMOTION: {
                 mx = ev.motion.x; my = ev.motion.y;
                 if (down) { if (board_move(mx, my)) again = 1; moved |= carry_on; break; }
-                int h = at(mx, my), o = h < 0 && with_board() && (mode == PAGE || SDL_PointInRect(&(SDL_Point){mx, my}, &BOARD)) ? edge_at(mx, my) : -1;
+                int h = at(mx, my), o = h < 0 && with_board() && (mode == PAGE || SDL_PointInRect(&(SDL_Point){mx, my}, &BOARD)) ? spot(mx, my) : -1;
                 if (h != hover) { hover = h; again = 1; }
                 if (o != over) {
                     int t = (o >= 0 && brd[o].kind > WIRE) || (over >= 0 && brd[over].kind > WIRE);
                     over = o; if (t && mode != PAGE) again = 1; else moved = 1;
                 }
                 break; }
+            case SDL_MOUSEWHEEL: {              /* a touchpad sends many of these */
+                static Uint32 lastw;
+                if (!ev.wheel.y || (!with_board() && mode != OPEN) || down || SDL_GetTicks() - lastw < 180) break;
+                int d = ev.wheel.y > 0 ? -1 : 1;
+                lastw = SDL_GetTicks(); again = 1;
+                if (mode == OPEN) { if (fpage + d >= 0 && (fpage + d) * 6 < nworks) press(K_MORE, d); }
+                else if (mode != PAGE) next_tool(d); else if (page + d >= 0 && page + d < NPAGE) press(K_PAGE, d);
+                break; }
             case SDL_MOUSEBUTTONUP: if (ev.button.button == SDL_BUTTON_LEFT && board_up(ev.button.x, ev.button.y)) again = 1; break;
             case SDL_MOUSEBUTTONDOWN: {
                 mx = ev.button.x; my = ev.button.y;
                 if (down) break;
-                if (ev.button.button == SDL_BUTTON_RIGHT && (mode == LAB || mode == PLAY) && SDL_PointInRect(&(SDL_Point){mx, my}, &BOARD)) { take_away(edge_at(mx, my)); again = 1; break; }
+                if (ev.button.button == SDL_BUTTON_RIGHT && (mode == LAB || mode == PLAY) && SDL_PointInRect(&(SDL_Point){mx, my}, &BOARD)) { menu(mx, my); again = 1; break; }
                 if (ev.button.button != SDL_BUTTON_LEFT) break;
                 int i = at(mx, my);
                 if (i >= 0) { if (!press(items[i].kind, items[i].arg)) return 0; draw(); hover = at(mx, my); again = 1; }
@@ -1011,6 +1246,7 @@ int main(void)
         Uint32 now = SDL_GetTicks();
         if (toast_end && now > toast_end) { toast_end = 0; again = 1; }
         feed();
+        if (mode == LAB && !down && now - stored > 8000) { stored = now; if (memcmp(keep.lab, brd, sizeof brd) && (unsaved() || *keep.cur)) store_keep(); }
         if (again) draw();
         if (moved || (moving() && now - last >= 60)) {
             if (now - last >= 60) { double dt = SDL_min(200, now - last) / 1000.0; phase = fmod(phase + dt * 1.1, 1000); spin_a = fmod(spin_a + dt * 14, 8000); last = now; frame++; }

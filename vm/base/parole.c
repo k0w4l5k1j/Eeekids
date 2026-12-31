@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define NT 8                                    /* themes; the ninth choice is all of them */
 #define MAXW 30
@@ -617,41 +618,67 @@ static int in_grid(int px, int py, int *x, int *y)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_BACK: return card_barra(r, mode == MENU ? "Esci" : "Indietro", mode == MENU ? NULL : "La partita resta com’è");
+    case K_HELP: aiuto_card(r, NULL, "Aiuto", "Un indizio, o una lettera", NULL); return 1;
+    case K_SKIP: aiuto_card(r, NULL, "Salta", "Passa a un’altra parola", NULL); return 1;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Tre giochi con le parole italiane.");
-        aiuto_item(K_GAME, -1, "Scegli il gioco: indovinare una parola, rimettere in ordine le lettere o cercare parole nascoste.");
+        aiuto_example("esempio_parole", "Tre giochi con le parole italiane.");
+        aiuto_item(K_GAME, -1, "Scegli il gioco:\n@ic_scudo Parola segreta|la indovini dai colori\n@ic_gira Lettere mischiate|le rimetti in ordine\n@ic_lente Caccia alle parole|le trovi nella griglia");
         aiuto_item(K_LEVEL, -1, "Più è difficile, più le parole sono lunghe. In Esperto sono rare, e impari che cosa vogliono dire.");
         aiuto_item(K_THEME, -1, "Scegli di che cosa parlano le parole. Tutte mescola gli argomenti.");
         aiuto_item(K_GOON, -1, "Riprende la partita lasciata a metà.");
         aiuto_item(K_START, -1, "Comincia una partita nuova.");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Destra, sinistra", "cambiano gioco");
+        aiuto_key("Su, giù", "cambiano livello");
+        aiuto_key("Invio", "comincia o continua");
+        aiuto_key("Esc", "chiude Parole");
     } else if (k.pgame == SECRET && mode != END) {
-        aiuto_say("C’è una parola segreta. Scrivi una parola: i colori ti dicono quanto ci sei vicino.");
-        aiuto_say("Verde: la lettera è al posto giusto.\nGiallo: la lettera c’è, ma in un altro posto.\nGrigio: la lettera non c’è.");
+        aiuto_first("segreta");
+        aiuto_say("C’è una parola segreta. Scrivi una parola: i colori ti dicono quanto ci sei vicino.\n@c_4cc06a Verde|la lettera è al posto giusto\n@c_ffd45c Giallo|la lettera c’è, ma in un altro posto\n@c_9a8bb0 Grigio|la lettera non c’è");
         aiuto_item(K_KEY, -1, "Scrivi con la tastiera, o clicca le lettere qui. Anche loro cambiano colore.");
-        aiuto_item(K_RUB, -1, "Cancella l’ultima lettera.");
         aiuto_item(K_ENTER, -1, "Prova la parola. Hai sei tentativi.");
         aiuto_item(K_HELP, -1, "Aiuto ti dà un indizio, e se serve una lettera.");
+        aiuto_key("Lettere", "scrivono la parola");
+        aiuto_key("Cancella", "toglie l’ultima lettera");
+        aiuto_key("Invio", "prova la parola");
+        aiuto_key("Clic", "sulle lettere, come i tasti");
     } else if (k.pgame == MIX && mode != END) {
+        aiuto_first("mischiate");
         aiuto_say("Le lettere di una parola si sono mischiate: rimettile in ordine.");
         aiuto_item(K_TAKE, -1, "Clicca le lettere una dopo l’altra, o scrivile con la tastiera.");
         aiuto_item(K_PUT, -1, "Clicca una lettera già messa per toglierla.");
-        aiuto_item(K_RUB, -1, "Cancella toglie l’ultima lettera.");
         aiuto_item(K_HELP, -1, "Aiuto mette al suo posto la prossima lettera.");
         aiuto_item(K_SKIP, -1, "Salta e passa a un’altra parola.");
+        aiuto_key("Lettere", "le mettono in fila");
+        aiuto_key("Cancella", "toglie l’ultima lettera");
+        aiuto_key("Clic", "mette o toglie una lettera");
     } else if (mode != END) {
+        aiuto_first("caccia");
         aiuto_say("Le parole dell’elenco sono nascoste tra le lettere.");
         aiuto_area(20, 70, 400, 400, "Trascina dalla prima all’ultima lettera della parola. Può essere in orizzontale, in verticale o in diagonale.");
         aiuto_area(440, 66, 344, 290, "Quando ne trovi una, qui si colora.");
         aiuto_item(K_HELP, -1, "Aiuto ti mostra da dove comincia una parola.");
-    } else aiuto_say("Ancora comincia un’altra partita uguale, Scegli torna al menu.");
+        aiuto_key("Trascina", "dalla prima all’ultima lettera");
+    } else { aiuto_say("Ancora comincia un’altra partita uguale, Scegli torna al menu."); aiuto_key("Invio", "gioca ancora"); }
 }
 
 int main(void)
 {
     kit_start("Parole");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     SDL_Surface *b = pic("bg_plain");
     plain = SDL_ConvertSurface(b, scr->format, 0);

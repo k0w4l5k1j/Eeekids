@@ -659,21 +659,35 @@ static void follow(int x, int y)                /* what is under the pointer */
 static void help_tips(void)
 {
     if (mode == EXPLORE) {
-        aiuto_say("Una carta dell’Italia da esplorare: venti regioni e le loro città.");
+        aiuto_example("esempio_italia", "Una carta dell’Italia da esplorare: venti regioni e le loro città.");
         aiuto_area(VX, VY, VW, VH, zoom ? "Clicca i puntini per scoprire le città. Il puntino più grande è il capoluogo." : "Clicca una regione per conoscerla.");
         aiuto_area(PX, VY, PW, VH, "Qui leggi com’è fatta: abitanti, grandezza, mare e una curiosità.");
         aiuto_item(K_ZOOM, -1, "Avvicinati alla regione e vedi le sue città.");
         aiuto_item(K_ALL, -1, "Torna a tutta l’Italia.");
         aiuto_item(K_NEXT, -1, "Le frecce passano da una regione all’altra.");
         aiuto_item(K_TAB, 1, "Quando ti senti pronto, qui ci sono i giochi.");
-    } else if (mode == MENU) { aiuto_say("Cinque giochi con la mappa."); aiuto_item(K_GAME, -1, "Clicca un gioco. Prima di giocare puoi ripassare in Esplora."); }
-    else if (mode == QUIZ) {
+        aiuto_key("Clic", "sceglie regione o città");
+        aiuto_key("Destra, sinistra", "la regione dopo o prima");
+        aiuto_key("Invio o Spazio", "vede le città della regione");
+        aiuto_key("Esc", "torna indietro, poi chiude Italia");
+    } else if (mode == MENU) {
+        aiuto_say("Cinque giochi con la mappa.");
+        aiuto_item(K_GAME, -1, "Clicca un gioco. Prima di giocare puoi ripassare in Esplora.");
+        aiuto_key("Clic", "apre un gioco");
+    } else if (mode == QUIZ) {
+        aiuto_first(game == TROVA || game == CITTA ? "trova" : "quiz");
         aiuto_area(PX, VY, PW, VH, "Leggi la domanda qui.");
         if (game == TROVA || game == CITTA) aiuto_area(VX, VY, VW, VH, "Clicca il posto giusto sulla mappa.");
         aiuto_item(K_ANSWER, -1, "Clicca la risposta giusta.");
         aiuto_say("Sono dieci domande. Se sbagli non perdi niente: ti faccio vedere qual era.");
-    } else if (mode == LIGHT) aiuto_say("Accendi tutte le regioni: clicca quella che ti chiedo. Più sei veloce e meno sbagli, più punti fai.");
-    else aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
+        aiuto_key("Clic", "risponde");
+        if (game == NOME || game == CAPOLUOGO) aiuto_key("1 - 4", "rispondono con il numero");
+        aiuto_key("Invio o Spazio", "alla prossima domanda");
+    } else if (mode == LIGHT) {
+        aiuto_first("accendi");
+        aiuto_say("Accendi tutte le regioni: clicca quella che ti chiedo. Più sei veloce e meno sbagli, più punti fai.");
+        aiuto_key("Clic", "accende una regione");
+    } else { aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore."); aiuto_key("Invio", "gioca ancora"); }
 }
 
 int main(void)

@@ -2,6 +2,48 @@
 
 What changed in each version, newest first. The packages are on the [releases page](https://github.com/k0w4l5k1j/eeekids/releases). How versions are numbered is in [Updates](docs/updates.md#version-numbers).
 
+## 0.5.0 – 31 December 2026
+
+The biggest update so far: 27 apps on seven planets, and one design for all of them.
+
+**New: the planet Computer**
+
+- *Il computer*: eight short lessons about using any computer: mouse, keyboard, windows, files and folders, copy and paste, writing, finding things, staying safe.
+- *Scrivi*: write stories and letters, with colours, sizes and one's own pictures.
+
+**Everywhere**
+
+- The same bar in every app: leave, help, undo, redo, new, open, save. Right click opens the same small menu, the wheel zooms or scrolls, R turns, Canc deletes, and the usual Ctrl shortcuts work.
+- The help opens by itself the first time an app is opened. Many explanations now have pictures, and the last page is a keyboard to try the shortcuts on.
+- Leaving asks *Vuoi salvare?* ("Do you want to save?") instead of saving by itself. If the computer switches off suddenly, the unsaved work is still there at the next opening.
+- Works made in one app can be used in others, and copy and paste work between programs.
+
+**I miei lavori**
+
+- Folders, search, sorting, and a bin that things can be taken back from.
+- A click opens the work on the whole screen; films and songs play.
+- On the USB stick and on the phone, films become GIF, and songs and rhythms MP3.
+
+**Apps**
+
+- *Architetto*: *Foto*. Stand in front of the house or castle, walk around it, take walls and roofs away to see inside, choose the sky and take a photo. Photos can be backgrounds in *Disegno*, *Cartoni animati* and *Fumetti*.
+- *Geometria*: new games in place of the old ones. *Tangram*, *Taglia* (cutting shapes), *Angoli* (aiming by degrees) and *Recinto* (area and perimeter).
+- *Ritmi*: now a drum kit to play and record. *Canzoni*: opens with the band building a famous song one part at a time.
+- *Robot*: ten lessons before the challenges.
+- *Scacchi*: six classic openings, with the reason for each move.
+- *Corpo umano*: close-ups of muscles and bones too.
+- *Animali*: take photos and use them in other apps.
+- *Mondo*: in *Viaggio* the choices are real neighbours when there are enough of them; in *Il detective* the later clues are hidden and cost points.
+- *Mattoncini*: right click takes a brick away.
+
+**For parents**
+
+- At the very first start the home Wi-Fi is chosen on the computer itself, with its own keyboard. After a parent has a profile, it can only be changed from the phone.
+
+**For the maintainer**
+
+- `finish-update.bat` finishes an update when `make-update.bat` stopped waiting for the virtual machine, and `help-update.bat` shows what the machine says.
+
 ## 0.4.4 – 30 December 2026
 
 - The **?** on the phone screen explains the step you are at: what is happening, what to do on the phone, and what to try if the page does not open.

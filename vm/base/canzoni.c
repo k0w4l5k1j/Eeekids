@@ -1,11 +1,10 @@
-/* Canzoni: write a little song on a grid (two instruments, chords, rhythm, words) and hear it played by a band of animals. */
+/* Canzoni: the melody. Write a little song on a grid (two instruments, chords, words, a rhythm, also one made in Ritmi) and hear it played by a band of animals.
+   The app opens with the band that puts a famous song together, one part at a time. How it sounds is in canzoni_suono.h. */
 #include "kit.h"
 #include "premi.h"
+#include "comune.h"
+#include "canzoni_suono.h"
 
-#define NR 10                                   /* rows: Do ... Mi, ten steps up */
-#define NS 16                                   /* steps in a piece: two bars of eighths */
-#define NP 8                                    /* pieces in a song */
-#define NC 4                                    /* chords in a piece, one every 4 steps */
 #define GX 64
 #define GY 104
 #define SW 40
@@ -15,16 +14,10 @@
 #define PX 178                                  /* the pieces, below */
 #define PY 416
 #define PW 66
-#define RATE 22050
-#define NI 7                                    /* drums */
-#define NINST 8
-#define NVOICE 26
-#define NPART 18
 #define NMIS 24
 #define NLEV 24
 #define NFAM 16
 #define NUNDO 40
-#define NFLY 40
 #define MARK "EEECANZ1"
 
 enum { HOME, EDIT, STAGE, MISSIONS, LEVELS, FAMOUS, OPEN };
@@ -33,42 +26,22 @@ enum { P_NONE, P_INST, P_BEAT, P_ACC, P_CHORD, P_WHY };                         
 enum { F_NONE, F_WORDS, F_TITLE };                                              /* where the letters go */
 enum { K_NONE, K_BACK, K_INVENT, K_MISSIONS, K_LEVELS, K_FAMOUS, K_OPEN, K_CELL, K_ROW, K_VOICE, K_SLOW, K_FAST, K_BEAT, K_ACC, K_CONCERT, K_IDEA, K_MAGIC, K_COPY, K_CUT, K_WIPE,
     K_PLAY, K_LOOP, K_PIECE, K_ADD, K_CHORD, K_WORDS, K_TITLE, K_UNDO, K_REDO, K_SAVE, K_NEW, K_PICKINST, K_PICKBEAT, K_PICKACC, K_PICKCHORD, K_AWAY, K_PANEL,
-    K_TAB, K_MISSION, K_LEVEL, K_SONG, K_FILE, K_PREV, K_NEXT, K_AGAIN, K_CHANGE, K_CHECK, K_MINE, K_GONEXT };
+    K_TAB, K_MISSION, K_LEVEL, K_SONG, K_FILE, K_PREV, K_NEXT, K_AGAIN, K_CHANGE, K_CHECK, K_MINE, K_GONEXT, K_PART, K_OTHER, K_MYBEAT };
 enum { I_PLAY, I_STOP, I_LOOP, I_DADO, I_MAGIA, I_COPIA, I_TOGLI, I_CESTINO, I_CONCERTO, I_LUMACA, I_CONIGLIO, I_TAMBURO, I_ACCORDI, I_MATITA, I_SI, I_NO, I_SOLE, I_PIOGGIA, I_FUMETTO, NICON };
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
-typedef struct { Uint8 len[2][NR][NS], chord[NC]; char words[68]; } Piece;      /* len 0 = no note begins here */
-typedef struct { Sint32 tempo, n; Uint8 inst[2], acc, beat; Uint16 on[NI]; Uint16 zero; char title[44]; Piece p[NP]; } Song;
 typedef struct { int t, row, len; } Note;
 
 static const char *ROW[NR] = {"Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Do", "Re", "Mi"};
-static const int PITCH[NR] = {60, 62, 64, 65, 67, 69, 71, 72, 74, 76};
 static const Uint32 COL[NR] = {0xff6b63, 0xff9d4d, 0xffd45c, 0x8fdc5a, 0x6fd3ff, 0xb9a2ff, 0xff8fd0, 0xff6b63, 0xff9d4d, 0xffd45c};
 static const char *INST[NINST] = {"Piano", "Carillon", "Chitarra", "Flauto", "Tromba", "Violino", "Xilofono", "Gatto"};
 static const char *IPIC[NINST] = {"piano", "carillon", "chitarra", "flauto", "tromba", "violino", "xilofono", "gatto"};
 static const char *ICON[NICON] = {"play", "stop", "ripeti", "dado", "magia", "copia", "togli", "cestino", "concerto", "lumaca", "coniglio", "tamburo", "accordi", "matita", "si", "no", "sole", "pioggia", "fumetto"};
 /* chords by number, 0 = none: Do Re- Mi- Fa Sol La- */
 static const char *CHORD[7] = {"", "Do", "Re minore", "Mi minore", "Fa", "Sol", "La minore"};
-static const int ROOT[7] = {0, 0, 2, 4, 5, 7, 9}, MINOR[7] = {0, 0, 1, 1, 0, 0, 1};
 static const Uint32 CCOL[7] = {PLUM, 0xff6b63, 0xff9d4d, 0xffd45c, 0x8fdc5a, 0x6fd3ff, 0xb9a2ff};
-#define NACC 4
 static const char *ACC[NACC] = {"Lungo", "Arpa", "Ballo", "Marcia"};
 static const char *ACCT[NACC] = {"calmo, note tenute", "una nota alla volta", "um-pa, um-pa", "a passi decisi"};
-/* order: Cassa, Rullante, Charleston, Battimani, Tom, Campanaccio, Piatto; two steps of the drums for each step of the grid */
-#define NBEAT 8
-static const struct { const char *name, *p[NI]; } BEAT[NBEAT + 1] = {
-    {"Nessuno", {""}},
-    {"Pop", {"x.......x.......", "....x.......x...", "x.x.x.x.x.x.x.x."}},
-    {"Rock", {"x.......x.x.....", "....x.......x...", "x.x.x.x.x.x.x.x.", "", "", "", "x..............."}},
-    {"Disco", {"x...x...x...x...", "", "..x...x...x...x.", "....x.......x..."}},
-    {"Marcia", {"x...x...x...x...", "x.xxx.x.x.xxx.x."}},
-    {"Samba", {"x..xx..xx..xx..x", "", "x.x.x.x.x.x.x.x.", "", "", "x..x..x...x.x..."}},
-    {"Tamburi", {"x.......x.......", "", "", "", "..x.x.....x.x.x."}},
-    {"Dolce", {"x.......x.......", "", "....x.......x..."}},
-    {"Mani", {"x.......x.......", "", "", "....x.......x.x."}},
-};
-#define MYBEAT (NBEAT + 1)                      /* a rhythm made with the app Ritmi */
-typedef struct { int tempo; Uint16 on[NI]; } Ritmo;                             /* as Ritmi keeps it, mark EEERITM1 */
 
 /* Well known melodies, all in the public domain. c d e f g a b C D E are the ten rows, - is silence, then the length in steps.
    Chords: one letter every 4 steps, C d e F G a or a point. */
@@ -130,10 +103,16 @@ static const struct { const char *name, *idea, *c[3], *why; } MIS[NMIS] = {
 };
 static const SDL_Color YELLOW = {255, 212, 92, 255};
 
-static SDL_Surface *plain, *stage_bg, *home[2], *back[2], *undo_b[2], *redo_b[2], *star[2], *ico[NICON], *idark[NICON], *inst_i[NINST], *inst_big[NINST], *inst_st[NINST], *bass, *drums, *animal[4][3], *card[4], *notepic;
+static SDL_Surface *plain, *stage_bg, *home[2], *back[2], *undo_b[2], *redo_b[2], *star[2], *ico[NICON], *idark[NICON], *inst_i[NINST], *inst_big[NINST], *inst_st[NINST], *bass, *drums, *animal[4][3], *notepic;
 static TTF_Font *f13;
 static Item items[260];
 static int nitems, hover = -1, mode, kind, pop, pop_arg, focus, page, need = 1, stage_from;
+static int intro = -1, first_time;              /* the famous song of the first page */
+static struct { char name[256]; Uint16 on[NI]; } mybeat[2];                    /* the newest rhythms saved by Ritmi */
+static int nmybeat, allbeats;
+/* without folder and ending */
+static const char *short_name(const char *f) { static char n[300]; snprintf(n, sizeof n, "%s", f); nome_corto(n); return n; }
+static int only_play;                           /* started by "I miei lavori" with the name of a song: plays it, changes nothing */
 static int part, piece, cur_r = -1, cur_s;      /* the instrument and the piece on the screen; the place of the keyboard */
 static struct { char mark[8]; Song s, m; char file[120]; int dirty, mission; Uint8 mstar[NMIS], lstar[NLEV]; } k = {.mark = "CANZ002"};
 static Song fill_s, goal, shown;                /* complete the melody: mine and the right one; the song on the stage */
@@ -145,18 +124,6 @@ static Song hist[NUNDO];
 static int nhist, ihist;                        /* hist[0..ihist) can be undone, hist[ihist..nhist) redone */
 
 static void blank(Song *s) { memset(s, 0, sizeof *s); s->tempo = 100; s->n = 1; s->inst[1] = 3; s->acc = 2; }
-static int utf_ok(const char *s, size_t n) { return memchr(s, 0, n) != NULL; }
-static int good(const Song *s)
-{
-    if (s->tempo < 50 || s->tempo > 200 || s->n < 1 || s->n > NP || s->inst[0] >= NINST || s->inst[1] >= NINST || s->acc >= NACC || s->beat > MYBEAT || !utf_ok(s->title, sizeof s->title)) return 0;
-    for (int i = 0; i < NP; i++) {
-        const Piece *p = &s->p[i];
-        if (!utf_ok(p->words, sizeof p->words)) return 0;
-        for (int c = 0; c < NC; c++) if (p->chord[c] > 6) return 0;
-        for (int v = 0; v < 2; v++) for (int r = 0; r < NR; r++) for (int t = 0; t < NS; t++) if (p->len[v][r][t] > NS - t) return 0;
-    }
-    return 1;
-}
 static int count(const Song *s, int p, int v) { int n = 0; for (int r = 0; r < NR; r++) for (int t = 0; t < NS; t++) n += s->p[p].len[v][r][t] > 0; return n; }
 static int count_all(const Song *s, int v) { int n = 0; for (int p = 0; p < s->n; p++) n += count(s, p, v); return n; }
 static int any_chord(const Song *s) { for (int p = 0; p < s->n; p++) for (int c = 0; c < NC; c++) if (s->p[p].chord[c]) return 1; return 0; }
@@ -199,7 +166,7 @@ static void load(void)
     blank(&k.s); blank(&k.m); k.mission = -1;
     path(p, sizeof p);
     FILE *f = fopen(p, "rb");
-    if (!f) return;
+    if (!f) { first_time = 1; return; }
     if (fread(&t, sizeof t, 1, f) == 1 && !memcmp(t.mark, k.mark, 8) && good(&t.s) && good(&t.m) && utf_ok(t.file, sizeof t.file) && !strchr(t.file, '/') && t.mission >= -1 && t.mission < NMIS) {
         k = t;
         for (int i = 0; i < NMIS; i++) k.mstar[i] = SDL_min(3, k.mstar[i]);
@@ -210,6 +177,7 @@ static void load(void)
 static void store(void)
 {
     char p[700], t[720];
+    if (only_play) return;
     path(p, sizeof p);
     snprintf(t, sizeof t, "%s.tmp", p);
     FILE *f = fopen(t, "wb");
@@ -220,225 +188,8 @@ static void store(void)
 }
 
 /* ---------------------------------------------------------------- sound: runs in its own thread, lock before touching it */
-typedef struct {
-    int id, np, note, inst, off, at;            /* id 0 = free; at: the place in the cat's voice */
-    float env, up, fall, noise, gain, speed;
-    Uint32 stop;
-    float a[NPART], b[NPART], q1[NPART], q2[NPART];
-    double pos;
-} Voice;
-enum { S_PAD = NINST, S_PLUCK, S_BASS };        /* the sounds of the chords */
 static SDL_AudioDeviceID dev;
-static Voice voice[NVOICE];
-static int ids, late;
-static Uint32 clock_s, clock_ms;
-static double busy, played;
-static Sint16 *drum[NI];
-static int dlen[NI];
-static struct { int i, at; } dvoice[12];
-static float *meow;
-static int nmeow;
-static Song heard;
-static int running, tick, left, first, last, loop, ended, with_acc = 1;          /* tick: sixteenths from the start of the song */
-static struct { int who, row; Uint32 at; } fly[NFLY];                           /* the notes that rise from the band */
-static int nfly;
-static Uint32 beat_at[4];                       /* when each animal last played */
-
-static void partial(Voice *v, double f, double amp, double t60)                 /* a sine that dies away, two multiplications a sample */
-{
-    if (f > RATE * .42 || v->np == NPART) return;
-    double w = 2 * M_PI * f / RATE, r = t60 > 0 ? exp(-6.9 / (t60 * RATE)) : 1;
-    int i = v->np++;
-    v->a[i] = 0; v->b[i] = (float)(-amp * sin(w) / r);
-    v->q1[i] = (float)(2 * r * cos(w)); v->q2[i] = (float)(r * r);
-}
-static void voice_on(int note, int in, double loud, Uint32 stop)
-{
-    Voice *v = NULL;
-    for (int i = 0; i < NVOICE; i++) {
-        Voice *o = &voice[i];
-        if (!o->id) { if (!v || v->id) v = o; continue; }
-        if (o->note == note && o->inst == in && !o->off) { o->off = 1; o->fall = .992f; }
-        if (!v || (v->id && (o->off > v->off || (o->off == v->off && o->id < v->id)))) v = o;
-    }
-    double f = 440 * pow(2, (note - 69) / 12.0), low = pow(2, (60 - note) / 18.0), sum = 0, g = .2, rise = .002, fall = .22;
-    *v = (Voice){.note = note, .inst = in, .stop = stop ? stop : 1, .id = ++ids};
-    switch (in) {
-    case 0:                                     /* piano */
-        for (int n = 1; n <= 11; n++) {
-            double q = n * sqrt(1 + .0004 * n * n), a = pow(n, -1.25) * (n == 7 ? .4 : 1), t = 6.5 * low / (1 + .4 * (n - 1));
-            partial(v, f * q, a, t);
-            if (n <= 3) partial(v, f * q * 1.0009, a * .4, t * 1.7);
-        }
-        v->noise = .05f; g = .17; break;
-    case 1:                                     /* music box, an octave higher */
-        partial(v, f * 2, 1, 2.6 * low); partial(v, f * 2.003, .35, 3.6 * low); partial(v, f * 5.52, .3, .7 * low); partial(v, f * 10.8, .14, .25);
-        rise = .001; fall = 1.4; g = .17; break;
-    case 2:                                     /* guitar */
-        for (int n = 1; n <= 13; n++) partial(v, f * n * sqrt(1 + .00008 * n * n), sin(n * M_PI * .19) / pow(n, 1.1), 3.6 * low / (1 + .32 * (n - 1)));
-        v->noise = .03f; rise = .001; fall = .3; break;
-    case 3:                                     /* flute, an octave higher: almost only the first sound, two a little apart to shimmer */
-        partial(v, f * 2, 1, 0); partial(v, f * 2 * 1.0022, .16, 0); partial(v, f * 4, .22, 0); partial(v, f * 6, .08, 0); partial(v, f * 8, .02, 0);
-        v->noise = .02f; rise = .05; fall = .14; g = .12; break;
-    case 4: {                                   /* trumpet: strong high partials */
-        static const double A[] = {.6, .9, 1, .85, .65, .45, .3, .2, .13, .08};
-        for (int n = 0; n < 10; n++) partial(v, f * (n + 1), A[n], 0);
-        partial(v, f * 1.003, .12, 0);
-        rise = .03; fall = .09; g = .13; break; }
-    case 5:                                     /* violin: a saw, doubled */
-        for (int n = 1; n <= 9; n++) { double a = pow(n, -1.05) * (n == 2 || n == 3 ? 1.3 : 1); partial(v, f * n, a, 0); if (n < 9) partial(v, f * n * 1.0035, a * .3, 0); }
-        rise = .09; fall = .2; g = .12; break;
-    case 6:                                     /* xylophone */
-        partial(v, f * 2, 1, 1.1 * low); partial(v, f * 2 * 3.93, .35, .22 * low); partial(v, f * 2 * 9.2, .12, .08);
-        v->noise = .09f; rise = .0006; fall = .4; g = .3; break;
-    case 7:                                     /* the cat: one meow, played faster or slower */
-        v->speed = (float)(f / 440); rise = .004; fall = .1; g = 1; break;
-    case S_PAD:                                 /* long chords */
-        partial(v, f, 1, 0); partial(v, f * 1.004, .5, 0); partial(v, f * 2, .4, 0); partial(v, f * 3, .18, 0); partial(v, f * 4, .08, 0);
-        rise = .08; fall = .35; g = .12; break;
-    case S_PLUCK:
-        for (int n = 1; n <= 7; n++) partial(v, f * n, sin(n * M_PI * .23) / pow(n, 1.15), 2.2 * low / (1 + .4 * (n - 1)));
-        rise = .001; fall = .2; g = .2; break;
-    default:                                    /* bass: enough high partials for small loudspeakers */
-        for (int n = 1; n <= 7; n++) partial(v, f * n, pow(n, -.8), 1.8 / (1 + .3 * (n - 1)));
-        rise = .003; fall = .12; g = .2;
-    }
-    if (v->np) {
-        for (int i = 0; i < v->np; i++) { double s = sin(acos(SDL_clamp(v->q1[i] / (2 * sqrt(v->q2[i])), -1, 1))); sum += v->b[i] * v->b[i] / (s * s); }
-        for (int i = 0; i < v->np; i++) v->b[i] *= (float)(g * loud * 1.414 / sqrt(sum));
-    }
-    v->gain = (float)loud; v->noise *= (float)loud;
-    v->up = (float)(1 / (rise * RATE)); v->fall = (float)exp(-6.9 / (fall * RATE));
-}
-static void strike(int i)
-{
-    int best = 0;
-    for (int v = 0; v < (int)SDL_arraysize(dvoice); v++) { if (dvoice[v].i < 0) { best = v; break; } if (dvoice[v].at > dvoice[best].at) best = v; }
-    dvoice[best].i = i; dvoice[best].at = 0;
-}
-static void flies(int who, int row, Uint32 now) { fly[nfly % NFLY].who = who; fly[nfly % NFLY].row = row; fly[nfly++ % NFLY].at = now; beat_at[who] = now; }
-static void on_tick(int len)                    /* everything that begins at this sixteenth */
-{
-    const Piece *p = &heard.p[tick / 32];
-    int s = tick % 32 / 2, half = tick % 2;
-    Uint32 now = SDL_GetTicks();
-    if (!half) for (int v = 0; v < 2; v++) for (int r = 0; r < NR; r++) {
-        int l = p->len[v][r][s];
-        if (l) { voice_on(PITCH[r], heard.inst[v], v ? .75 : 1, clock_s + (Uint32)(l * 2 * len - len / 4)); flies(v, r, now); }
-    }
-    int c = p->chord[s / 4], q = s % 4;
-    if (c && with_acc && !half) {
-        int root = ROOT[c] + 48, third = root + 4 - MINOR[c], fifth = root + 7, low = root > 54 ? root - 12 : root;
-        int n[3] = {third < 55 ? third + 12 : third, fifth < 55 ? fifth + 12 : fifth, root + 12};
-        Uint32 one = (Uint32)(2 * len);
-        int same = q == 0 && s && p->chord[s / 4 - 1] == c;
-        if (heard.acc == 0 && q == 0) {         /* the same chord goes on: it is not struck again in the middle of a bar */
-            int held = s == 4 || s == 12 ? same : 0, l = (s == 0 || s == 8) && p->chord[s / 4 + 1] == c ? 8 : 4;
-            if (!held) { voice_on(low, S_PAD, .5, clock_s + l * one - one / 4); for (int i = 0; i < 3; i++) voice_on(n[i], S_PAD, .34, clock_s + l * one - one / 4); beat_at[2] = now; }
-        }
-        if (heard.acc == 1) { int a[4] = {low, n[0], n[1], n[2]}; voice_on(a[q], S_PLUCK, q ? .5 : .6, clock_s + 4 * one); beat_at[2] = now; }
-        if (heard.acc == 2) { if (q == 0) voice_on(s % 8 ? low + (fifth - root > 6 && low + 7 < 56 ? 7 : 0) : low, S_BASS, .6, clock_s + one * 3 / 2); if (q == 2) for (int i = 0; i < 3; i++) voice_on(n[i], S_PLUCK, .36, clock_s + one); if (q % 2 == 0) beat_at[2] = now; }
-        if (heard.acc == 3) { if (q % 2 == 0) { voice_on(low, S_BASS, .5, clock_s + one); beat_at[2] = now; } if (q != 1) for (int i = 0; i < 3; i++) voice_on(n[i], S_PLUCK, q ? .24 : .34, clock_s + one * 3 / 4); }
-    }
-    if (heard.beat && with_acc) for (int i = 0; i < NI; i++) if (heard.on[i] >> tick % 16 & 1) { strike(i); beat_at[3] = now; }
-}
-static void SDLCALL sound(void *u, Uint8 *stream, int bytes)
-{
-    static Uint64 before;
-    static Uint32 dice = 1;
-    Uint64 t0 = SDL_GetPerformanceCounter(), hz = SDL_GetPerformanceFrequency();
-    Sint16 *out = (Sint16 *)stream;
-    int n = bytes / 2, live = running;
-    (void)u;
-    for (int at = 0, m; at < n; at += m) {
-        float sum[64] = {0}, one[64];
-        m = SDL_min(64, n - at);
-        if (running && left <= 0) {
-            int len = RATE * 15 / heard.tempo;
-            if (++tick >= last * 32 || tick / 32 >= heard.n) { if (loop) tick = first * 32; else { running = 0; ended = 1; } }
-            if (running) { if (tick / 32 >= heard.n) tick = 0; left = len; on_tick(len); }
-        }
-        if (running) { m = SDL_min(m, left); left -= m; }
-        for (int i = 0; i < NVOICE; i++) if (voice[i].id && (int)(clock_s - voice[i].stop) >= 0) voice[i].off = 1;
-        clock_s += (Uint32)m;
-        for (int j = 0; j < NVOICE; j++) {
-            Voice *v = &voice[j];
-            if (!v->id) continue;
-            live = 1;
-            memset(one, 0, sizeof one);
-            for (int p = 0; p < v->np; p++) {
-                float a = v->a[p], b = v->b[p], q1 = v->q1[p], q2 = v->q2[p];
-                for (int i = 0; i < m; i++) { float y = q1 * a - q2 * b; b = a; a = y; one[i] += y; }
-                v->a[p] = a; v->b[p] = b;
-                if (fabsf(a) + fabsf(b) < 2e-5f) { int l = --v->np; v->a[p] = v->a[l]; v->b[p] = v->b[l]; v->q1[p] = v->q1[l]; v->q2[p] = v->q2[l]; p--; }
-            }
-            int cat = v->inst == 7;
-            if (cat) for (int i = 0; i < m && v->pos < nmeow - 1; i++) { int x = (int)v->pos; float d = (float)(v->pos - x); one[i] = v->gain * (meow[x] * (1 - d) + meow[x + 1] * d); v->pos += v->speed; }
-            if (v->noise > .0005f) for (int i = 0; i < m; i++) { dice = dice * 1664525 + 1013904223; one[i] += v->noise * ((int)(dice >> 16) - 32768) / 32768; v->noise *= .985f; }
-            float e = v->env;
-            for (int i = 0; i < m; i++) { if (v->off) e *= v->fall; else if (e < 1) { e += v->up; if (e > 1) e = 1; } sum[i] += one[i] * e; }
-            v->env = e;
-            if ((!v->np && !cat) || (cat && v->pos >= nmeow - 1) || (v->off && e < .001f)) v->id = 0;
-        }
-        for (int v = 0; v < (int)SDL_arraysize(dvoice); v++) if (dvoice[v].i >= 0) {
-            int d = dvoice[v].i, p = dvoice[v].at;
-            live = 1;
-            for (int i = 0; i < m && p < dlen[d]; i++) sum[i] += drum[d][p++] / 32768.f;
-            dvoice[v].at = p; if (p >= dlen[d]) dvoice[v].i = -1;
-        }
-        for (int i = 0; i < m; i++) {           /* many notes together: squeeze softly, never crackle */
-            float y = sum[i], z = fabsf(y);
-            if (z > .5f) { z = .5f + .45f * (z - .5f) / (z - .05f); y = y < 0 ? -z : z; }
-            out[at + i] = (Sint16)(y * 32000);
-        }
-    }
-    if (live && before && (double)(t0 - before) / hz > 2.5 * n / RATE) late++;
-    before = live ? t0 : 0;
-    if (live) { busy += (double)(SDL_GetPerformanceCounter() - t0) / hz; played += (double)n / RATE; }
-}
-static void make_drums(void)
-{
-    static const double LONG[NI] = {.32, .22, .07, .2, .34, .26, 1.1}, LOUD[NI] = {1, .6, .6, .7, .9, .55, .6};
-    unsigned d = 7;
-    for (int i = 0; i < NI; i++) {
-        int n = dlen[i] = (int)(LONG[i] * RATE);
-        double ph = 0, ph2 = 0, was = 0, low = 0;
-        if (!(drum[i] = malloc((size_t)n * 2))) exit(1);
-        for (int j = 0; j < n; j++) {
-            double t = (double)j / RATE, z, v = 0, hp, end = SDL_min(1.0, (n - j) / 150.0);
-            d = d * 1103515245u + 12345u;
-            z = (int)(d >> 16 & 0x7fff) / 16384.0 - 1;
-            hp = z - was; was = z; low += (z - low) * .35;
-            if (i == 0) { ph += 2 * M_PI * (48 + 130 * exp(-t * 32)) / RATE; v = sin(ph) * exp(-t * 11) * 1.25; }
-            if (i == 1) { ph += 2 * M_PI * 185 / RATE; v = sin(ph) * exp(-t * 26) * .6 + z * exp(-t * 20) * .55; }
-            if (i == 2) v = hp * exp(-t * 65) * .4;
-            if (i == 3) { double e = t < .033 ? exp(-fmod(t, .011) * 260) : exp(-(t - .033) * 24); v = (z - low) * e * .85; }
-            if (i == 4) { ph += 2 * M_PI * (105 + 85 * exp(-t * 18)) / RATE; v = sin(ph) * exp(-t * 10); }
-            if (i == 5) { ph += 545.0 / RATE; ph2 += 815.0 / RATE; v = ((fmod(ph, 1) < .5 ? 1 : -1) + (fmod(ph2, 1) < .5 ? 1 : -1)) * exp(-t * 15) * .28; }
-            if (i == 6) v = hp * exp(-t * 4) * .33 + (z - low) * exp(-t * 7) * .12;
-            drum[i][j] = (Sint16)(SDL_clamp(v, -1.6, 1.6) * end * LOUD[i] * 7500);
-        }
-    }
-    for (int v = 0; v < (int)SDL_arraysize(dvoice); v++) dvoice[v].i = -1;
-}
-static void make_meow(void)                     /* the note La: "m-i-a-o", a buzz through a mouth that opens and closes */
-{
-    double ph = 0, top = 0;
-    int n = (int)(.75 * RATE);
-    if (!(meow = calloc((size_t)n, sizeof *meow))) exit(1);
-    for (int j = 0; j < n; j++) {
-        double x = (double)j / n, open = sin(M_PI * pow(x, .8)), f = 440 * (.976 + .035 * sin(M_PI * SDL_min(1, x * 2.2)) - .05 * SDL_max(0, x - .7) / .3), f1 = 380 + 750 * open, f2 = 2500 - 1100 * pow(x, .7), y = 0;
-        ph += 2 * M_PI * f / RATE;
-        for (int h = 1; h <= 9; h++) {
-            double w = h * f;
-            y += sin(h * ph) / h * (.12 + 1.6 / (1 + pow((w - f1) / 260, 2)) + 1.1 / (1 + pow((w - f2) / 330, 2)));
-        }
-        meow[j] = (float)(y * SDL_min(1, x * 14) * pow(SDL_min(1, (1 - x) * 3), 1.3));
-        top = SDL_max(top, fabs(meow[j]));
-    }
-    for (int j = 0; j < n; j++) meow[j] *= (float)(.34 / top);
-    nmeow = n;
-}
+static Uint32 clock_ms;
 static void lock(void) { if (dev) SDL_LockAudioDevice(dev); }
 static void unlock(void) { if (dev) SDL_UnlockAudioDevice(dev); }
 static void need_sound(void)
@@ -463,7 +214,6 @@ static void silent_clock(void)                  /* without a sound card the song
     clock_ms = t;
     if (n) sound(NULL, (Uint8 *)trash, n * 2);
 }
-static void set_beat(Song *s, int b) { s->beat = (Uint8)b; if (b != MYBEAT) for (int i = 0; i < NI; i++) { s->on[i] = 0; for (int j = 0; BEAT[b].p[i] && BEAT[b].p[i][j]; j++) if (BEAT[b].p[i][j] == 'x') s->on[i] |= (Uint16)(1 << j); } }
 static void give(const Song *s) { lock(); heard = *s; if (heard.beat != MYBEAT) set_beat(&heard, heard.beat); unlock(); }
 static void hush(void)
 {
@@ -476,7 +226,7 @@ static void hush(void)
 static void start(const Song *s, int from, int to, int again)
 {
     need_sound(); hush(); give(s);
-    lock(); first = from; last = to; loop = again; tick = from * 32 - 1; left = 0; ended = 0; nfly = 0; memset(fly, 0, sizeof fly); memset(beat_at, 0, sizeof beat_at); running = 1; unlock();
+    lock(); build = seen = 0; parts = 15; first = from; last = to; loop = again; tick = from * 32 - 1; left = 0; ended = 0; nfly = 0; memset(fly, 0, sizeof fly); memset(beat_at, 0, sizeof beat_at); running = 1; unlock();
     need = 1;
 }
 static void hear_note(int row, int in) { need_sound(); lock(); voice_on(PITCH[row], in, 1, clock_s + RATE * 2 / 5); unlock(); }
@@ -795,12 +545,14 @@ static void field(SDL_Rect r, const char *s, const char *hint, int on, TTF_Font 
     if (on && SDL_GetTicks() / 500 % 2 == 0) box(scr, (SDL_Rect){r.x + 13 + (*s ? w : 0), r.y + 5, 2, r.h - 10}, NIGHT);
 }
 static int all_done;                            /* the open mission has its three points */
+static SDL_Surface *b_new[2], *b_open[2], *b_save[2];
+static void ready(SDL_Surface **b, int x, int kd) { put(b[is_hover()], scr, x - 8, 2); add(kd, 0, (SDL_Rect){x, 10, b[0]->w - 16, 44}); }     /* a ready button of the top bar */
 static void undo_buttons(int x)
 {
     int un = ihist > 0 && !(kind == FILL && won), re = ihist < nhist && !(kind == FILL && won);
     SDL_SetSurfaceAlphaMod(undo_b[0], un ? 255 : 80); SDL_SetSurfaceAlphaMod(redo_b[0], re ? 255 : 80);
     put(undo_b[is_hover() && un], scr, x - 8, 2); if (un) add(K_UNDO, 0, (SDL_Rect){x, 10, 44, 44});
-    put(redo_b[is_hover() && re], scr, x + 42, 2); if (re) add(K_REDO, 0, (SDL_Rect){x + 50, 10, 44, 44});
+    put(redo_b[is_hover() && re], scr, x + 44, 2); if (re) add(K_REDO, 0, (SDL_Rect){x + 52, 10, 44, 44});
 }
 static const char *tempo_name(int t) { return t <= 70 ? "Adagio" : t <= 100 ? "Andante" : t <= 120 ? "Moderato" : t <= 160 ? "Allegro" : "Presto"; }
 static void draw_edit(void)
@@ -815,11 +567,11 @@ static void draw_edit(void)
     } else {
         header("", 1);
         if (kind == FREE) {
-            SDL_Rect r = {202, 14, 366, 36};
-            field(r, S->title, "Scrivi qui il titolo", focus == F_TITLE, f18);
+            SDL_Rect r = {200, 14, focus == F_TITLE ? 580 : 142, 36};
+            field(r, S->title, "Titolo", focus == F_TITLE, f18);
             if (!*S->title && focus != F_TITLE) put(ico[I_MATITA], scr, r.x + r.w - 32, r.y + 6);
             add(K_TITLE, 0, r);
-            pill(692, 10, 100, 44, NULL, "Salva", K_SAVE, 0, 0xffffff, DARK);
+            if (focus != F_TITLE) { ready(b_new, 452, K_NEW); ready(b_open, 570, K_OPEN); ready(b_save, 672, K_SAVE); }
         } else {
             all_done = 1;
             for (int c = 0; c < 3; c++) {
@@ -832,7 +584,7 @@ static void draw_edit(void)
             if (all_done) pill(672, 10, 120, 44, NULL, k.mission + 1 < NMIS ? "Prossima" : "Sfide", K_GONEXT, 0, SUN, DARK);
             else { stars(690, 20, k.mstar[k.mission]); }
         }
-        undo_buttons(kind == FREE ? 582 : 562);
+        if (kind != FREE) undo_buttons(560); else if (focus != F_TITLE) undo_buttons(348);
         for (int v = 0; v < 2; v++) {
             SDL_Rect r = {8 + v * 135, 64, 130, 34};
             if (is_hover()) ring(r.x, r.y, r.w, r.h, 17, part == v ? 0xffffff : SUN);
@@ -850,7 +602,7 @@ static void draw_edit(void)
         side(0, I_CONCERTO, "Concerto", K_CONCERT, 0xffffff);
         side(1, I_DADO, "Idea", K_IDEA, 0xffffff);
         side(2, I_MAGIA, "Accordi", K_MAGIC, 0xffffff);
-        side(3, I_COPIA, "Copia", K_COPY, 0xffffff);
+        side(3, I_COPIA, "Uguale", K_COPY, 0xffffff);
         side(4, I_CESTINO, "Svuota", K_WIPE, 0xd3405e);
         side(5, I_TOGLI, "Togli", K_CUT, 0xd3405e);
     }
@@ -867,10 +619,11 @@ static void draw_edit(void)
         pill(8, PY, 114, 54, idark[all ? I_STOP : I_PLAY], all ? "Ferma" : "Suona", K_PLAY, 0, all_done ? 0xffffff : SUN, DARK);
         pill(126, PY + 6, 44, 42, idark[running && loop ? I_STOP : I_LOOP], "", K_LOOP, 0, 0xffffff, DARK);
         SDL_Rect q = {714, PY, 78, 54};
+        if (kind != FREE) {
         if (is_hover()) ring(q.x, q.y, q.w, q.h, 13, SUN);
         rbox(q.x, q.y, q.w, q.h, 13, 0xffffff);
         box(scr, (SDL_Rect){745, 429, 16, 4}, NIGHT); box(scr, (SDL_Rect){751, 423, 4, 16}, NIGHT);
-        text(f13, "Nuovo", 753, 449, DARK, 1, 0); add(K_NEW, 0, q);
+        text(f13, "Da capo", 753, 449, DARK, 1, 0); add(K_NEW, 0, q); }
     } else {
         int g = running && heard.zero == 1, m = running && !heard.zero;
         pill(8, PY - 28, 160, 40, idark[g ? I_STOP : I_PLAY], g ? "Ferma" : "Ascolta", K_PLAY, 0, 0xffffff, DARK);
@@ -908,13 +661,26 @@ static void draw_pop(void)
         text(f16, INST[i], c.x + 67, c.y + 68, on ? DARK : WHITE, 1, 0);
         add(K_PICKINST, i, c);
     }
-    if (pop == P_BEAT) for (int i = 0; i <= NBEAT + 1; i++) {
-        SDL_Rect c = {r.x + 20 + i % 4 * 142, r.y + 52 + i / 4 * 64, i == NBEAT + 1 ? 418 : 134, 52};
-        if (i == NBEAT + 1) { c.x = r.x + 20 + 142; c.y = r.y + 52 + 128; }
+    if (pop == P_BEAT) for (int i = 0; i <= NBEAT; i++) {
+        SDL_Rect c = {r.x + 20 + i % 4 * 142, r.y + 48 + i / 4 * 60, 134, 50};
         int on = S->beat == i;
         rbox(c.x, c.y, c.w, c.h, 16, on ? SUN : is_hover() ? MAUVE : PLUM);
-        text(f18, i == MYBEAT ? "Un ritmo fatto con Ritmi" : BEAT[i].name, c.x + c.w / 2, c.y + 15, on ? DARK : WHITE, 1, 0);
+        text(f18, BEAT[i].name, c.x + c.w / 2, c.y + 14, on ? DARK : WHITE, 1, 0);
         add(K_PICKBEAT, i, c);
+    }
+    if (pop == P_BEAT) {                        /* the newest rhythms made with Ritmi, in the colour of that app */
+        int n = nmybeat, more = !n || allbeats > n;
+        for (int i = 0; i < n + more; i++) {
+            SDL_Rect c = n ? (SDL_Rect){r.x + 162 + i * 142, r.y + 168, 134, 50} : (SDL_Rect){r.x + 162, r.y + 168, 418, 50};
+            int on = i < n && S->beat == MYBEAT && !memcmp(S->on, mybeat[i].on, sizeof S->on);
+            char s[60];
+            rbox(c.x, c.y, c.w, c.h, 16, is_hover() ? 0xffffff : 0x4db8ff);
+            rbox(c.x + 3, c.y + 3, c.w - 6, c.h - 6, 13, on ? SUN : 0x1f4d68);
+            if (i < n) snprintf(s, sizeof s, "%.50s", short_name(mybeat[i].name)); else snprintf(s, sizeof s, n ? "Altri ritmi" : "Usa un ritmo fatto da te con Ritmi");
+            text(f16, s, c.x + c.w / 2, c.y + 16, on ? DARK : WHITE, 1, c.w - 16);
+            add(K_MYBEAT, i < n ? i : -1, c);
+        }
+        if (n) text(f15, "Fatti da te con Ritmi", r.x + 162, r.y + 222, LILAC, 0, 0);
     }
     if (pop == P_ACC) for (int i = 0; i < NACC; i++) {
         SDL_Rect c = {r.x + 24 + i % 2 * 280, r.y + 54 + i / 2 * 90, 272, 80};
@@ -942,31 +708,6 @@ static void draw_pop(void)
 }
 
 /* ---------------------------------------------------------------- the other screens */
-static void draw_home(void)
-{
-    static const char *N[4] = {"Inventa", "Sfide", "Completa", "Famose"}, *T[4] = {"scrivi la tua canzone", "impara i segreti", "trova le note giuste", "ascoltale e cambiale"};
-    static const int KD[4] = {K_INVENT, K_MISSIONS, K_LEVELS, K_FAMOUS};
-    char s[60];
-    int a = 0, b = 0;
-    header("Canzoni", 0);
-    for (int i = 0; i < NMIS; i++) a += k.mstar[i];
-    for (int i = 0; i < NLEV; i++) b += k.lstar[i];
-    for (int i = 0; i < 4; i++) {
-        SDL_Rect r = {22 + i * 191, 76, 183, 196};
-        int h = is_hover() || cur_s == i;
-        rbox(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 23, h ? SUN : MAUVE);
-        rbox(r.x, r.y, r.w, r.h, 20, h ? MAUVE : PLUM);
-        put(card[i], scr, r.x + 91 - card[i]->w / 2, r.y + 10);
-        text(f20, N[i], r.x + 91, r.y + 118, WHITE, 1, 0);
-        text(f13, T[i], r.x + 91, r.y + 145, LILAC, 1, 170);
-        if (i == 1 || i == 2) { snprintf(s, sizeof s, "%d di 72 stelle", i == 1 ? a : b); text(f13, s, r.x + 91, r.y + 167, YELLOW, 1, 0); }
-        if (i == 0 && !empty(&k.s)) text(f13, *k.s.title ? k.s.title : "continua la tua canzone", r.x + 91, r.y + 167, YELLOW, 1, 166);
-        add(KD[i], 0, r);
-    }
-    static const int AX[4] = {90, 222, 578, 710};
-    for (int i = 0; i < 4; i++) put(animal[i][0], scr, AX[i] - 85, 326);
-    pill(296, 290, 208, 44, NULL, "Apri", K_OPEN, 0, 0xffffff, DARK);
-}
 static void row_card(SDL_Rect r, int i, int on) { rbox(r.x, r.y, r.w, r.h, 16, on || cur_s == i ? SUN : MAUVE); rbox(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 14, on || cur_s == i ? MAUVE : PLUM); }
 static int liv;                                 /* which six missions or melodies are shown */
 static int first_open(const Uint8 *st) { for (int i = 0; i < NMIS; i++) if (!st[i]) return i / 6; return 0; }
@@ -988,6 +729,7 @@ static void draw_missions(void)
 {
     char s[16];
     header("Sfide", 1);
+    { int sum = 0; char t[40]; for (int i = 0; i < 24; i++) sum += k.mstar[i]; snprintf(t, sizeof t, "Stelle: %d di 72", sum); text(f18, t, 780, 21, YELLOW, 2, 0); }
     draw_tabs(k.mstar);
     for (int j = 0; j < 6; j++) {
         SDL_Rect r = {22 + j % 2 * 382, 130 + j / 2 * 98, 374, 86};
@@ -1005,6 +747,7 @@ static void draw_levels(void)
 {
     char s[60];
     header("Completa la melodia", 1);
+    { int sum = 0; char t[40]; for (int i = 0; i < 24; i++) sum += k.lstar[i]; snprintf(t, sizeof t, "Stelle: %d di 72", sum); text(f18, t, 780, 21, YELLOW, 2, 0); }
     draw_tabs(k.lstar);
     for (int j = 0; j < 6; j++) {
         SDL_Rect r = {22 + j % 2 * 382, 130 + j / 2 * 98, 374, 86};
@@ -1033,22 +776,17 @@ static void draw_famous(void)
         add(K_SONG, i, r);
     }
 }
-static int open_beats;                          /* the list shows the rhythms of Ritmi, not the songs */
 static int is_song(const char *n) { return is_picture(n) && work_data(n, NULL, 0, MARK); }
 static int is_ritmo(const char *n) { return is_picture(n) && work_data(n, NULL, 0, "EEERITM1"); }
 static void draw_open(void)
 {
     char s[100];
-    header(open_beats ? "I miei ritmi" : "Le mie canzoni", 1);
-    if (!nworks) {
-        text(f20, open_beats ? "Non hai ancora salvato un ritmo." : "Qui troverai le canzoni che salvi.", W / 2, 200, WHITE, 1, 0);
-        if (open_beats) text(f16, "Puoi crearlo con Ritmi, sul pianeta Musica.", W / 2, 234, LILAC, 1, 0);
-        return;
-    }
+    header("Le mie canzoni", 1);
+    if (!nworks) { text(f20, "Qui troverai le canzoni che salvi.", W / 2, 200, WHITE, 1, 0); return; }
     for (int i = page * 10; i < SDL_min(nworks, page * 10 + 10); i++) {
         SDL_Rect r = {40 + i % 2 * 366, 80 + i % 10 / 2 * 66, 354, 56};
         row_card(r, i % 10, is_hover());
-        snprintf(s, sizeof s, "%.*s", (int)SDL_min(90, strlen(works[i].name) - 4), works[i].name);
+        snprintf(s, sizeof s, "%.90s", short_name(works[i].name));
         text(f18, s, r.x + 24, r.y + 16, WHITE, 0, 306);
         add(K_FILE, i, r);
     }
@@ -1056,18 +794,18 @@ static void draw_open(void)
     if (nworks > page * 10 + 10) pill(630, 424, 130, 40, NULL, "Altre", K_NEXT, 0, 0xffffff, DARK);
 }
 static const int SX[4] = {118, 686, 306, 498};  /* on the stage: first instrument, second, chords, drums */
-static void draw_stage(void)
+static const char *PART[4] = {"Melodia", "Seconda voce", "Accordi", "Ritmo"};
+static void draw_band(void)                     /* the stage with the four animals; under each one its part, a click turns it off and on */
 {
-    static const int KIND[4] = {0, 1, 2, 3};
-    int on[4] = {count_all(&shown, 0) > 0, count_all(&shown, 1) > 0, any_chord(&shown), shown.beat > 0}, tk, run;
+    int on[4] = {count_all(&shown, 0) > 0, count_all(&shown, 1) > 0, any_chord(&shown), shown.beat > 0}, all;
     Uint32 now = SDL_GetTicks(), when[4];
     typeof(fly[0]) f[NFLY];
-    lock(); memcpy(f, fly, sizeof f); memcpy(when, beat_at, sizeof when); tk = tick; run = running; unlock();
+    lock(); memcpy(f, fly, sizeof f); memcpy(when, beat_at, sizeof when); all = parts; unlock();
     put(stage_bg, scr, 0, 0);
     for (int j = 0; j < 4; j++) {
         static const int ORD[4] = {2, 3, 0, 1};
         int i = ORD[j], age = when[i] ? (int)(now - when[i]) : 9999, hop = on[i] && age < 240 ? (int)(9 * sin(M_PI * age / 240)) : 0, y = (i < 2 ? 196 : 176);
-        put(animal[KIND[i]][!on[i] ? 2 : age < 260 ? 1 : 0], scr, SX[i] - 85, y - hop);
+        put(animal[i][!on[i] ? 2 : age < 260 ? 1 : 0], scr, SX[i] - 85, y - hop);
         if (i == 2) put(bass, scr, SX[i] - 85, y); else if (i == 3) put(drums, scr, SX[i] - 85, y + (age < 80 ? 1 : 0));
         else if (on[i] && shown.inst[i] != 7) put(inst_st[shown.inst[i]], scr, SX[i] - 48, y + 88 - hop / 2);
     }
@@ -1079,6 +817,47 @@ static void draw_stage(void)
         SDL_SetSurfaceAlphaMod(notepic, (Uint8)(age < 900 ? 255 : 255 * (1500 - age) / 600));
         put(notepic, scr, SX[f[i].who] - 14 + (int)(26 * sin(age / 230.0 + i)) + (f[i].who ? -1 : 1) * age / 22, 190 - f[i].row * 5 - age / 16);
     }
+    for (int i = 0; i < 4; i++) if (on[i]) {
+        int w, yes = all >> i & 1, h = is_hover();
+        TTF_SizeUTF8(f15, PART[i], &w, NULL);
+        w += yes ? 28 : 48;
+        SDL_Rect r = {SX[i] - w / 2, 369, w, 26};
+        if (h) rbox(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 16, 0xffffff);
+        rbox(r.x, r.y, r.w, r.h, 13, yes ? SUN : NIGHT);
+        text(f15, PART[i], r.x + (yes ? 14 : 34), r.y + 4, yes ? DARK : LILAC, 0, 0);
+        if (!yes) { box(scr, (SDL_Rect){r.x + 13, r.y + 12, 13, 3}, 0xd6c4ec); box(scr, (SDL_Rect){r.x + 18, r.y + 7, 3, 13}, 0xd6c4ec); }
+        add(K_PART, i, (SDL_Rect){SX[i] - 80, 186, 160, 212});
+    }
+}
+static const char *caption(void)                /* the first page: what the band is doing */
+{
+    static const char *const S_[4] = {"La volpe suona la melodia: è la parte che si canta.", "Il coniglio suona una seconda voce. Tutto insieme è una canzone!", "L’orso aggiunge gli accordi: tre note insieme.", "La rana tiene il ritmo con la batteria."};
+    if (!running) return "Una canzone è fatta di parti diverse, suonate insieme. Fanne una tua!";
+    if (!build) return "Clicca un animale: smette di suonare, o ricomincia.";
+    int k_ = SDL_clamp(seen - 1, 0, 4), p = plan[SDL_min(3, k_)], old = k_ ? plan[SDL_min(3, k_ - 1)] : 0;
+    if (k_ > 3 || p == old) return "Tutto insieme è una canzone. Ora fanne una tua!";
+    for (int i = 0; i < 4; i++) if ((p & ~old) >> i & 1) return S_[i];
+    return "";
+}
+static void draw_home(void)
+{
+    int run = running;
+    draw_band();
+    header("Canzoni", 0);
+    text(f13, "La banda suona", 446, 13, LILAC, 1, 0); { int w; TTF_SizeUTF8(f18, shown.title, &w, NULL); text(w > 200 ? f15 : f18, shown.title, 446, w > 200 ? 31 : 29, YELLOW, 1, 204); }
+    pill(556, 10, 108, 44, idark[run ? I_STOP : I_PLAY], run ? "Ferma" : "Suona", K_AGAIN, 0, run ? 0xff7a8c : 0xffffff, DARK);
+    pill(672, 10, 114, 44, NULL, "Un’altra", K_OTHER, 0, 0xffffff, DARK);
+    text(f16, caption(), W / 2, 402, WHITE, 1, 780);
+    pill(14, 428, 262, 46, idark[I_MATITA], "Crea la tua canzone", K_INVENT, 0, SUN, DARK);
+    pill(286, 428, 118, 46, NULL, "Famose", K_FAMOUS, 0, 0xffffff, DARK);
+    pill(414, 428, 100, 46, NULL, "Sfide", K_MISSIONS, 0, 0xffffff, DARK);
+    pill(524, 428, 136, 46, NULL, "Completa", K_LEVELS, 0, 0xffffff, DARK);
+    pill(670, 428, 116, 46, NULL, "Apri", K_OPEN, 0, 0xffffff, DARK);
+}
+static void draw_stage(void)
+{
+    int tk = tick, run = running;
+    draw_band();
     header("", 1);
     { int w; const char *n = *shown.title ? shown.title : "La mia canzone"; TTF_SizeUTF8(f28, n, &w, NULL); int small = w > (stage_from == FAMOUS ? 316 : 446); text(small ? f20 : f28, n, (200 + (stage_from == FAMOUS ? 520 : 652)) / 2, small ? 20 : 14, WHITE, 1, stage_from == FAMOUS ? 316 : 446); }
     pill(stage_from == FAMOUS ? 528 : 660, 10, 122, 44, idark[run ? I_STOP : I_PLAY], run ? "Ferma" : "Ancora", K_AGAIN, 0, SUN, DARK);
@@ -1106,7 +885,7 @@ static void draw(void)
     Uint32 t = SDL_GetTicks();
     int h = hover;
     nitems = 0; need = 0;
-    if (mode != STAGE) put(plain, scr, 0, 0);
+    if (mode != STAGE && mode != HOME) put(plain, scr, 0, 0);
     if (pop) hover = -1;
     lit = mode == EDIT && running && tick >= 0 && tick / 32 == piece ? tick % 32 / 2 : -1;
     switch (mode) {
@@ -1123,7 +902,7 @@ static void draw(void)
     draw_toast(384, 364);
     SDL_UpdateWindowSurface(win);
     t = SDL_GetTicks() - t;
-    if (getenv("EEE_TIMES")) { all += t; times++; most = SDL_max(most, t); if (times % 100 == 0 || mode != STAGE) { printf("page %d drawn in %u ms, all %.1f, slowest %u\n", mode, t, (double)all / times, most); fflush(stdout); } }
+    if (getenv("EEE_TIMES")) { all += t; times++; most = SDL_max(most, t); if (times % 100 == 0 || (mode != STAGE && mode != HOME)) { printf("page %d drawn in %u ms, all %.1f, slowest %u\n", mode, t, (double)all / times, most); fflush(stdout); } }
 }
 static void draw_step(int to)                   /* while playing only two columns, the chords and the pieces change */
 {
@@ -1176,12 +955,35 @@ static int save_song(void)
     SDL_FreeSurface(s);
     return ok;
 }
-static int keep_free(void)                      /* before another song takes its place: a changed song is never thrown away */
+static void put_away(void) { blank(&k.s); *k.file = 0; k.dirty = 0; store(); }
+static int may_go(void)                         /* before one's own song is closed or replaced: save it? 0 = stay here */
 {
-    if (!k.dirty || empty(&k.s) || save_song()) return 1;
-    say("Non riesco a salvare: forse il disco è pieno");
-    return 0;
+    hush();
+    if (k.dirty && !empty(&k.s)) {
+        int a = chiedi_salva("Se salvi, ritrovi la canzone in Apri e in I miei lavori.");
+        if (a == RESTA) return 0;
+        if (a == SALVA) { if (!save_song()) { say("Non riesco a salvare: forse il disco è pieno"); return 0; } fatto("canzoni"); }
+    }
+    put_away();
+    return 1;
 }
+static void play_intro(void)                    /* the band puts a famous song together: the melody, then who else plays in it, one a piece */
+{
+    static const int ADD[3] = {4, 8, 2};
+    int m = 1, n = 1;
+    famous(intro, &shown);
+    if (!shown.beat) set_beat(&shown, 7);
+    start(&shown, 0, shown.n, 1);
+    int has = (count_all(&shown, 1) ? 2 : 0) | (any_chord(&shown) ? 4 : 0) | 8;
+    lock();
+    plan[0] = 1;
+    for (int i = 0; i < 3; i++) if (has & ADD[i]) plan[n++] = (Uint8)(m |= ADD[i]);
+    while (n < 4) plan[n++] = (Uint8)m;
+    build = shown.n * (shown.n < 4 ? 3 : shown.n < 6 ? 2 : 1);
+    unlock();
+}
+static int want_intro = 1;
+static void go_home(void) { mode = HOME; cur_s = -1; pop = focus = 0; want_intro = 0; famous(intro, &shown); if (!shown.beat) set_beat(&shown, 7); need = 1; }
 static void edit(int kd, Song *s) { mode = EDIT; kind = kd; S = s; piece = part = 0; cur_r = -1; pop = focus = 0; forget(); need = 1; }
 static void open_level(int l)
 {
@@ -1261,23 +1063,31 @@ static int press(int kd, int arg)               /* returns 0 to leave the app */
     switch (kd) {
     case K_BACK:
         cur_s = -1;
-        if (mode == HOME) return 0;
+        if (mode == HOME || only_play) { hush(); return 0; }
+        if (mode == EDIT && kind == FREE && !may_go()) break;
         hush();
         if (mode == STAGE) { mode = stage_from; if (mode == EDIT) need = 1; }
-        else if (mode == OPEN && open_beats) mode = EDIT;
         else if (mode == EDIT && kind != FREE) mode = kind == MISSION ? MISSIONS : LEVELS;
-        else mode = HOME;
+        else go_home();
         if (unsaved) store();
         break;
-    case K_INVENT: edit(FREE, &k.s); if (empty(S)) say("Clicca le caselle, oppure premi Idea"); break;
-    case K_MISSIONS: liv = first_open(k.mstar); mode = MISSIONS; cur_s = -1; break;
-    case K_LEVELS: liv = first_open(k.lstar); mode = LEVELS; cur_s = -1; break;
-    case K_FAMOUS: mode = FAMOUS; cur_s = -1; break;
-    case K_OPEN: open_beats = 0; load_works(is_song); page = 0; mode = OPEN; cur_s = -1; break;
+    case K_INVENT: hush(); edit(FREE, &k.s); if (empty(S)) say("Clicca le caselle, oppure premi Idea"); break;
+    case K_MISSIONS: hush(); liv = first_open(k.mstar); mode = MISSIONS; cur_s = -1; break;
+    case K_LEVELS: hush(); liv = first_open(k.lstar); mode = LEVELS; cur_s = -1; break;
+    case K_FAMOUS: hush(); mode = FAMOUS; cur_s = -1; break;
+    case K_OPEN: hush(); load_works(is_song); page = 0; mode = OPEN; cur_s = -1; break;
     case K_ROW: hear_note(arg, S->inst[part]); break;
     case K_VOICE: if (part == arg) { pop = P_INST; } else part = arg; break;
     case K_SLOW: case K_FAST: before(); S->tempo = SDL_clamp(S->tempo + (kd == K_FAST ? 10 : -10), 60, 180); changed(); break;
-    case K_BEAT: pop = P_BEAT; break;
+    case K_BEAT:
+        pop = P_BEAT; nmybeat = 0;
+        load_works(is_ritmo); allbeats = nworks;
+        for (int i = 0; i < nworks && nmybeat < 2; i++) {
+            Ritmo r;
+            if (!work_data(works[i].name, &r, sizeof r, "EEERITM1") || strlen(works[i].name) > 250) continue;
+            snprintf(mybeat[nmybeat].name, sizeof mybeat->name, "%s", works[i].name); memcpy(mybeat[nmybeat++].on, r.on, sizeof r.on);
+        }
+        break;
     case K_ACC: pop = P_ACC; break;
     case K_CONCERT: if (empty(S)) say("Prima metti qualche nota"); else { if (unsaved) store(); on_stage(S, EDIT); } break;
     case K_IDEA: idea(); if (!running) start(S, piece, piece + 1, 0); break;
@@ -1305,17 +1115,16 @@ static int press(int kd, int arg)               /* returns 0 to leave the app */
     case K_UNDO: case K_REDO: if (kind == FILL) { if (won) break; if (running) hush(); memset(bad, 0, sizeof bad); } travel(kd == K_UNDO); break;
     case K_SAVE:
         if (empty(S)) { say("Prima metti qualche nota"); break; }
-        if (save_song()) { char s[96]; fatto("canzoni"); snprintf(s, sizeof s, "Salvata: %.*s", (int)SDL_min(60, strlen(k.file) - 4), k.file); say(s); } else say("Non riesco a salvare: forse il disco è pieno");
+        if (save_song()) { char s[96]; fatto("canzoni"); snprintf(s, sizeof s, "Salvata: %.60s", short_name(k.file)); say(s); } else say("Non riesco a salvare: forse il disco è pieno");
         break;
     case K_NEW:
         hush();
         if (kind == MISSION) { before(); blank(S); piece = 0; changed(); break; }
         if (empty(S) && !*S->title) { say("Questa canzone è già nuova"); break; }
-        if (keep_free()) { int was = k.dirty == 0 && *k.file && !empty(&k.s); blank(&k.s); *k.file = 0; k.dirty = 0; edit(FREE, &k.s); store(); say(was ? "L’altra canzone è salvata: la trovi in Apri" : "Pronti: canzone nuova"); }
+        if (may_go()) { edit(FREE, &k.s); say("Pronti: canzone nuova"); }
         break;
     case K_PICKINST: if (S->inst[part] != arg) { before(); S->inst[part] = (Uint8)arg; changed(); } pop = 0; if (!running) hear_note(4, arg); break;
     case K_PICKBEAT:
-        if (arg == MYBEAT) { hush(); pop = 0; open_beats = 1; load_works(is_ritmo); page = 0; mode = OPEN; cur_s = -1; break; }
         before(); set_beat(S, arg); changed(); pop = 0;
         if (!running && arg) start(S, piece, piece + 1, 0);
         break;
@@ -1326,22 +1135,29 @@ static int press(int kd, int arg)               /* returns 0 to leave the app */
     case K_MISSION: if (k.mission != arg) { blank(&k.m); k.mission = arg; unsaved = 1; } liv = arg / 6; edit(MISSION, &k.m); if (mission_stars() < 3) pop = P_WHY; break;
     case K_LEVEL: open_level(arg); break;
     case K_SONG: famous(arg, &goal); on_stage(&goal, FAMOUS); break;
-    case K_CHANGE: hush(); if (keep_free()) { k.s = shown; set_beat(&k.s, k.s.beat); *k.file = 0; k.dirty = 0; edit(FREE, &k.s); store(); say("È tua: cambia le note come vuoi"); } break;
+    case K_CHANGE: if (may_go()) { k.s = shown; set_beat(&k.s, k.s.beat); *k.file = 0; k.dirty = 0; edit(FREE, &k.s); store(); say("È tua: cambia le note come vuoi"); } break;
     case K_FILE:
-        if (open_beats) {
-            Ritmo r;
-            if (!work_data(works[arg].name, &r, sizeof r, "EEERITM1") || r.tempo < 60 || r.tempo > 180) { say("Non riesco ad aprire questo ritmo"); break; }
-            before(); S->beat = MYBEAT; memcpy(S->on, r.on, sizeof S->on); S->tempo = r.tempo; changed(); mode = EDIT; start(S, piece, piece + 1, 0);
-        } else {
+        {
             static Song s;
             if (!work_data(works[arg].name, &s, sizeof s, MARK) || !good(&s) || strlen(works[arg].name) >= sizeof k.file) { say("Non riesco ad aprire questa canzone"); break; }
-            if (!keep_free()) break;
+            if (!may_go()) break;
             k.s = s; snprintf(k.file, sizeof k.file, "%s", works[arg].name); k.dirty = 0; edit(FREE, &k.s); store();
         }
         break;
     case K_PREV: page--; break;
     case K_NEXT: page++; break;
-    case K_AGAIN: if (running) hush(); else start(&shown, 0, shown.n, 0); break;
+    case K_PART: if (!running) { if (mode == HOME) play_intro(); else start(&shown, 0, shown.n, 0); } lock(); if (build) { build = 0; loop = 0; if (mode == HOME) parts = plan[3]; } parts ^= 1 << arg; unlock(); break;
+    case K_OTHER: hush(); intro = (intro + 1) % NFAM; play_intro(); break;
+    case K_MYBEAT: {
+        Ritmo r;
+        char n[256];
+        hush();
+        if (arg >= 0) snprintf(n, sizeof n, "%s", mybeat[arg].name); else if (!scegli_lavoro(n, sizeof n, L_RITMO, "Scegli un ritmo")) break;
+        pop = 0;
+        if (!work_data(n, &r, sizeof r, "EEERITM1") || r.tempo < 60 || r.tempo > 180) { say("Non riesco ad aprire questo ritmo"); break; }
+        before(); S->beat = MYBEAT; memcpy(S->on, r.on, sizeof S->on); S->tempo = r.tempo; changed(); start(S, piece, piece + 1, 0);
+        break; }
+    case K_AGAIN: if (!running && mode == HOME) play_intro(); else if (running) hush(); else start(&shown, 0, shown.n, 0); break;
     case K_CHECK: hush(); check(); break;
     case K_GONEXT:
         hush();
@@ -1436,6 +1252,91 @@ static void grid_up(int x)
     if (ihist && !memcmp(&hist[ihist - 1], S, sizeof *S)) nhist = --ihist;      /* nothing changed after all */
     look_mission();
 }
+/* copy and paste of whole pieces, also into another song; the other programs get a picture of the notes */
+#define COPIED "EEECANc1"
+enum { DO_COPY, DO_CUT, DO_PASTE, DO_MORE, DO_NOTE };
+static int note_r, note_s;                      /* the note the right button clicked */
+static int copy_piece(void)
+{
+    SDL_Rect r = {GX, GY, NS * SW, NR * SH};
+    SDL_Surface *c = SDL_CreateRGBSurfaceWithFormat(0, r.w, r.h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!c || !(scr = SDL_GetWindowSurface(win))) return 0;
+    SDL_BlitSurface(scr, &r, c, NULL);
+    for (int y = 0; y < c->h; y++) for (int x = 0; x < c->w; x++) ((Uint32 *)((Uint8 *)c->pixels + y * c->pitch))[x] |= 0xff000000;
+    int ok = appunti_metti(c, &S->p[piece], sizeof(Piece), COPIED);
+    SDL_FreeSurface(c);
+    return ok;
+}
+static void doing(int k)
+{
+    int t;
+    leave_text(); need = 1;
+    if (kind == FILL) { say("Qui copi e incolli solo nelle tue canzoni"); return; }
+    if (k == DO_COPY || k == DO_CUT) {
+        if (!copy_piece()) return;
+        if (k == DO_CUT) press(K_CUT, 0);
+        say(k == DO_CUT ? "Pezzo tagliato! Con Ctrl + V lo rimetti" : "Pezzo copiato! Con Ctrl + V lo incolli dopo questo");
+    } else if (k == DO_PASTE) {
+        Piece q;
+        Song t_ = *S;
+        Ritmo b;
+        if (appunti_miei(&b, sizeof b, "EEERITc1") && b.tempo >= 60 && b.tempo <= 180) {       /* a rhythm copied in Ritmi becomes the drums */
+            before(); S->beat = MYBEAT; memcpy(S->on, b.on, sizeof S->on); S->tempo = b.tempo; changed(); say("Il ritmo di Ritmi ora suona nella tua canzone");
+            return;
+        }
+        if (!appunti_miei(&q, sizeof q, COPIED)) { say(appunti_c_e(NULL) ? "Qui si incollano solo i pezzi di canzone" : "Prima copia un pezzo con Ctrl + C"); return; }
+        t_.p[0] = q; t_.n = 1;
+        if (!good(&t_)) return;
+        int bare = 1;
+        for (size_t i = 0; i < sizeof S->p[piece].len; i++) bare &= !((Uint8 *)S->p[piece].len)[i];
+        before();
+        if (!bare) { int n = S->n; add_piece(0); if (S->n == n) return; }         /* an empty piece is filled, otherwise a new one comes after it */
+        S->p[piece] = q; changed(); look_mission(); say("Pezzo incollato");
+    } else if (k == DO_MORE) press(K_COPY, 0);
+    else if (k == DO_NOTE && find(part, note_r, note_s, &t)) { before(); S->p[piece].len[part][note_r][t] = 0; changed(); look_mission(); }
+}
+static void draw(void);
+static void right_button(int x, int y, int i)
+{
+    int t, kd = i < 0 ? -1 : items[i].kind;
+    if (mode != EDIT || kind == FILL || pop || (kd != K_CELL && kd != K_PIECE)) return;
+    if (kd == K_PIECE) press(K_PIECE, items[i].arg);
+    note_r = row_at(y); note_s = col_at(x);
+    int note = kd == K_CELL && find(part, note_r, note_s, &t);
+    draw();
+    const Voce v[] = {{IC_COPIA, "Copia il pezzo", "Ctrl C", 1}, {IC_TAGLIA, "Taglia il pezzo", "Ctrl X", S->n > 1}, {IC_INCOLLA, "Incolla", "Ctrl V", appunti_c_e(COPIED) || appunti_c_e("EEERITc1")}, {IC_UGUALE, "Fanne uno uguale", "Ctrl D", 1}, {IC_TOGLI, "Togli la nota", "Canc", note}};
+    int k = menu_destro(x, y, v, 5);
+    if (k >= 0) doing(k);
+}
+static int at(int x, int y);
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0 || mode != EDIT || pop) return 0;
+    Item t = items[i];
+    switch (t.kind) {
+    case K_BACK: return card_barra(t.r, "Indietro", NULL);
+    case K_UNDO: return card_barra(t.r, "Annulla", NULL);
+    case K_REDO: return card_barra(t.r, "Rifai", NULL);
+    case K_NEW: if (kind != FREE) { aiuto_card(t.r, NULL, "Da capo", "Svuota tutto e ricomincia", NULL); return 1; } return card_barra(t.r, "Nuovo", "Una canzone nuova");
+    case K_OPEN: return card_barra(t.r, "Apri", "Riprende una canzone salvata");
+    case K_SAVE: return card_barra(t.r, "Salva", NULL);
+    case K_VOICE: aiuto_card(t.r, NULL, INST[S->inst[t.arg]], part == t.arg ? "Clicca di nuovo per cambiarlo" : "Scrivi le note di questo strumento", NULL); return 1;
+    case K_SLOW: case K_FAST: aiuto_card(t.r, NULL, t.kind == K_FAST ? "Più veloce" : "Più lenta", "La velocità della canzone", NULL); return 1;
+    case K_BEAT: aiuto_card(t.r, NULL, "Ritmo", "La batteria, anche uno fatto da te", NULL); return 1;
+    case K_ACC: aiuto_card(t.r, NULL, "Accompagnamento", "Come si suonano gli accordi", NULL); return 1;
+    case K_CONCERT: aiuto_card(t.r, NULL, "Concerto", "La banda suona la tua canzone", NULL); return 1;
+    case K_IDEA: aiuto_card(t.r, NULL, "Idea", "Inventa una melodia per te", NULL); return 1;
+    case K_MAGIC: aiuto_card(t.r, NULL, "Accordi", "Trova quelli adatti alle tue note", NULL); return 1;
+    case K_COPY: aiuto_card(t.r, NULL, "Uguale", "Un altro pezzo uguale a questo", "Ctrl D"); return 1;
+    case K_WIPE: aiuto_card(t.r, NULL, "Svuota", "Toglie le note di questo pezzo", NULL); return 1;
+    case K_CUT: aiuto_card(t.r, NULL, "Togli", "Toglie questo pezzo", NULL); return 1;
+    case K_PLAY: aiuto_card(t.r, NULL, "Suona", kind == FILL ? "La melodia giusta" : "Tutta la canzone", "Spazio"); return 1;
+    case K_LOOP: aiuto_card(t.r, NULL, "Ripeti", "Suona solo questo pezzo", NULL); return 1;
+    case K_ADD: aiuto_card(t.r, NULL, "Un pezzo in più", "Lo mette dopo questo", NULL); return 1;
+    }
+    return 0;
+}
 static void typed(const char *t)
 {
     char *w = focus == F_TITLE ? S->title : S->p[piece].words;
@@ -1467,12 +1368,20 @@ static int key(SDL_KeyboardEvent *e)
         if (e->keysym.mod & KMOD_CTRL) {
             if (s == SDLK_z) press(e->keysym.mod & KMOD_SHIFT ? K_REDO : K_UNDO, 0);
             if (s == SDLK_y) press(K_REDO, 0);
-            if (s == SDLK_s && kind == FREE && !e->repeat) press(K_SAVE, 0);
+            if (e->repeat) return 1;
+            if (s == SDLK_s && kind == FREE) press(K_SAVE, 0);
+            if (s == SDLK_n && kind == FREE) press(K_NEW, 0);
+            if (s == SDLK_o && kind == FREE) press(K_OPEN, 0);
+            if (s == SDLK_c || s == SDLK_x || s == SDLK_v || s == SDLK_d) doing(s == SDLK_c ? DO_COPY : s == SDLK_x ? DO_CUT : s == SDLK_v ? DO_PASTE : DO_MORE);
             return 1;
         }
         if (s == SDLK_SPACE && !e->repeat) return press(kind == FILL ? running && !heard.zero ? K_MINE : K_PLAY : running && loop ? K_LOOP : K_PLAY, 0);
         if ((s == SDLK_PAGEDOWN && piece + 1 < S->n) || (s == SDLK_PAGEUP && piece)) return press(K_PIECE, piece + (s == SDLK_PAGEDOWN ? 1 : -1));
         if (dx || dy) { if (cur_r < 0) { cur_r = 0; cur_s = 0; } else { cur_r = SDL_clamp(cur_r - dy, 0, NR - 1); cur_s = SDL_clamp(cur_s + dx, 0, NS - 1); } need = 1; }
+        if (s == SDLK_DELETE && kind != FILL && !e->repeat) {
+            if (cur_r >= 0) { note_r = cur_r; note_s = cur_s; } else if (hover >= 0 && hover < nitems && items[hover].kind == K_CELL) { note_r = NR - 1 - items[hover].arg / NS; note_s = items[hover].arg % NS; } else return 1;
+            doing(DO_NOTE); return 1;
+        }
         int t, on = cur_r >= 0 && find(part, cur_r, cur_s, &t);
         if (enter && cur_r < 0) return press(kind == FILL ? won ? K_GONEXT : K_CHECK : all_done ? K_GONEXT : K_PLAY, 0);
         if (enter) {
@@ -1482,12 +1391,18 @@ static int key(SDL_KeyboardEvent *e)
         if (on && kind != FILL && (s == SDLK_PLUS || s == SDLK_KP_PLUS || s == SDLK_MINUS || s == SDLK_KP_MINUS)) { before(); put_note(part, cur_r, t, S->p[piece].len[part][cur_r][t] + (s == SDLK_PLUS || s == SDLK_KP_PLUS ? 1 : -1)); changed(); look_mission(); }
         return 1;
     }
-    if (mode == STAGE) { if ((s == SDLK_SPACE || enter) && !e->repeat) press(K_AGAIN, 0); return 1; }
-    int n = mode == HOME ? 4 : mode == OPEN ? SDL_min(10, nworks - page * 10) : mode == FAMOUS ? NFAM : 6, wide = mode == HOME ? 1 : 2;
-    if ((dx || dy) && n > 0) { cur_s = cur_s < 0 ? 0 : SDL_clamp(cur_s + (mode == HOME ? dx : dx + wide * dy), 0, n - 1); need = 1; }
-    if (enter && cur_s >= 0 && cur_s < n) return press(mode == HOME ? (int[]){K_INVENT, K_MISSIONS, K_LEVELS, K_FAMOUS}[cur_s] : mode == MISSIONS ? K_MISSION : mode == LEVELS ? K_LEVEL : mode == FAMOUS ? K_SONG : K_FILE, mode == OPEN ? page * 10 + cur_s : mode == MISSIONS || mode == LEVELS ? liv * 6 + cur_s : cur_s);
+    if (mode == STAGE || mode == HOME) {
+        int a = s >= SDLK_1 && s <= SDLK_4 ? (int[]){0, 2, 3, 1}[s - SDLK_1] : -1;                    /* as they stand, from the left */
+        if (e->repeat) return 1;
+        if (a >= 0) { int has = a == 0 ? count_all(&shown, 0) : a == 1 ? count_all(&shown, 1) : a == 2 ? any_chord(&shown) : shown.beat; if (has) press(K_PART, a); }
+        if (s == SDLK_SPACE || (enter && mode == STAGE)) press(K_AGAIN, 0);
+        else if (enter) press(K_INVENT, 0);
+        return 1;
+    }
+    int n = mode == OPEN ? SDL_min(10, nworks - page * 10) : mode == FAMOUS ? NFAM : 6;
+    if ((dx || dy) && n > 0) { cur_s = cur_s < 0 ? 0 : SDL_clamp(cur_s + dx + 2 * dy, 0, n - 1); need = 1; }
+    if (enter && cur_s >= 0 && cur_s < n) return press(mode == MISSIONS ? K_MISSION : mode == LEVELS ? K_LEVEL : mode == FAMOUS ? K_SONG : K_FILE, mode == OPEN ? page * 10 + cur_s : mode == MISSIONS || mode == LEVELS ? liv * 6 + cur_s : cur_s);
     if ((mode == MISSIONS || mode == LEVELS) && (s == SDLK_PAGEDOWN || s == SDLK_PAGEUP || s == SDLK_TAB)) return press(K_TAB, (liv + (s == SDLK_PAGEUP ? NLIV - 1 : 1)) % NLIV);
-    if (enter && mode == HOME) return press(K_INVENT, 0);
     return 1;
 }
 static int at(int x, int y)
@@ -1504,53 +1419,75 @@ static SDL_Surface *dark_copy(SDL_Surface *s)   /* the same sign in dark, for li
 static SDL_Surface *flat(const char *n) { SDL_Surface *b = pic(n), *s = SDL_ConvertSurface(b, scr->format, 0); if (!s) exit(1); SDL_FreeSurface(b); SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE); return s; }
 
 /* ---------------------------------------------------------------- the "?" */
+static void before_help(void) { if (mode == HOME && running) want_intro = 1; hush(); }
 static void help_tips(void)
 {
     if (d.what) return;
     if (pop) {
         if (pop == P_INST) aiuto_say("Ogni strumento ha il suo timbro, cioè il colore del suono. Provane due molto diversi: si distinguono meglio.");
-        if (pop == P_BEAT) { aiuto_say("La batteria tiene il tempo di tutta la canzone."); aiuto_item(K_PICKBEAT, MYBEAT, "Qui scegli un ritmo che hai creato e salvato con Ritmi."); }
+        if (pop == P_BEAT) { aiuto_say("La batteria tiene il tempo di tutta la canzone."); aiuto_item(K_MYBEAT, -1, "Qui c’è la batteria fatta da te: i ritmi che hai creato e salvato con Ritmi."); }
         if (pop == P_ACC) aiuto_say("L’accompagnamento è il modo di suonare gli accordi sotto la melodia. Serve almeno un accordo per sentirlo.");
         if (pop == P_CHORD) aiuto_say("Un accordo è un gruppo di tre note suonate insieme. Quelli maggiori sono allegri, quelli minori più malinconici.");
         return;
     }
     switch (mode) {
     case HOME:
-        aiuto_say("Qui scrivi canzoni e scopri come sono fatte. Poi le suona una banda di animali.");
+        aiuto_example("canzoni_es1 canzoni_es2", "Qui scrivi una melodia, scegli chi la suona e aggiungi parole, accordi e ritmo. Poi la suona una banda di animali.");
+        aiuto_area(30, 180, 740, 218, "Volpe|suona la melodia\nOrso|suona gli accordi\nRana|suona la batteria\nConiglio|suona la seconda voce");
+        aiuto_item(K_OTHER, -1, "Quando apri Canzoni la banda ti suona una canzone famosa. Qui ne ascolti un’altra.");
         aiuto_item(K_INVENT, -1, "La tua canzone, da zero o con qualche aiuto.");
+        aiuto_item(K_FAMOUS, -1, "Melodie famose da ascoltare, aprire e cambiare.");
         aiuto_item(K_MISSIONS, -1, "Ogni sfida spiega un’idea dei compositori e te la fa provare.");
         aiuto_item(K_LEVELS, -1, "Mancano delle note a una melodia famosa: trovale a orecchio.");
-        aiuto_item(K_FAMOUS, -1, "Melodie famose da ascoltare, aprire e cambiare.");
         aiuto_item(K_OPEN, -1, "Le canzoni che hai salvato.");
+        aiuto_key("Clic", "su un animale: smette di suonare, o ricomincia");
+        aiuto_key("1 - 4", "lo stesso, con la tastiera");
+        aiuto_key("Spazio", "fa suonare e ferma la banda");
+        aiuto_key("Invio", "crea la tua canzone");
+        aiuto_key("Esc", "esce da Canzoni");
         break;
     case EDIT:
         if (kind == FILL) {
+            aiuto_first("completa");
             aiuto_say(BLIND(level) ? "Rimetti le note che mancano. Qui devi trovare anche il ritmo, cioè dove comincia ogni nota." : "Rimetti le note che mancano nella melodia.");
             aiuto_item(K_PLAY, -1, "Ascolta la melodia giusta, tutte le volte che vuoi.");
             aiuto_item(K_CELL, -1, BLIND(level) ? "Clicca una casella chiara per mettere una nota. Dura fino alla nota dopo." : "Ogni spazio chiaro aspetta una nota. Più in alto clicchi, più il suono è acuto.");
             aiuto_item(K_PIECE, -1, "La melodia è divisa in pezzi. Il punto di domanda dice dove manca qualcosa.");
             aiuto_item(K_MINE, -1, "Ascolta la tua versione e confrontala.");
             aiuto_item(K_CHECK, -1, "Controlla segna in rosso le note sbagliate. Al primo colpo vinci tre stelle.");
+            aiuto_key("Clic", "mette una nota"); aiuto_key("Frecce", "scelgono una casella"); aiuto_key("Invio", "mette la nota, o controlla");
+            aiuto_key("Spazio", "suona e ferma"); aiuto_key("Pag su, Pag giù", "cambiano pezzo"); aiuto_key("Ctrl + Z", "annulla"); aiuto_key("Esc", "torna alle melodie");
             break;
         }
+        aiuto_first(kind == MISSION ? "sfida" : "editor");
         if (kind == MISSION) { aiuto_say(MIS[k.mission].why); aiuto_area(200, 4, 350, 56, "I tre obiettivi: ognuno vale una stella e si accende quando ci riesci."); }
         else aiuto_say("Scrivi una melodia, aggiungi accordi e ritmo, poi falla suonare alla banda.");
-        aiuto_item(K_CELL, -1, "Clicca per mettere una nota, trascina il bordo destro per allungarla. Un altro clic la toglie. In alto i suoni sono acuti, in basso gravi.");
+        aiuto_item(K_CELL, -1, "Clic|mette una nota, un altro clic la toglie\nBordo destro|trascinalo: la nota si allunga\nIn alto|i suoni acuti\nIn basso|i suoni gravi");
         if (kind == MISSION) aiuto_area(8, 62, 696, 38, "A sinistra i due strumenti: clicca di nuovo quello giallo per cambiarlo. Poi velocità, ritmo e accompagnamento.");
         else {
             aiuto_item(K_VOICE, -1, "Due strumenti, due melodie. Clicca di nuovo quello giallo per cambiarlo.");
-            aiuto_area(280, 62, 424, 38, "Velocità, ritmo della batteria e modo di suonare gli accordi, che scegli sotto la griglia.");
+            aiuto_area(280, 62, 424, 38, "Lumaca|più lenta\nConiglio|più veloce\nTamburo|il ritmo della batteria, anche uno fatto da te con Ritmi\nNota|come si suonano gli accordi, che scegli sotto la griglia");
         }
-        aiuto_area(714, 62, 78, 168, "Concerto porta la canzone sul palco. Idea inventa una melodia. Accordi trova quelli adatti alle tue note.");
+        aiuto_area(714, 62, 78, 168, "Concerto|porta la canzone sul palco\nIdea|inventa una melodia\nAccordi|trova quelli adatti alle tue note");
         aiuto_item(K_PIECE, -1, "La canzone è fatta di pezzi di due battute. Con + ne aggiungi, trascinandoli cambi l’ordine.");
         aiuto_item(K_PLAY, -1, "Suona tutta la canzone. Il pulsante accanto ripete solo questo pezzo. Premi Spazio per suonare e fermare.");
+        if (kind == FREE) aiuto_item(K_SAVE, -1, "Ricordati di salvare: la canzone la ritrovi in Apri e in I miei lavori.");
+        aiuto_key("Clic", "mette una nota; sulla nota, la toglie"); aiuto_key("Trascina", "la nota: la sposta. Il bordo destro: la allunga"); aiuto_key("Frecce", "scelgono una casella"); aiuto_key("Invio", "mette o toglie la nota");
+        aiuto_key("+  e  -", "allungano e accorciano la nota scelta"); aiuto_key("Canc", "toglie la nota"); aiuto_key("Tasto destro", "apre il menu: copia, incolla, togli"); aiuto_key("Rotella", "cambia pezzo"); aiuto_key("Spazio", "suona e ferma");
+        aiuto_key("Ctrl + C", "copia il pezzo"); aiuto_key("Ctrl + X", "taglia il pezzo"); aiuto_key("Ctrl + V", "incolla il pezzo, anche in un’altra canzone"); aiuto_key("Ctrl + D", "fa un pezzo uguale");
+        aiuto_key("Ctrl + Z", "annulla"); aiuto_key("Ctrl + Y", "rifà");
+        if (kind == FREE) { aiuto_key("Ctrl + S", "salva"); aiuto_key("Ctrl + N", "canzone nuova"); aiuto_key("Ctrl + O", "apre una canzone"); }
+        aiuto_key("Esc", kind == FREE ? "chiude la canzone" : "torna alle sfide");
         break;
     case STAGE:
+        if (only_play) aiuto_first("ascolta");
         aiuto_say("La banda suona la canzone. Le parole si illuminano quando è il momento di cantarle.");
         aiuto_area(30, 180, 176, 205, "La volpe suona la melodia. Chi non ha una parte dorme.");
-        aiuto_area(218, 164, 366, 205, "L’orso suona gli accordi, la rana la batteria.");
+        aiuto_area(218, 164, 366, 205, "L’orso suona gli accordi, la rana la batteria. Clicca un animale per farlo smettere: senti che cosa cambia.");
         aiuto_area(600, 180, 172, 205, "Il coniglio suona il secondo strumento.");
         aiuto_item(K_CHANGE, -1, "Con Cambia la canzone diventa tua: puoi modificare tutto.");
+        aiuto_key("Clic", "su un animale: smette di suonare, o ricomincia"); aiuto_key("1 - 4", "lo stesso, con la tastiera"); aiuto_key("Spazio", "suona e ferma");
+        if (only_play) aiuto_key("Esc", "torna a I miei lavori");
         break;
     case MISSIONS:
         aiuto_say("Ogni sfida ti fa usare un’idea dei compositori: la spiega e ti dà tre obiettivi.");
@@ -1568,37 +1505,49 @@ static void help_tips(void)
         aiuto_item(K_SONG, 15, "Anche questo è un canone. I suoi accordi si ripetono sempre uguali.");
         break;
     default:
-        aiuto_say(open_beats ? "Scegli un ritmo creato con Ritmi: la tua canzone lo userà." : "Clicca una canzone per continuarla. Quella di adesso, se l’hai cambiata, viene salvata da sola.");
+        aiuto_say(nworks ? "Clicca una canzone per continuarla." : "Qui troverai le canzoni che salvi.");
     }
 }
 
 #ifdef TEST
 #include "test.h"
 #else
-int main(void)
+int main(int argc, char **argv)
 {
     char n[40];
+    static Song given;
+    only_play = argc > 1;
+    if (only_play) setenv("EEE_NOTOUR", "1", 1);
     kit_start("Canzoni");
-    aiuto_tell = help_tips; aiuto_before = hush;
+    aiuto_tell = help_tips; aiuto_cards = my_cards; aiuto_before = before_help;
     f13 = font("Rubik-Medium", 13);
     plain = flat("bg_plain"); stage_bg = flat("canzoni_palco");
     home[0] = pic("b_esci"); home[1] = pic("b_esci_f"); back[0] = pic("b_indietro"); back[1] = pic("b_indietro_f");
+    b_new[0] = pic("b_nuovo"); b_new[1] = pic("b_nuovo_f"); b_open[0] = pic("b_apri"); b_open[1] = pic("b_apri_f"); b_save[0] = pic("b_salva"); b_save[1] = pic("b_salva_f");
     undo_b[0] = pic("b_annulla"); undo_b[1] = pic("b_annulla_f"); redo_b[0] = pic("b_rifai"); redo_b[1] = pic("b_rifai_f");
     star[0] = pic("sistema_stella0"); star[1] = pic("sistema_stella1");
     for (int i = 0; i < NICON; i++) { snprintf(n, sizeof n, "canzoni_i_%s", ICON[i]); ico[i] = pic(n); idark[i] = dark_copy(ico[i]); }
     for (int i = 0; i < NINST; i++) { snprintf(n, sizeof n, "canzoni_s_%s", IPIC[i]); inst_big[i] = pic(n); inst_i[i] = smaller(inst_big[i], 28, 28); snprintf(n, sizeof n, "canzoni_g_%s", IPIC[i]); if (i != 7) inst_st[i] = pic(n); }
-    for (int i = 0; i < 4; i++) { for (int j = 0; j < 3; j++) { snprintf(n, sizeof n, "canzoni_a%d%d", i, j); animal[i][j] = pic(n); } snprintf(n, sizeof n, "canzoni_c%d", i); card[i] = pic(n); }
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) { snprintf(n, sizeof n, "canzoni_a%d%d", i, j); animal[i][j] = pic(n); }
     bass = pic("canzoni_basso"); drums = pic("canzoni_batteria"); notepic = pic("canzoni_nota");
-    load();
+    if (only_play) {
+        const char *b = nome_dato(argv[1]);
+        if (!is_song(b) || !work_data(b, &given, sizeof given, MARK) || !good(&given)) { fprintf(stderr, "canzoni: cannot open this song\n"); return 2; }
+        if (!*given.title) { char t[300]; snprintf(t, sizeof t, "%s", b); nome_corto(t); snprintf(given.title, sizeof given.title, "%s", t); if (!utf_ok(given.title, sizeof given.title)) *given.title = 0; }
+    } else load();
     srand((unsigned)time(NULL));
     cur_s = -1;
+    intro = first_time ? 4 : rand() % NFAM;                                     /* the first time Fra Martino, that has all four parts */
+    go_home();
+    if (only_play) { on_stage(&given, HOME); cur_s = -1; }
+    else if (k.dirty && !empty(&k.s)) { edit(FREE, &k.s); say("Ecco la canzone che avevi lasciato"); } else { blank(&k.s); *k.file = 0; k.dirty = 0; want_intro = 1; }
     printf("canzoni ready after %u ms\n", SDL_GetTicks()); fflush(stdout);
     SDL_StartTextInput();
     for (int run = 1; run; ) {
         SDL_Event ev;
         int playing = running;
         if (need) draw();
-        if (SDL_WaitEventTimeout(&ev, playing ? mode == STAGE ? 40 : 12 : focus ? 250 : toast_end ? 100 : 500)) do switch (ev.type) {
+        if (SDL_WaitEventTimeout(&ev, playing ? mode == STAGE || mode == HOME ? 40 : 12 : want_intro ? 100 : focus ? 250 : toast_end ? 100 : 500)) do switch (ev.type) {
             case SDL_QUIT: run = 0; break;
             case SDL_WINDOWEVENT: need = 1; break;
             case SDL_KEYDOWN: run = key(&ev.key) && run; break;
@@ -1610,6 +1559,7 @@ int main(void)
                 if (h != hover) { hover = h; need = 1; }
                 break; }
             case SDL_MOUSEBUTTONDOWN: {
+                if (ev.button.button == SDL_BUTTON_RIGHT && !d.what) { right_button(ev.button.x, ev.button.y, at(ev.button.x, ev.button.y)); break; }
                 if (ev.button.button != SDL_BUTTON_LEFT || d.what) break;
                 if (need) draw();               /* so that the buttons are where they are seen */
                 int i = at(ev.button.x, ev.button.y);
@@ -1618,16 +1568,24 @@ int main(void)
                 if (it.kind == K_CELL) { leave_text(); toast_end = 0; need = 1; grid_down(ev.button.x, ev.button.y); d.from = d.r * NS + d.s; }
                 else { if (it.kind == K_PIECE && kind != FILL) d = (typeof(d)){.what = D_PIECE, .from = it.arg, .x = ev.button.x, .y = ev.button.y}; run = press(it.kind, it.arg) && run; }
                 break; }
+            case SDL_MOUSEWHEEL: {
+                int w = ev.wheel.y > 0 ? -1 : 1;
+                if (!ev.wheel.y || d.what || pop || focus) break;
+                if (mode == EDIT && piece + w >= 0 && piece + w < S->n) press(K_PIECE, piece + w);
+                if (mode == OPEN && page + w >= 0 && (page + w) * 10 < nworks) { page += w; need = 1; }
+                if ((mode == MISSIONS || mode == LEVELS) && liv + w >= 0 && liv + w < NLIV) press(K_TAB, liv + w);
+                break; }
             case SDL_MOUSEBUTTONUP: if (ev.button.button == SDL_BUTTON_LEFT && d.what) grid_up(ev.button.x); break;
         } while (run && SDL_PollEvent(&ev));
         silent_clock();
+        if (want_intro && mode == HOME && SDL_GetTicks() > 500) { want_intro = 0; play_intro(); }
         if (toast_end && SDL_TICKS_PASSED(SDL_GetTicks(), toast_end)) { toast_end = 0; need = 1; }
         static Uint32 kept_at, blink;           /* if the battery dies, only some seconds are lost */
         if (unsaved && SDL_GetTicks() - kept_at > 8000) { kept_at = SDL_GetTicks(); store(); }
         if (focus && SDL_GetTicks() / 500 != blink) { blink = SDL_GetTicks() / 500; need = 1; }
         lock(); int e = ended; ended = 0; unlock();
         if (e) need = 1;
-        if (mode == STAGE) { static Uint32 till; if (running) till = SDL_GetTicks() + 1600; if (!SDL_TICKS_PASSED(SDL_GetTicks(), till)) need = 1; }
+        if (mode == STAGE || mode == HOME) { static Uint32 till; if (running) till = SDL_GetTicks() + 1600; if (!SDL_TICKS_PASSED(SDL_GetTicks(), till)) need = 1; }
         else if (mode == EDIT && !need && !pop) {
             int t = tick, p = running && t >= 0 ? t / 32 : -1;
             if (p >= 0 && !loop && p != piece && p < S->n && !d.what && !focus) { piece = p; need = 1; }     /* the page turns with the song */

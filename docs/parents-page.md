@@ -1,10 +1,10 @@
 # Parents' page
 
-Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.4.4. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
+Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.5.0. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
 
 ## What parents can do
 
-- Look at the child's works, download or delete them, and send photos to the computer.
+- Look at the child's works in their folders, download them (films as GIF, songs as MP3), put them in the bin or empty it, and send photos to the computer.
 - Set the minutes per day and a time in the evening when it stops, or give 30 minutes more.
 - Choose which apps are visible, the volume, and whether the computer really sleeps.
 - Make everything [as new](#as-new).
@@ -31,9 +31,13 @@ With *Sospensione vera* ("Real sleep") turned off on the phone, only the screen 
 
 ## How a phone connects
 
-**The very first time**, a guide on the child's computer explains why a phone is needed and leads through the steps.
+**The very first time**, a guide on the child's computer leads through four steps: choose the home Wi-Fi, scan a code, create a profile, put the icon on the phone.
 
 ![The guide for parents at the first start](images/guida.png)
+
+The home Wi-Fi is chosen on the computer, and its password is typed there with the real keyboard. This works only while no parent has a profile. Afterwards the Wi-Fi is changed from the phone. *Senza Wi-Fi per ora* ("Without Wi-Fi for now") skips it and uses the computer's own network, as below.
+
+![Choosing the home Wi-Fi](images/wifi.png)
 
 **For each phone**, open *Collega un telefono* ("Connect a phone") on the child's computer and scan the QR code. Type a name and choose 6 numbers. From then on the phone is remembered, and the page only asks for the 6 numbers, again after 10 minutes without use.
 

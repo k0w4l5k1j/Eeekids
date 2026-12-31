@@ -198,7 +198,7 @@ NZL|Nuova Zelanda|Wellington|inglese e maori|dollaro neozelandese|Il suo simbolo
 PLW|Palau|Ngerulmud|palauano e inglese|dollaro americano|C’è un lago pieno di meduse quasi innocue, dove si può nuotare.
 PNG|Papua Nuova Guinea|Port Moresby|tok pisin, inglese e altre|kina|È il Paese con più lingue del mondo: più di 800.
 SLB|Isole Salomone|Honiara|inglese|dollaro delle Salomone|Sono quasi mille isole, coperte di foreste.
-TON|Tonga|Nuku’alofa|tongano e inglese|paʻanga|È l’unico regno del Pacifico: ha ancora un re.
+TON|Tonga|Nuku’alofa|tongano e inglese|pa’anga|È l’unico regno del Pacifico: ha ancora un re.
 TUV|Tuvalu|Funafuti|tuvaluano e inglese|dollaro australiano|È uno dei Paesi meno popolati: circa 10 mila abitanti.
 VUT|Vanuatu|Port Vila|bislama, inglese, francese|vatu|Sull’isola di Tanna c’è un vulcano quasi sempre in eruzione.
 WSM|Samoa|Apia|samoano e inglese|tala|Qui visse Robert Louis Stevenson, che scrisse L’isola del tesoro.

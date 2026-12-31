@@ -5,6 +5,7 @@
 #define NLV 4
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define BX 24
 #define BY 70
@@ -14,7 +15,7 @@
 #define NUNDO 300
 
 enum { MENU, PLAY, PARTY, END };
-enum { K_BACK, K_SIZE, K_LEVEL, K_LOOK, K_START, K_GOON, K_CELL, K_NUM, K_NOTES, K_ERASE, K_UNDO, K_HELP, K_CHECK, K_AGAIN, K_MENU };
+enum { K_BACK, K_SIZE, K_LEVEL, K_LOOK, K_START, K_GOON, K_CELL, K_NUM, K_NOTES, K_ERASE, K_UNDO, K_HELP, K_CHECK, K_AGAIN, K_MENU, K_REDO };
 enum { IN_BOX, IN_ROW, IN_COL, ALONE, THINK };
 enum { RED = 0xd3203f, BLUE = 0x2459d6 };
 
@@ -45,8 +46,8 @@ static struct {
 } k = {.mark = "SUDOKU1", .size = 0};
 static Uint32 *best_of(int s, int l) { return l < 3 ? &k.best[s][l] : &k.best4[s]; }
 static Uint8 *stars_of(int s, int l) { return l < 3 ? &k.stars[s][l] : &k.stars4[s]; }
-static Grid undo[NUNDO];
-static int nundo, sel, notes, bad[81], help_why, help_cell = -1, help_val, newbest;
+static Grid undo[NUNDO], redo[NUNDO];
+static int nundo, nredo, sel, notes, bad[81], help_why, help_cell = -1, help_val, newbest;
 static char info[220];
 static Uint32 party_at;
 static int msize = 0, mlevel;                   /* chosen in the menu; k.size and k.level belong to the puzzle that is being solved */
@@ -346,7 +347,13 @@ static void draw_play(void)
     int bx = PX + 248, bw = 88;
     pill(bx, BY - 4, bw, 56, notes ? "Note sì" : "Note", K_NOTES, 0, notes ? SUN : MAUVE, notes ? DARK : WHITE);
     pill(bx, BY + 60, bw, 56, "Gomma", K_ERASE, 0, MAUVE, WHITE);
-    pill(bx, BY + 124, bw, 56, "Annulla", K_UNDO, 0, nundo ? MAUVE : PLUM, nundo ? WHITE : LILAC);
+    for (int i = 0; i < 2; i++) {               /* undo and redo, the arrows of every program */
+        int x = bx + i * 46, on = i ? nredo > 0 : nundo > 0;
+        if (on && is_hover()) rbox(x - 3, BY + 121, 48, 62, 17, SUN);
+        rbox(x, BY + 124, 42, 56, 14, on ? MAUVE : PLUM);
+        aiuto_icon(scr, i ? IC_RIFAI : IC_ANNULLA, x + 9, BY + 140, 24, on ? 0xffffff : 0x8d72ac);
+        if (on) add(i ? K_REDO : K_UNDO, 0, (SDL_Rect){x, BY + 124, 42, 56});
+    }
     rbox(PX, 262, PW, 134, 18, PLUM);
     para(f18, *info ? info : notes ? "Con le note segni in piccolo i numeri possibili in una casella." : "Ogni riga, ogni colonna e ogni riquadro deve avere tutto, senza ripetizioni.", PX + 16, 274, PW - 32, 24, WHITE);
     pill(PX, 412, 160, 48, "Aiuto", K_HELP, 0, 0x6fd38b, DARK);
@@ -431,7 +438,7 @@ static void ready_to_play(void)
         sym_c[i] = smaller(sym[i], q - 12, q - 12);
         sym_n[i] = smaller(sym[i], q / 3 - 2, q / 3 - 2);
     }
-    nundo = notes = 0; *info = 0; help_cell = -1;
+    nundo = nredo = notes = 0; *info = 0; help_cell = -1;
     memset(bad, 0, sizeof bad);
     for (sel = 0; sel < N * N - 1 && k.g.val[sel]; ) sel++;
     mode = PLAY;
@@ -446,7 +453,7 @@ static void start(void)
 static void remember(void)
 {
     if (nundo == NUNDO) memmove(undo, undo + 1, sizeof *undo * (size_t)--nundo);
-    undo[nundo++] = k.g;
+    undo[nundo++] = k.g; nredo = 0;
 }
 static void place(int c, int n)
 {
@@ -518,7 +525,8 @@ static int press(int kind, int arg)
     case K_NUM: type(arg); break;
     case K_NOTES: notes = !notes; *info = 0; break;
     case K_ERASE: type(0); break;
-    case K_UNDO: if (nundo) { k.g = undo[--nundo]; memset(bad, 0, sizeof bad); help_cell = -1; *info = 0; } break;
+    case K_REDO: if (nredo) { undo[nundo++] = k.g; k.g = redo[--nredo]; memset(bad, 0, sizeof bad); help_cell = -1; *info = 0; } break;
+    case K_UNDO: if (nundo) { redo[nredo++] = k.g; k.g = undo[--nundo]; memset(bad, 0, sizeof bad); help_cell = -1; *info = 0; } break;
     case K_HELP: help(); break;
     case K_CHECK: { int n = find_wrong(), some = memcmp(k.g.val, k.given, 81);
         k.hints += n > 0;
@@ -549,7 +557,7 @@ static int key(SDL_KeyboardEvent *e)
     if (!n && e->keysym.scancode >= SDL_SCANCODE_1 && e->keysym.scancode <= SDL_SCANCODE_9) n = e->keysym.scancode - SDL_SCANCODE_1 + 1;
     if (n) type(n);
     if (s == SDLK_BACKSPACE || s == SDLK_DELETE || s == SDLK_0) type(0);
-    if (s == SDLK_z && e->keysym.mod & KMOD_CTRL) press(K_UNDO, 0);
+    if (e->keysym.mod & KMOD_CTRL) { if (s == SDLK_y || (s == SDLK_z && e->keysym.mod & KMOD_SHIFT)) press(K_REDO, 0); else if (s == SDLK_z) press(K_UNDO, 0); }
     else if (!e->repeat && s == SDLK_n) press(K_NOTES, 0);
     else if (!e->repeat && s == SDLK_a) press(K_HELP, 0);
     return 1;
@@ -561,24 +569,54 @@ static int at(int x, int y)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_BACK: return card_barra(r, mode == MENU ? "Esci" : "Indietro", mode == PLAY ? "La partita resta com’è" : NULL);
+    case K_UNDO: return card_barra(r, "Annulla", "Torna indietro di una mossa");
+    case K_REDO: return card_barra(r, "Rifai", "Rimette la mossa");
+    case K_NOTES: aiuto_card(r, NULL, "Note", "Scrivi in piccolo i numeri possibili", "N"); return 1;
+    case K_ERASE: aiuto_card(r, NULL, "Gomma", "Svuota la casella scelta", "Canc"); return 1;
+    case K_HELP: aiuto_card(r, NULL, "Aiuto", "Mostra dove guardare", "A"); return 1;
+    case K_CHECK: aiuto_card(r, NULL, "Controlla", "Segna in rosso gli errori", NULL); return 1;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Riempi la griglia: ogni riga, ogni colonna e ogni riquadro deve avere tutti i numeri, ognuno una volta sola.");
+        aiuto_example("esempio_sudoku", "Riempi la griglia: ogni riga, ogni colonna e ogni riquadro deve avere tutti i numeri, ognuno una volta sola.");
         aiuto_item(K_SIZE, -1, "Scegli la griglia. Se è la prima volta comincia dalla piccola: ha solo 4 numeri.");
         aiuto_item(K_LEVEL, -1, "Più è difficile, meno numeri trovi già scritti.");
-        aiuto_item(K_LOOK, -1, "Puoi giocare con i numeri o con sei disegni: le regole sono le stesse.");
+        aiuto_item(K_LOOK, -1, "Puoi giocare con i numeri o con i disegni: le regole sono le stesse. La griglia grande ha solo i numeri.");
         aiuto_item(K_GOON, -1, "Riprende la partita dove l’avevi lasciata.");
         aiuto_item(K_START, -1, "Poi si gioca!");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Destra, sinistra", "cambiano griglia");
+        aiuto_key("Su, giù", "cambiano livello");
+        aiuto_key("Invio", "comincia o continua");
+        aiuto_key("Esc", "chiude Sudoku");
     } else if (mode == PLAY) {
-        aiuto_item(K_CELL, -1, "Clicca una casella vuota. I numeri neri c’erano già, i blu li hai messi tu, i rossi sono ripetuti.");
-        aiuto_item(K_NUM, -1, pictures() ? "Poi clicca il disegno da mettere." : "Poi clicca il numero da mettere, o premi il tasto. Con le frecce cambi casella.");
-        aiuto_item(K_NOTES, -1, "Non sei sicuro? Con Note scrivi in piccolo tutti i numeri possibili.");
-        aiuto_item(K_ERASE, -1, "La gomma svuota la casella scelta.");
-        aiuto_item(K_UNDO, -1, "Annulla torna indietro di una mossa.");
-        aiuto_item(K_HELP, -1, "Aiuto ti mostra dove guardare. Se lo premi ancora, ti dice che cosa mettere.");
+        aiuto_first("griglia");
+        aiuto_item(K_CELL, -1, "Primo: clicca una casella vuota.\n@c_2b1240 Neri|c’erano già\n@c_2f6fd0 Blu|li hai messi tu\n@c_d6304a Rossi|sono ripetuti");
+        aiuto_item(K_NUM, -1, pictures() ? "Secondo: clicca il disegno da mettere." : "Secondo: clicca il numero da mettere.");
+        aiuto_item(K_NOTES, -1, "Gli altri bottoni:\n@ic_matita Note|scrivi in piccolo tutti i numeri possibili\n@ic_togli Gomma|svuota la casella scelta\n@ic_annulla Annulla|torna indietro di una mossa\n@ic_rifai Rifai|rimette la mossa");
+        aiuto_item(K_HELP, -1, "Aiuto ti mostra dove guardare. Se lo clicchi ancora, ti dice che cosa mettere.");
         aiuto_item(K_CHECK, -1, "Controlla segna in rosso le caselle sbagliate. Senza aiuti vinci tre stelle.");
-    } else if (mode == END) aiuto_say("Tre stelle: senza aiuti. Due stelle: pochi aiuti. Il tempo migliore resta scritto nel menu.");
+        aiuto_key("Clic", "sceglie una casella");
+        aiuto_key("Frecce", "cambiano casella");
+        aiuto_key(N == 4 ? "1 - 4" : N == 6 ? "1 - 6" : "1 - 9", pictures() ? "mettono un disegno" : "mettono un numero");
+        aiuto_key("Canc", "svuota la casella");
+        aiuto_key("N", "note");
+        aiuto_key("A", "aiuto");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Esc", "torna indietro. La partita resta");
+    } else if (mode == END) { aiuto_say("Tre stelle: senza aiuti. Due stelle: pochi aiuti. Il tempo migliore resta scritto nel menu."); aiuto_key("Invio", "gioca ancora"); }
 }
 
 int main(int argc, char **argv)
@@ -602,7 +640,7 @@ int main(int argc, char **argv)
         return 0;
     }
     kit_start("Sudoku");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     plain = pic("bg_plain");
     SDL_SetSurfaceBlendMode(plain, SDL_BLENDMODE_NONE);

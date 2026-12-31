@@ -1,6 +1,7 @@
 /* Memoria: pairs of cards (pictures, sums, flags), alone, against the robot Bip or two people, and a sequence of lights and sounds. */
 #include "kit.h"
 #include "premi.h"
+#include "comune.h"
 #include "art/mondo_dati.h"
 
 #define GX 20                                   /* the table with the cards */
@@ -22,7 +23,7 @@ enum { SHOWING, REPEAT, PAUSE };                /* the sequence: listen, repeat,
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 typedef struct { short id; Uint8 side, open, owner, seen; char s[24]; } Card;     /* side 1 = result or name; owner 0 = still on the table, 1 or 2 = taken; seen = Bip remembers it */
 
-static const char *KNAME[NKIND] = {"Figure", "Conti", "Bandiere", "Luci e suoni"}, *SNAME[3] = {"Facile", "Medio", "Difficile"}, *WNAME[3] = {"Da solo", "Con Bip", "In due"};
+static const char *KNAME[NKIND] = {"Figure", "Conti", "Bandiere", "Luci e suoni"}, *SNAME[3] = {"Facile", "Medio", "Difficile"}, *WNAME[3] = {"Da solo", "Contro Bip", "Contro un amico"};
 static const int COLS[3] = {4, 5, 6}, ROWS[3] = {3, 4, 5}, PCOLS[3] = {2, 3, 3}, PADS[3] = {4, 6, 9};
 static const char *PIC[15] = {"albero", "auto", "casa", "corona", "cuore", "faccina", "farfalla", "fiore", "gatto", "nuvola", "pesce", "pianeta", "razzo", "sole", "stella"};
 static const Uint32 PADC[9] = {0xf04438, 0x2f9be8, 0x3fb85f, 0xffb21e, 0x9a5cf5, 0xff7ac0, 0x21b8b0, 0xff8a2b, 0xb7e04a};
@@ -587,34 +588,62 @@ static int at(int x, int y)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_BACK: return card_barra(r, mode == MENU ? "Esci" : "Indietro", NULL);
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Giochi per allenare la memoria.");
-        aiuto_item(K_KIND, -1, "Scegli che cosa ricordare: figure, conti con il loro risultato, bandiere con il loro Paese, oppure luci e suoni.");
+        aiuto_example("esempio_memoria1 esempio_memoria2", "Giochi per allenare la memoria: ricorda dove sono le carte, o in che ordine si accendono le luci.");
+        aiuto_item(K_KIND, -1, "Che cosa ricordare:\n@ic_immagine Figure|trova le due uguali\n@ic_piu Conti|un conto e il suo risultato\n@bandiere_ITA Bandiere|la bandiera e il suo Paese\n@ic_musica Luci e suoni|ripeti la sequenza");
         aiuto_item(K_SIZE, -1, "Più è difficile, più cose ci sono da ricordare.");
-        aiuto_item(K_WITH, -1, "Gioca da solo, contro il robot Bip o con un amico.");
+        aiuto_item(K_WITH, -1, "Con chi giochi:\nDa solo|prova a battere il tuo record\nContro Bip|una volta tu, una volta il robot\nContro un amico|una volta per uno, sullo stesso computer");
         aiuto_item(K_GOON, -1, "Riprende la partita lasciata a metà.");
         aiuto_item(K_START, -1, "Comincia una partita nuova.");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Destra, sinistra", "che cosa ricordare");
+        aiuto_key("Su, giù", "quanto è difficile");
+        aiuto_key("Tab", "con chi giochi");
+        aiuto_key("Invio", "comincia o continua");
+        aiuto_key("Esc", "chiude Memoria");
     } else if (mode == PAIRS) {
-        aiuto_say(k.gkind == FIGURE ? "Trova le figure uguali." : k.gkind == SUMS ? "Trova ogni conto e il suo risultato." : "Trova ogni bandiera e il suo paese.");
-        aiuto_item(K_CARD, -1, "Clicca due carte. Se vanno insieme restano scoperte, se no si girano di nuovo: ricorda dov’erano!");
+        aiuto_first("carte");
+        aiuto_item(K_CARD, -1, k.gkind == FIGURE ? "Clicca due carte. Se sono uguali restano scoperte, se no si girano di nuovo: ricorda dov’erano!" : k.gkind == SUMS ? "Clicca due carte: un conto e il suo risultato. Se non vanno insieme si girano di nuovo: ricorda dov’erano!" : "Clicca due carte: una bandiera e il suo Paese. Se non vanno insieme si girano di nuovo: ricorda dov’erano!");
         if (k.gwith == ALONE) aiuto_area(PX, 76, PW, 112, "Meno tentativi fai, meglio è. Qui sotto c’è il tuo record.");
         else aiuto_area(PX, 76, PW, 134, "Chi trova una coppia fa un punto e gioca ancora.");
         aiuto_item(K_AGAIN, -1, "Mischia le carte e ricomincia.");
+        aiuto_key("Clic", "gira una carta");
+        aiuto_key("Frecce", "vanno da una carta all’altra");
+        aiuto_key("Invio o Spazio", "gira la carta scelta");
     } else if (mode == LIGHTS) {
+        aiuto_first("luci");
         aiuto_say("Le luci si accendono una dopo l’altra. Guarda, ascolta e poi rifallo uguale.");
-        aiuto_item(K_PAD, -1, "Clicca le luci nello stesso ordine, o premi i tasti dei numeri. Ogni volta ce n’è una in più.");
+        aiuto_item(K_PAD, -1, "Clicca le luci nello stesso ordine. Ogni volta ce n’è una in più.");
         aiuto_area(PX, 322, PW, 40, "I cuori sono gli errori che puoi ancora fare.");
         aiuto_item(K_AGAIN, -1, "Ricomincia da una luce sola.");
-    } else aiuto_say("Il risultato migliore resta scritto nel menu.");
+        aiuto_key("Clic", "accende una luce");
+        aiuto_key("1 - 9", "accendono la luce con quel numero");
+        aiuto_key("Frecce", "vanno da una luce all’altra");
+        aiuto_key("Invio o Spazio", "accende la luce scelta");
+    } else {
+        aiuto_say("Il risultato migliore resta scritto nel menu.");
+        aiuto_key("Invio", "gioca ancora");
+    }
 }
 
 int main(void)
 {
     char s[40];
     kit_start("Memoria");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     SDL_Surface *b = pic("bg_plain");
     plain = SDL_ConvertSurface(b, scr->format, 0);

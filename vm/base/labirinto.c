@@ -4,6 +4,7 @@
 #include "kit.h"
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define TOP 62                                  /* the header is above, the maze below */
 #define MW 23
@@ -19,7 +20,7 @@
 #define MAXROB 40
 #define UNDO 60
 
-enum { B_ESCI, B_INDIETRO, B_AIUTO, B_ANCORA, B_AVANTI, B_LIVELLI, B_CONTINUA, B_CASO, B_PROVA, B_MODIFICA, B_RIEMPI, B_SVUOTA, B_ANNULLA, B_APRI, B_SALVA, B_PRIMA, B_DOPO, NBTN };
+enum { B_ESCI, B_INDIETRO, B_AIUTO, B_ANCORA, B_AVANTI, B_LIVELLI, B_CONTINUA, B_CASO, B_PROVA, B_MODIFICA, B_RIEMPI, B_SVUOTA, B_ANNULLA, B_APRI, B_SALVA, B_PRIMA, B_DOPO, NBTN, B_RIFAI };
 enum { MENU, LEVELS, PLAY, LAUNCH, END, EDIT, OPEN };
 enum { K_BTN, K_PLACE, K_BUILD, K_DUEL, K_LEVEL, K_TOOL, K_COLOR, K_LOOK, K_NEW, K_WORK };
 enum { STORY, SURPRISE, OWN, DUEL };           /* where the maze being played comes from */
@@ -86,8 +87,8 @@ static int nd[2];
 static Uint32 f_n, f_sum, f_max;
 /* building */
 static struct { Uint32 size; char name[200]; int saved; Level l; } ed;
-static Level undo[UNDO];
-static int nundo, tool, color, drag, node_x, node_y, cur_x = -1, cur_y, page;
+static Level undo[UNDO], redo[UNDO];
+static int nundo, nredo, tool, color, drag, node_x, node_y, cur_x = -1, cur_y, page;
 
 /* ---------------------------------------------------------------- mazes */
 static Uint32 seed = 1;
@@ -559,7 +560,7 @@ static void still_header(void)
         } else {
             if (g.from == STORY) snprintf(s, sizeof s, "%s %d", PLACE[g.place], g.n + 1);
             else if (g.from == SURPRISE) snprintf(s, sizeof s, "%s a sorpresa", PLACE[g.place]);
-            else { snprintf(s, sizeof s, "%.70s", *ed.name ? ed.name : "Il tuo labirinto"); if (strrchr(s, '.')) *strrchr(s, '.') = 0; }
+            else { snprintf(s, sizeof s, "%.70s", *ed.name ? ed.name : "Il tuo labirinto"); nome_corto(s); }
             text(f20, s, 204, 20, WHITE, 0, 226);
         }
         for (int i = 0, k = 0; i < 3; i++) if (g.keys >> i & 1) put(keypic[i], scr, 438 + k++ * 36, 15);
@@ -625,11 +626,11 @@ static void draw_menu(void)
         int x = 24 + i * 387, y = 280;
         put(largo[hover == nitems], scr, x, y);
         put(i ? pic_two : pic_build, scr, x + 16, y + 12);
-        text(f20, i ? "In due" : "Costruisci", x + 106, y + 24, WHITE, 0, 0);
+        text(f20, i ? "Contro un amico" : "Costruisci", x + 106, y + 24, WHITE, 0, 0);
         text(f15, i ? "Chi arriva prima al razzo?" : "Disegna i tuoi labirinti e provali", x + 106, y + 52, LILAC, 0, 0);
         add(i ? K_DUEL : K_BUILD, 0, (SDL_Rect){x, y, 365, 96});
     }
-    text(f16, "Muoviti con le frecce, oppure clicca dove vuoi andare.", W / 2, 412, LILAC, 1, 0);
+    text(f16, "Usa le frecce, oppure clicca dove vuoi andare. Per saperne di più clicca il punto interrogativo.", W / 2, 412, LILAC, 1, 0);
 }
 static int open_level(int pc, int n) { (void)pc; (void)n; return 1; }     /* nothing is locked: an older child may start where it gets interesting */
 static void draw_levels(void)
@@ -681,16 +682,15 @@ static void draw_end(void)
 }
 
 /* ---------------------------------------------------------------- the table where mazes are built */
+static void bar(int i, int b, int on) { SDL_Rect r = barra_tasto(i, hover == nitems, on); if (on) add(K_BTN, b, r); }
 static void draw_edit(void)
 {
     char s[220];
     put(bg_plain, scr, 0, 0);
     nitems = 0;
     button(B_INDIETRO, 20, 10);
-    if (now < msg_until) { int w = 0; TTF_SizeUTF8(f16, msg, &w, NULL); lines(f16, msg, 204, w > 186 ? 12 : 22, 186, 20, GOLD, 0); }
-    else { snprintf(s, sizeof s, "%s", *ed.name ? ed.name : "Labirinto nuovo"); if (strrchr(s, '.')) *strrchr(s, '.') = 0; text(f20, s, 204, 20, WHITE, 0, 186); }
-    if (nundo) button(B_ANNULLA, 398, 10); else ghost(B_ANNULLA, 398, 10);
-    button(B_APRI, 450, 10); button(B_SALVA, 552, 10); button(B_PROVA, 668, 10);
+    snprintf(s, sizeof s, "%s", *ed.name ? ed.name : "Labirinto nuovo"); if (*ed.name) nome_corto(s); text(*ed.name ? f18 : f16, s, 204, 21, WHITE, 0, 138);
+    bar(B_UNDO, B_ANNULLA, nundo); bar(B_REDO, B_RIFAI, nredo); bar(B_NEW, B_SVUOTA, 1); bar(B_OPEN, B_APRI, 1); bar(B_SAVE, B_SALVA, 1);
     for (int i = 0; i < NTOOL; i++) {
         int x = 7, y = 68 + i * 45;
         put(toolbox[i == tool ? 2 : hover == nitems], scr, x, y);
@@ -715,11 +715,17 @@ static void draw_edit(void)
         mid(lookpic[i], cx, cy);
         add(K_LOOK, i, (SDL_Rect){cx - 25, cy - 25, 50, 50});
     }
-    button(B_RIEMPI, 692, 372); button(B_SVUOTA, 692, 424);
+    button(B_RIEMPI, 692, 372); button(B_PROVA, 680, 424);
     C = EC; ox = EX; oy = EY;
     draw_maze(&ed.l, NULL, 1, 1);
     for (int y = 1; y < EH; y++) for (int x = 1; x < EW; x++) box(scr, (SDL_Rect){EX + x * EC - 1, EY + y * EC - 1, 3, 3}, PAL[ed.l.look][3]);
     mid(spr[S_ASTRO + 2], PX(ed.l.sx), PY(ed.l.sy) - C / 14);
+    if (now < msg_until) {
+        int w = 0, x = EX + EW * EC / 2;
+        TTF_SizeUTF8(f18, msg, &w, NULL);
+        aiuto_box(scr, x - w / 2 - 23, 415, w + 46, 48, 24, 0, NIGHT); aiuto_box(scr, x - w / 2 - 20, 418, w + 40, 42, 21, 0, SUN);
+        text(f18, msg, x, 428, DARK, 1, 0);
+    }
 }
 static int is_maze(const char *n) { return is_picture(n) && work_data(n, NULL, 0, MARK); }
 static void thumb_page(void)
@@ -760,7 +766,7 @@ static void draw_open(void)
         }
         if (thumbs[i]) put(thumbs[i], scr, x + 88 - thumbs[i]->w / 2, y + 66 - thumbs[i]->h / 2);
         snprintf(s, sizeof s, "%s", works[k].name);
-        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        nome_corto(s);
         text(f18, s, x + 88, y + 136, DARK, 1, 152);
         add(K_WORK, k, (SDL_Rect){x, y, 176, 180});
     }
@@ -1069,32 +1075,48 @@ static void ask_help(void)
 static void push_undo(void)
 {
     if (nundo == UNDO) memmove(undo, undo + 1, (UNDO - 1) * sizeof *undo), nundo--;
-    undo[nundo++] = ed.l;
+    undo[nundo++] = ed.l; nredo = 0;
 }
 static void changed(void) { if (!memcmp(&undo[nundo - 1], &ed.l, sizeof ed.l)) nundo--; else ed.saved = 0; }
 static void new_table(void)
 {
     memset(&ed, 0, sizeof ed);
     ed.l.w = EW; ed.l.h = EH; ed.l.sy = EH / 2; ed.l.ex = EW - 1; ed.l.ey = EH / 2 - 1;
-    ed.saved = 1; nundo = 0;
+    ed.saved = 1; nundo = nredo = 0;
 }
 static int nothing(void) { for (int i = 0; i < CELLS; i++) if (ed.l.right[i / MW][i % MW] || ed.l.down[i / MW][i % MW] || ed.l.item[i / MW][i % MW]) return 0; return 1; }
 static const char *FULL = "Non riesco a salvare: la memoria è piena.";
-static int save_maze(void)
+static SDL_Surface *maze_picture(void)
 {
-    if (ed.saved || (!*ed.name && nothing())) return 1;
-    if (!*ed.name) free_name(ed.name, sizeof ed.name, "Labirinto", "png");
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, EW * EC + 40, EH * EC + 40, 32, SDL_PIXELFORMAT_ARGB8888), *k = scr;
-    if (!s) return 0;
+    if (!s) return NULL;
     scr = s; C = EC; ox = oy = 20;
     box(s, (SDL_Rect){0, 0, s->w, s->h}, NIGHT);
     draw_maze(&ed.l, NULL, 1, 1);
     mid(spr[S_ASTRO + 2], PX(ed.l.sx), PY(ed.l.sy) - C / 14);
     ox = EX; oy = EY; scr = k;
+    return s;
+}
+static int save_maze(void)
+{
+    if (ed.saved || (!*ed.name && nothing())) return 1;
+    if (!*ed.name) free_name(ed.name, sizeof ed.name, "Labirinto", "png");
+    SDL_Surface *s = maze_picture();
+    if (!s) return 0;
     ed.saved = save_work(s, ed.name, &ed.l, sizeof ed.l, MARK);
     SDL_FreeSurface(s);
     keep_table();
     return ed.saved;
+}
+/* before another maze takes its place, or the table is left. Until then it stays in ~/.labirinto-disegno, also in a power cut */
+static int let_go(void)
+{
+    if (ed.saved || nothing()) return 1;
+    int a = chiedi_salva("Se salvi, ritrovi il labirinto in I miei lavori.");
+    if (a == RESTA) return 0;
+    if (a == SALVA) { if (save_maze()) return 1; tell(FULL, 4); return 0; }
+    new_table(); keep_table();
+    return 1;
 }
 static int near_edge(int mx, int my, int *x, int *y, int *d, double most)       /* the wall place nearest to the pointer */
 {
@@ -1213,6 +1235,7 @@ static int press_btn(int b)                     /* returns 0 to leave the app */
     switch (b) {
     case B_ESCI: leave(); return 0;
     case B_INDIETRO:
+        if (mode == EDIT) { if (drag) table_up(); if (!let_go()) { draw(); break; } }
         leave();
         if (mode == OPEN || ((mode == PLAY || mode == LAUNCH || mode == END) && g.from == OWN)) edit_mode();
         else if ((mode == PLAY || mode == LAUNCH || mode == END) && g.from != DUEL) { place = g.place; go(LEVELS); }
@@ -1238,8 +1261,9 @@ static int press_btn(int b)                     /* returns 0 to leave the app */
         if (solve(&ed.l, ed.l.sx, ed.l.sy, 0, 0, NULL, 0) < 0) { tell("Nessuna strada porta al razzo! Togli un muro.", 4); break; }
         keep_table(); start_own(); break;
     case B_MODIFICA: edit_mode(); break;
-    case B_ANNULLA: if (nundo) { ed.l = undo[--nundo]; ed.saved = 0; draw(); } break;
-    case B_SVUOTA: push_undo(); { int k = ed.l.look; Level l = {0}; l.w = EW; l.h = EH; l.sx = ed.l.sx; l.sy = ed.l.sy; l.ex = ed.l.ex; l.ey = ed.l.ey; l.look = (Uint8)k; ed.l = l; } changed(); draw(); break;
+    case B_ANNULLA: if (nundo && !drag) { redo[nredo++] = ed.l; ed.l = undo[--nundo]; ed.saved = 0; draw(); } break;
+    case B_RIFAI: if (nredo && !drag) { undo[nundo++] = ed.l; ed.l = redo[--nredo]; ed.saved = 0; draw(); } break;
+    case B_SVUOTA: if (!drag && let_go()) { new_table(); keep_table(); } draw(); break;         /* Nuovo */
     case B_RIEMPI: push_undo(); {
         Level old = ed.l;
         seed = (Uint32)rand() | 1; carve(&ed.l, 0, EW - 1);
@@ -1255,7 +1279,6 @@ static int press_btn(int b)                     /* returns 0 to leave the app */
         tell(save_maze() ? "Salvato in I miei lavori!" : FULL, 3);
         break;
     case B_APRI:
-        if (!save_maze()) { tell(FULL, 4); break; }
         load_works(is_maze); page = 0; mode = OPEN; thumb_page(); go(OPEN); break;
     case B_PRIMA: case B_DOPO: page += b == B_DOPO ? 1 : -1; thumb_page(); go(OPEN); break;
     }
@@ -1274,9 +1297,11 @@ static int press(int i)
     case K_TOOL: tool = a; draw(); break;
     case K_COLOR: color = a; draw(); break;
     case K_LOOK: push_undo(); ed.l.look = (Uint8)a; changed(); draw(); break;
-    case K_NEW: new_table(); edit_mode(); break;
+    case K_NEW: if (!let_go()) break;
+        new_table(); edit_mode(); break;
     case K_WORK: {
         static Level l;
+        if (!let_go()) break;
         if (work_data(works[a].name, &l, sizeof l, MARK) && good_level(&l) && l.w == EW && l.h == EH) {
             new_table();
             ed.l = l; snprintf(ed.name, sizeof ed.name, "%s", works[a].name);
@@ -1285,6 +1310,29 @@ static int press(int i)
         break; }
     }
     return 1;
+}
+/* copy and paste: a whole maze, its picture for the other programs */
+#define COPIED "EEELABc1"
+static void copy_maze(void)
+{
+    SDL_Surface *s = maze_picture();
+    int ok = appunti_metti(s, &ed.l, sizeof ed.l, COPIED);
+    SDL_FreeSurface(s);
+    tell(ok ? "Copiato! Puoi incollarlo anche in Disegno" : FULL, 3);
+}
+static void paste_maze(void)
+{
+    static Level l;
+    if (!appunti_miei(&l, sizeof l, COPIED) || !good_level(&l) || l.w != EW || l.h != EH) { tell(appunti_c_e(NULL) ? "Qui si incollano solo i labirinti" : "Prima copia un labirinto con Ctrl + C", 3); return; }
+    push_undo(); ed.l = l; changed(); draw();
+}
+static int something(int x, int y) { Level k = ed.l; rub(x, y); int is = memcmp(&k, &ed.l, sizeof k) != 0; ed.l = k; return is; }
+static void take_away(int x, int y) { if (!something(x, y)) return; push_undo(); rub(x, y); changed(); draw(); }
+static void menu(int x, int y)
+{
+    msg_until = 0; draw();
+    const Voce v[] = {{IC_COPIA, "Copia il labirinto", "Ctrl C", !nothing()}, {IC_INCOLLA, "Incolla", "Ctrl V", appunti_c_e(COPIED)}, {IC_TOGLI, "Togli", "Canc", something(x, y)}};
+    switch (menu_destro(x, y, v, 3)) { case 0: copy_maze(); break; case 1: paste_maze(); break; case 2: take_away(x, y); break; }
 }
 static void move_focus(int d)                   /* the arrows go to the nearest thing in that direction */
 {
@@ -1317,7 +1365,13 @@ static int key(SDL_KeyboardEvent *k)
     if (s == SDLK_ESCAPE) return press_btn(mode == MENU ? B_ESCI : B_INDIETRO);
     if (mode == PLAY || mode == LAUNCH) return 1;
     if (mode == EDIT) {
-        if (k->keysym.mod & KMOD_CTRL) return s == SDLK_z ? press_btn(B_ANNULLA) : s == SDLK_s ? press_btn(B_SALVA) : s == SDLK_o ? press_btn(B_APRI) : 1;
+        if (drag) return 1;
+        if (k->keysym.mod & KMOD_CTRL) {
+            if (s == SDLK_c) { if (!nothing()) copy_maze(); }
+            else if (s == SDLK_v) paste_maze();
+            else return s == SDLK_y || (s == SDLK_z && k->keysym.mod & KMOD_SHIFT) ? press_btn(B_RIFAI) : s == SDLK_z ? press_btn(B_ANNULLA) : s == SDLK_s ? press_btn(B_SALVA) : s == SDLK_o ? press_btn(B_APRI) : s == SDLK_n ? press_btn(B_SVUOTA) : 1;
+        } else if (s == SDLK_DELETE || s == SDLK_BACKSPACE) take_away(cur_x, cur_y);
+        else if (s >= SDLK_1 && s < SDLK_1 + NTOOL && s <= SDLK_9) { tool = s - SDLK_1; draw(); }
         return 1;
     }
     if (arrow >= 0) move_focus(arrow);
@@ -1329,34 +1383,90 @@ static int key(SDL_KeyboardEvent *k)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+static int my_cards(int x, int y)                       /* the pointer cards */
+{
+    static const char *const SAY[NTOOL] = {[T_WALL] = "Trascina per farlo lungo", [T_ERASE] = "Toglie quello che tocchi", [T_START] = "Da qui si parte", [T_ROCKET] = "È l’arrivo", [T_STAR] = "Mettine fino a tre", [T_KEY] = "Apre la porta del suo colore", [T_DOOR] = "Si apre con la chiave uguale", [T_PORTAL] = "Entri in uno, esci dall’altro", [T_ROBOT] = "Va avanti e indietro. Riclicca: su e giù"};
+    static char k_[4];
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    int a = items[i].arg;
+    if (items[i].kind == K_TOOL) { snprintf(k_, sizeof k_, "%d", (a + 1) % 100); aiuto_card(r, NULL, TOOL[a], SAY[a], k_); return 1; }
+    if (items[i].kind != K_BTN) return 0;
+    switch (a) {
+    case B_ESCI: return card_barra(r, "Esci", NULL);
+    case B_INDIETRO: return card_barra(r, "Indietro", NULL);
+    case B_ANNULLA: return card_barra(r, "Annulla", NULL);
+    case B_RIFAI: return card_barra(r, "Rifai", NULL);
+    case B_SVUOTA: return card_barra(r, "Nuovo", "Un foglio vuoto");
+    case B_APRI: return card_barra(r, "Apri", "Riprende un labirinto salvato");
+    case B_SALVA: return card_barra(r, "Salva", NULL);
+    case B_PROVA: aiuto_card(r, NULL, "Prova", "Gioca con il tuo labirinto", NULL); return 1;
+    case B_RIEMPI: aiuto_card(r, NULL, "Riempi", "Disegna muri a caso dappertutto", NULL); return 1;
+    case B_AIUTO: aiuto_card(r, NULL, "Aiuto", "Mostra un pezzo di strada", NULL); return 1;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Porta l’astronauta al razzo e raccogli le stelle.");
-        aiuto_item(K_PLACE, -1, "Quattro mondi, dal più facile al più difficile: stelle, chiavi e porte, buio, robot e portali.");
+        aiuto_example("esempio_labirinto1 esempio_labirinto2 esempio_labirinto3", "Porta l’astronauta al razzo e raccogli le stelle.");
+        aiuto_item(K_PLACE, -1, "Quattro mondi, dal più facile al più difficile:\nLuna|le stelle\nMarte|chiavi e porte\nGrotta|al buio\nStazione|robot e portali");
         aiuto_item(K_BUILD, -1, "Disegna i tuoi labirinti, provali e salvali.");
         aiuto_item(K_DUEL, -1, "In due sulla stessa tastiera: vince chi arriva prima al razzo.");
         aiuto_item(K_BTN, B_CONTINUA, "Riprende il labirinto lasciato a metà.");
+        aiuto_key("Frecce", "muovono l’astronauta");
+        aiuto_key("W A S D", "anche queste");
+        aiuto_key("Clic", "ci va da solo, se è vicino");
+        aiuto_key("Trascina", "l’astronauta segue il mouse");
+        aiuto_key("Esc", "chiude Labirinto");
     } else if (mode == LEVELS) {
         aiuto_item(K_LEVEL, -1, "Dieci labirinti, sempre più grandi. Sotto c’è quante stelle hai trovato.");
         aiuto_item(K_BTN, B_CASO, "Un labirinto nuovo ogni volta, inventato dal computer.");
+        aiuto_key("Clic", "apre un labirinto");
+        aiuto_key("Frecce e Invio", "scegli senza mouse");
+    } else if ((mode == PLAY || mode == LAUNCH) && g.from == DUEL) {
+        aiuto_first("sfida");
+        aiuto_say("Due astronauti, una tastiera:\nArancio|usa i tasti W A S D\nAzzurro|usa le frecce\nVince|chi arriva primo al razzo\nSfida|finisce a 3 punti");
+        aiuto_key("W A S D", "muovono Arancio");
+        aiuto_key("Frecce", "muovono Azzurro");
+        aiuto_key("Esc", "ferma la sfida");
     } else if (mode == PLAY || mode == LAUNCH) {
-        aiuto_say(g.from == DUEL ? "Arancio usa i tasti W A S D, Azzurro le frecce. Vince chi arriva primo al razzo." : "Muoviti con le frecce, oppure clicca dove vuoi andare.");
-        if (g.from != DUEL) {
-            aiuto_area(550, 12, 108, 42, "Ci sono tre stelle da raccogliere prima di salire sul razzo.");
-            if (g.place == 1) aiuto_say("Una porta si apre con la chiave dello stesso colore.");
-            if (g.place == 2) aiuto_say("È buio: vedi solo vicino a te. Le lampade fanno più luce.");
-            if (g.place == 3) aiuto_say("Non farti toccare dai robot. I portali ti portano da una parte all’altra.");
-            aiuto_item(K_BTN, B_AIUTO, "Aiuto ti fa vedere un pezzo di strada.");
-        }
+        aiuto_first(g.place == 1 ? "marte" : g.place == 2 ? "grotta" : g.place == 3 ? "stazione" : "luna");
+        aiuto_say("Come ti muovi:\nFrecce|tienile premute e l’astronauta cammina\nClic|ci va da solo, se la strada è libera e corta\nTrascina|ti segue mentre muovi il mouse");
+        aiuto_say("Si può passare dove non c’è il muro. I muri non si saltano e non si rompono.");
+        if (g.place == 1) aiuto_say("Una porta si apre con la chiave dello stesso colore: prima passa a prenderla.");
+        if (g.place == 2) aiuto_say("È buio: vedi solo vicino a te. Le lampade fanno più luce.");
+        if (g.place == 3) aiuto_say("Ancora due cose:\nRobot|se ti toccano torni alla partenza\nPortali|entri in uno ed esci dall’altro uguale");
+        aiuto_area(550, 12, 108, 42, "Raccogli le tre stelle prima di salire sul razzo: con il razzo il labirinto finisce.");
+        aiuto_item(K_BTN, B_AIUTO, "Aiuto ti fa vedere un pezzo di strada.");
+        aiuto_key("Frecce", "muovono l’astronauta");
+        aiuto_key("W A S D", "anche queste");
+        aiuto_key("Clic", "va fin lì, se è vicino");
+        aiuto_key("Trascina", "l’astronauta segue il mouse");
+        aiuto_key("Esc", "torna indietro. La partita resta");
     } else if (mode == EDIT) {
-        aiuto_say("Costruisci il tuo labirinto. Devono esserci un inizio e un razzo.");
-        aiuto_item(K_TOOL, -1, "Scegli che cosa mettere, poi clicca o trascina sul foglio.");
+        aiuto_first("costruisci");
+        aiuto_say("Costruisci il tuo labirinto. Devono esserci un inizio, un razzo e una strada per arrivarci.");
+        aiuto_item(K_TOOL, -1, "Scegli che cosa mettere:\nMuro|trascina sul foglio per farlo lungo\nGomma|toglie quello che tocchi\nLe altre cose|clicca dove le vuoi");
         aiuto_item(K_COLOR, -1, "Il colore di chiavi, porte e portali.");
         aiuto_item(K_LOOK, -1, "Scegli dove siamo.");
         aiuto_item(K_BTN, B_RIEMPI, "Riempi disegna un labirinto intero, da cambiare come vuoi.");
         aiuto_item(K_BTN, B_PROVA, "Prova se si riesce ad arrivare al razzo.");
-        aiuto_item(K_BTN, B_SALVA, "Salva il labirinto. Lo ritrovi con Apri.");
+        aiuto_item(K_BTN, B_SALVA, "Ricordati di salvare! Il labirinto lo ritrovi con Apri e in I miei lavori.");
+        aiuto_key("Clic", "mette un pezzo");
+        aiuto_key("Trascina", "fa un muro lungo");
+        aiuto_key("Tasto destro", "apre il menu: copia, incolla, togli");
+        aiuto_key("Rotella", "cambia lo strumento");
+        aiuto_key("1 - 9", "scelgono lo strumento");
+        aiuto_key("Canc", "toglie quello che c’è sotto il mouse");
+        aiuto_key("Ctrl + C", "copia il labirinto");
+        aiuto_key("Ctrl + V", "incolla un labirinto");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Ctrl + N", "labirinto nuovo");
+        aiuto_key("Ctrl + O", "apre un labirinto");
     } else if (mode == OPEN) aiuto_say("Questi sono i tuoi labirinti. Clicca per aprirne uno.");
     else aiuto_say("Le stelle nascoste sono spesso nei vicoli ciechi. Puoi riprovare quando vuoi.");
 }
@@ -1365,7 +1475,7 @@ int main(void)
 {
     char s[60];
     kit_start("Labirinto");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     f40 = font("Rubik-Bold", 40); f24 = font("Rubik-Bold", 24);
@@ -1418,7 +1528,16 @@ int main(void)
                 if (mode == PLAY && npl == 1 && ev.motion.state & SDL_BUTTON_LMASK && ev.motion.y > TOP) go_to(ev.motion.x, ev.motion.y, 0);
                 if (mode == EDIT) { table_move(ev.motion.x, ev.motion.y); if (!again) frame(); }
                 break; }
+            case SDL_MOUSEWHEEL: {
+                int d = ev.wheel.y > 0 ? -1 : 1;
+                static Uint32 lastw;
+                if (!ev.wheel.y || SDL_GetTicks() - lastw < 120) break;
+                lastw = SDL_GetTicks();
+                if (mode == EDIT && !drag) { tool = (tool + d + NTOOL) % NTOOL; again = 1; }
+                else if (mode == OPEN) for (int i = 0; i < nitems; i++) if (items[i].kind == K_BTN && items[i].arg == (d > 0 ? B_DOPO : B_PRIMA)) { press(i); break; }
+                break; }
             case SDL_MOUSEBUTTONDOWN: {
+                if (ev.button.button == SDL_BUTTON_RIGHT && mode == EDIT && !drag && at(ev.button.x, ev.button.y) < 0 && ev.button.x > EX - 12 && ev.button.x < EX + EW * EC + 12) { cur_x = ev.button.x; cur_y = ev.button.y; menu(cur_x, cur_y); break; }
                 if (ev.button.button != SDL_BUTTON_LEFT) break;
                 int h = at(ev.button.x, ev.button.y);
                 cur_x = ev.button.x; cur_y = ev.button.y;

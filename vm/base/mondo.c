@@ -47,9 +47,10 @@ static int order[NC], streak, last_found, seconds, picking;
 static Uint32 started, asked_at;
 static Uint8 lit[NC + 1];                       /* 1 found at once, 2 found after a mistake */
 static int path[200], npath, target, shortest, best_way[NC];
-static int opt[3], opt_kind[3], nopt, misses;    /* the three names of the journey; kind: 0 = not a neighbour, 1 = by land, 2 = by sea, -1 = already tried */
+static int opt[3], opt_kind[3], opt_sea, nopt, misses;    /* the three names of the journey; kind: 0 = not a neighbour, 1 = by land, 2 = by sea, -1 = already tried */
 static double tx, ty, tk;                       /* the part of the big map that the journey shows, and how much smaller */
-static int guess[8], nguess, clue, worth;
+static int guess[8], nguess, clue, worth, lost;
+static int hidden[3] = {0, 1, 2};               /* what is behind the hidden clues 3, 4 and 5: 0 shape, 1 flag, 2 capital */
 /* kept between uses */
 static struct { char mark[8]; Uint8 seen[200], stars[7][NGAME][3]; Uint32 best[7][3]; } keep = {.mark = "MONDO1"};
 
@@ -313,7 +314,7 @@ static void guess_text(char *s, size_t n, int g)
     d = SDL_max(50, (d + step / 2) / step * step);
     char t[20];
     thousands(t, sizeof t, (unsigned)d);
-    snprintf(s, n, "%s: %s km a %s", CO[g].name, t, WIND[w]);
+    snprintf(s, n, "%s? No, %s km più a %s", CO[g].name, t, WIND[w]);
 }
 
 static void map_colors(Uint32 *col)
@@ -550,32 +551,37 @@ static double trip_x(int i) { return 12 + (CO[i].at[1].cx - tx) / tk; }
 static double trip_y(int i) { return VY + (CO[i].at[1].cy - ty) / tk; }
 static int been(int i) { for (int k = 0; k < npath; k++) if (path[k] == i) return 1; return 0; }
 static void shuffle(int *a, int n) { for (int i = n - 1; i > 0; i--) { int j = rand() % (i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } }
-/* three names: one is always on a shortest way; the others are neighbours or, if there are too few, countries nearby */
+/* three names: one is always on a shortest way. The others are real neighbours when there are enough: first those not visited
+   yet, by land before by sea, and the nearest to the arrival. Only when the country has fewer than three neighbours come
+   countries just behind them */
 static void make_options(int i)
 {
-    int nb[40], sea[40], d[NC + 1], pool[NC] = {0}, n = nexts(i, nb, sea), m = 0;
-    steps_from(target, d);
-    nopt = 0;
-    for (int k = 0; k < n; k++) if (d[nb[k]] == d[i] - 1) pool[m++] = nb[k];
+    int nb[40], sea[40], d[NC + 1], e[NC + 1], pool[NC] = {0}, mark[NC] = {0}, n = nexts(i, nb, sea), m = 0;
+    steps_from(target, d); steps_from(i, e);
+    nopt = 0; opt_sea = 1;
+    for (int k = 0; k < n; k++) { if (!sea[k]) opt_sea = 0; if (d[nb[k]] == d[i] - 1) pool[m++] = k; }
     shuffle(pool, m);
-    opt[nopt++] = pool[0];
-    m = 0;
-    for (int k = 0; k < n; k++) if (nb[k] != opt[0] && !been(nb[k])) pool[m++] = nb[k];
+    for (int k = 0; k < m; k++) if (!sea[pool[k]]) { pool[0] = pool[k]; break; }
+    opt[nopt++] = nb[pool[0]];
+    for (int k = m = 0; k < n; k++) if (nb[k] != opt[0]) pool[m++] = k;
     shuffle(pool, m);
-    for (int k = 0; k < m && nopt < 3; k++) opt[nopt++] = pool[k];
-    m = 0;
-    for (int c = first[cont]; c < first[cont] + count[cont]; c++) {
-        int next = c == i || c == target || been(c);
-        for (int k = 0; k < n; k++) next |= nb[k] == c;
-        if (!next) pool[m++] = c;
+    /* a neighbour that is also on a shortest way comes after the others, or every answer would be right */
+    for (int k = 0; k < m; k++) { int c = pool[k]; mark[c] = 100 * been(nb[c]) + 10 * sea[c] + (d[nb[c]] < d[i] ? 5 : d[nb[c]] - d[i]); }
+    for (int a = 1; a < m; a++) for (int k = a; k && mark[pool[k]] < mark[pool[k - 1]]; k--) { int t = pool[k]; pool[k] = pool[k - 1]; pool[k - 1] = t; }
+    for (int k = 0; k < m && nopt < 3; k++) opt[nopt++] = nb[pool[k]];
+    if (nopt < 3) {
+        for (int far = 2; far < 5; far++) {
+            m = 0;
+            for (int c = first[cont]; c < first[cont] + count[cont]; c++) if (e[c] == far && c != target) pool[m++] = c;
+            for (int a = 1; a < m; a++) for (int k = a; k && km(i, pool[k]) < km(i, pool[k - 1]); k--) { int t = pool[k]; pool[k] = pool[k - 1]; pool[k - 1] = t; }
+            m = SDL_min(m, 4);
+            shuffle(pool, m);
+            for (int k = 0; k < m && nopt < 3; k++) opt[nopt++] = pool[k];
+        }
     }
-    for (int a = 1; a < m; a++) for (int k = a; k && km(i, pool[k]) < km(i, pool[k - 1]); k--) { int t = pool[k]; pool[k] = pool[k - 1]; pool[k - 1] = t; }
-    m = SDL_min(m, 5);
-    shuffle(pool, m);
-    for (int k = 0; k < m && nopt < 3; k++) opt[nopt++] = pool[k];
     shuffle(opt, nopt);
     for (int k = 0; k < nopt; k++) { opt_kind[k] = 0; for (int q = 0; q < n; q++) if (nb[q] == opt[k]) opt_kind[k] = 1 + sea[q]; }
-    if (getenv("EEE_TIMES")) { printf("trip at %s, next", CO[i].code); for (int k = 0; k < nopt; k++) if (opt_kind[k] && d[opt[k]] == d[i] - 1) { printf(" %d/%d", k, nopt); break; } printf(" to %s kinds", CO[target].code); for (int k = 0; k < nopt; k++) printf(" %d", opt_kind[k]); printf("\n"); fflush(stdout); }
+    if (getenv("EEE_TIMES")) { printf("trip at %s, next", CO[i].code); for (int k = 0; k < nopt; k++) if (opt_kind[k] && d[opt[k]] == d[i] - 1) { printf(" %d/%d", k, nopt); break; } printf(" to %s kinds", CO[target].code); for (int k = 0; k < nopt; k++) printf(" %d", opt_kind[k]); printf(" neighbours %d:", n); for (int k = 0; k < nopt; k++) printf(" %s%s", CO[opt[k]].code, been(opt[k]) ? "*" : ""); printf("\n"); fflush(stdout); }
 }
 static void arrive(int i)
 {
@@ -678,10 +684,11 @@ static void panel_trip(void)
     text(f20, "Dove vai adesso?", c, VY + 12, WHITE, 1, 0);
     disc(scr, px + 26, VY + 56, 6, SUN); snprintf(s, sizeof s, "Sei qui: %s", CO[path[npath - 1]].name); trip_name(s, VY + 46);
     disc(scr, px + 26, VY + 80, 6, PINK); snprintf(s, sizeof s, "Arrivo: %s", CO[target].name); trip_name(s, VY + 70);
-    int trap = 0;                               /* "per mare" on two names of three would give the wrong one away */
-    for (int k = 0; k < nopt; k++) trap |= !opt_kind[k];
     for (int k = 0; k < nopt; k++) {
-        int i = opt[k], y = VY + 104 + k * 68, kind = opt_kind[k], w, two = (kind == 2 && !trap) || kind < 0;
+        int i = opt[k], y = VY + 104 + k * 68, kind = opt_kind[k], w;
+        /* on islands every name is reached by sea: the tag must not give away which one is too far */
+        const char *tag = kind < 0 ? opt_sea ? "Troppo lontano da qui" : "Non confina con dove sei" : kind == 2 || (!kind && opt_sea) ? been(i) ? "per mare, ci sei già stato" : "per mare" : been(i) ? "ci sei già stato" : "";
+        int two = *tag != 0;
         TTF_Font *f = f20;
         if (kind >= 0 && is_hover()) { rbox(px + 8, y - 4, PW - 16, 68, 20, SUN); rbox(px + 10, y - 2, PW - 20, 64, 18, NIGHT); }
         rbox(px + 12, y, PW - 24, 60, 16, kind < 0 ? LATE : 0xffffff);
@@ -690,7 +697,7 @@ static void panel_trip(void)
         if (w > 188) { f = f16; TTF_SizeUTF8(f, CO[i].name, &w, NULL); }
         if (w > 188) para(f15, CO[i].name, px + 92, y + (two ? 4 : 12), 188, 17, DARK, 0);
         else text(f, CO[i].name, px + 92, y + (two ? 22 : 30) - TTF_FontHeight(f) / 2, DARK, 0, 0);
-        if (two) text(f13, kind < 0 ? "Non è un vicino" : "per mare", px + 92, y + 38, kind < 0 ? DARK : (SDL_Color){44, 79, 184, 255}, 0, 0);
+        if (two) text(f13, tag, px + 92, y + 38, kind < 0 ? DARK : (SDL_Color){44, 79, 184, 255}, 0, 0);
         if (kind >= 0) add(K_CARD, k, (SDL_Rect){px + 12, y, PW - 24, 60});
     }
     snprintf(s, sizeof s, misses == 1 ? "Tappe fatte: %d, %d errore" : misses ? "Tappe fatte: %d, %d errori" : "Tappe fatte: %d", npath - 1, misses); text(f16, s, c, VY + 312, WHITE, 1, 0);
@@ -700,10 +707,11 @@ static void panel_trip(void)
 
 /* ---------------------------------------------------------------- game C: the detective */
 static const int PRICE[3] = {100, 150, 200};
+static int clue_cost(int i) { return worth - SDL_max(100, worth - PRICE[i]); }      /* at least 100 points are always left */
 static void clue_line(const char *t, const char *s, int y) { rbox(px + 12, y, PW - 24, 46, 14, NIGHT); text(f13, t, px + 26, y + 3, LILAC, 0, 0); text(f16, s, px + 26, y + 20, WHITE, 0, PW - 48); }
 static void panel_spy(void)
 {
-    static const char *ASK[3] = {"La sua forma", "La bandiera", "La capitale"};
+    static const char *ASK[2] = {"La sua forma", "La sua bandiera"};
     const Country *a = &CO[answer];
     char s[200], t[20];
     int c = px + PW / 2;
@@ -721,43 +729,46 @@ static void panel_spy(void)
         pill(px + 54, VY + 344, PW - 108, 44, turn + 1 < total ? "Avanti" : "Vedi le stelle", K_GO, 0, SUN, DARK);
         return;
     }
-    text(f20, "Quale Paese è?", c, VY + 8, WHITE, 1, 0);
+    text(f18, "Quale Paese è?", px + 18, VY + 8, WHITE, 0, 0);
+    snprintf(s, sizeof s, "%d di %d", turn + 1, total); text(f15, s, px + PW - 18, VY + 11, LILAC, 2, 0);
+    /* the points to win, and what the last clue or mistake has cost */
+    rbox(px + 12, VY + 36, PW - 24, 38, 14, NIGHT);
+    thousands(t, sizeof t, (unsigned)worth); snprintf(s, sizeof s, "Vinci %s punti", t); text(f18, s, px + 26, VY + 44, GOLD, 0, 0);
+    if (lost) { rbox(px + PW - 86, VY + 42, 66, 26, 13, BAD); snprintf(s, sizeof s, "−%d", lost); text(f16, s, px + PW - 53, VY + 45, DARK, 1, 0); }
     if (!a->borders) snprintf(s, sizeof s, "Non confina con nessuno");
     else snprintf(s, sizeof s, a->sea == 2 ? "Si affaccia solo sul Mar Caspio" : a->sea ? "Ha il mare" : "Non ha il mare");
-    clue_line("Indizio 1", s, VY + 38);
+    clue_line("Indizio 1", s, VY + 80);
     if (!a->borders || !NEXT[answer][0]) { snprintf(s, sizeof s, "Abitanti: %s", a->people); }
     else if (a->borders == 255) snprintf(s, sizeof s, "Un suo vicino: %s", CO[NEXT[answer][0]].name);
     else snprintf(s, sizeof s, a->borders == 1 ? "Confina con %d solo Paese" : "Confina con %d Paesi", a->borders);
-    clue_line("Indizio 2", s, VY + 88);
-    static const int CY[3] = {VY + 138, VY + 206, VY + 274}, CH[3] = {64, 64, 46};
+    clue_line("Indizio 2", s, VY + 130);
+    text(f13, clue == 7 ? "Hai scoperto tutti gli indizi!" : "Altri indizi? Scoprirli costa punti:", px + 18, VY + 180, LILAC, 0, 0);
     for (int i = 0; i < 3; i++) {
-        int y = CY[i], h = CH[i];
+        int y = VY + 200 + i * 65, h = 61, what = hidden[i];
+        snprintf(s, sizeof s, "Indizio %d", i + 3);
         if (clue >> i & 1) {
             rbox(px + 12, y, PW - 24, h, 14, NIGHT);
-            if (i < 2) { text(f13, i ? "Indizio 4" : "Indizio 3", px + 26, y + 10, LILAC, 0, 0); text(f16, ASK[i], px + 26, y + 27, WHITE, 0, 0); }
-            else { text(f13, "Indizio 5", px + 26, y + 3, LILAC, 0, 0); snprintf(s, sizeof s, "Capitale: %s", a->capital); text(f16, s, px + 26, y + 20, WHITE, 0, PW - 48); }
-            if (i == 1) flag(answer, px + 200, y + 5, 72);
-            if (!i) for (int v = 0; v < 60; v++) for (int u = 0; u < 96; u++) {
+            text(f13, s, px + 26, y + 9, LILAC, 0, 0);
+            if (what == 2) { snprintf(s, sizeof s, "Capitale: %s", a->capital); text(f16, s, px + 26, y + 27, WHITE, 0, PW - 48); }
+            else text(f16, ASK[what], px + 26, y + 27, WHITE, 0, 0);
+            if (what == 1) flag(answer, px + 200, y + 3, 72);
+            if (!what) for (int v = 0; v < 60; v++) for (int u = 0; u < 96; u++) {
                 unsigned g = row(shapes, (answer - 1) / 14 * 60 + v)[(answer - 1) % 14 * 96 + u] & 255;
-                Uint32 *o = row(scr, y + 2 + v) + px + 188 + u;
+                Uint32 *o = row(scr, y + v) + px + 188 + u;
                 if (g) *o = mix(*o, SUN, g);
             }
         } else {
-            int hh = 40, yy = y + (h - hh) / 2, on = is_hover();
-            if (on) rbox(px + 9, yy - 3, PW - 18, hh + 6, 23, SUN);
-            rbox(px + 12, yy, PW - 24, hh, 20, 0xffffff);
-            text(f16, ASK[i], px + 30, yy + 10, DARK, 0, 0);
-            rbox(px + PW - 88, yy + 6, 68, 28, 14, SUN);
-            snprintf(s, sizeof s, "-%d", PRICE[i]); text(f16, s, px + PW - 54, yy + 10, DARK, 1, 0);
-            add(K_CLUE, i, (SDL_Rect){px + 12, yy, PW - 24, hh});
+            int on = is_hover(), cost = clue_cost(i);
+            if (on) rbox(px + 9, y - 1, PW - 18, h + 2, 18, SUN);
+            rbox(px + 12, y + 2, PW - 24, h - 4, 15, 0xffffff);
+            rbox(px + 22, y + 12, 36, 36, 18, PLUM); text(f20, "?", px + 40, y + 17, WHITE, 1, 0);
+            text(f16, s, px + 68, y + 9, DARK, 0, 0);
+            text(f13, "nascosto", px + 68, y + 31, DARK, 0, 0);
+            rbox(px + PW - 122, y + 14, 100, 32, 16, SUN);
+            if (cost) snprintf(s, sizeof s, "−%d punti", cost); else snprintf(s, sizeof s, "gratis");
+            text(f15, s, px + PW - 72, y + 20, DARK, 1, 0);
+            add(K_CLUE, i, (SDL_Rect){px + 12, y + 2, PW - 24, h - 4});
         }
-    }
-    for (int i = 0; i < 2; i++) {
-        int x = px + 12 + i * 146;
-        rbox(x, VY + 328, 138, 62, 14, NIGHT);
-        if (i) snprintf(s, sizeof s, "%d di %d", turn + 1, total); else thousands(s, sizeof s, (unsigned)worth);
-        text(f20, s, x + 69, VY + 334, i ? WHITE : GOLD, 1, 0);
-        text(f13, i ? "Paesi misteriosi" : "punti in palio", x + 69, VY + 364, LILAC, 1, 0);
     }
 }
 
@@ -898,7 +909,8 @@ static void draw_view(void)
 static void ask(void)
 {
     answer = order[turn];
-    tries = wrong = solved = nguess = clue = 0; worth = 1000;
+    tries = wrong = solved = nguess = clue = lost = 0; worth = 1000;
+    shuffle(hidden, 3);
     over = over_cont = lens = 0;
     picking = world_game;
     if (!picking) load_cont(cont);
@@ -995,7 +1007,7 @@ static void try_guess(int r)
     if (r == answer) { suono(SU_STAR); solved = 1; worth = SDL_max(100, worth); score += worth; lit[r] = 1; keep.seen[r] = 1; lens = 0; over = 0; return; }
     suono(SU_BAD);
     guess[nguess++] = r;
-    worth = SDL_max(100, worth - 100);
+    lost = clue_cost(0); worth -= lost;
     if (nguess == 6) { solved = 2; worth = 0; lens = over = 0; }
 }
 static void go_to(int k)
@@ -1053,7 +1065,7 @@ static int press(int kind, int arg)
     case K_PREV: lens = 0; choose(step_sel(-1)); break;
     case K_NEXT: lens = 0; choose(step_sel(1)); break;
     case K_CARD: go_to(arg); break;
-    case K_CLUE: if (!(clue >> arg & 1)) { clue |= 1 << arg; worth = SDL_max(100, worth - PRICE[arg]); } break;
+    case K_CLUE: if (!(clue >> arg & 1)) { clue |= 1 << arg; lost = clue_cost(arg); worth -= lost; suono(SU_POP); } break;
     case K_GO: if (solved) { if (++turn == total) finish(); else ask(); } break;
     case K_AGAIN: start_game(game); break;
     case K_MENU: go_back(); break;
@@ -1119,34 +1131,59 @@ static void check(void)
 /* ---------------------------------------------------------------- the "?" */
 static void help_tips(void)
 {
-    if (mode == WORLD) {
-        aiuto_say("Tutto il mondo: continenti, Paesi, bandiere e capitali.");
+    if (mode == WORLD && !picking) {
+        aiuto_example("esempio_mondo1 esempio_mondo2 esempio_mondo3", "Esplora tutto il mondo, viaggia da un Paese all’altro e scopri Paesi misteriosi.");
         aiuto_item(K_CONT, -1, "Clicca un continente per entrarci.");
-        aiuto_item(K_TAB, -1, "Esplora per guardare e leggere, Gioca per metterti alla prova.");
+        aiuto_item(K_TAB, -1, "@ic_lente Esplora|guardi i Paesi e leggi le curiosità\n@ic_stella Gioca|ti metti alla prova con tre giochi");
         aiuto_item(K_WORLDGAME, -1, "Un gioco con i Paesi di tutto il mondo: è il più difficile.");
+        aiuto_key("Clic", "entra in un continente");
+        aiuto_key("Esc", "chiude Mondo");
     } else if (mode == EXPLORE) {
-        aiuto_area(vx, VY, VW, VH, "Clicca un Paese per conoscerlo.");
+        aiuto_area(vx, VY, VW, VH, "Clicca un Paese: si accende e lo conosci.");
         aiuto_area(px, VY, PW, VH, "Qui trovi la bandiera, la capitale e una curiosità.");
+        aiuto_say("Per i Paesi piccoli il primo clic apre la lente, il secondo sceglie il Paese lì dentro.");
         aiuto_item(K_NEXT, -1, "Le frecce passano da un Paese all’altro.");
-        aiuto_item(K_BACK, -1, "Torna a scegliere un altro continente.");
+        aiuto_key("Clic", "sceglie un Paese o apre la lente");
+        if (sel) { aiuto_key("Frecce", "sinistra e destra: un altro Paese"); aiuto_key("Esc", "lascia il Paese, poi torna al mondo"); }
+        else aiuto_key("Esc", "torna al mondo");
     } else if (mode == MENU) {
-        aiuto_say("Tre giochi per ogni continente.");
         aiuto_item(K_LEVEL, -1, "Comincia da Facile: ci sono solo i Paesi più grandi.");
-        aiuto_item(K_GAME, -1, "Accendi: trova i Paesi sulla mappa. Viaggio: vai da un Paese all’altro passando i confini. Detective: indovina il Paese dagli indizi.");
-    } else if (mode == LIGHT) {
-        aiuto_say("Clicca il Paese che ti chiedo e lo accendi.");
-        aiuto_say("Per i Paesi piccoli il primo clic apre la lente, il secondo sceglie.");
+        if (cont) aiuto_item(K_GAME, -1, "@mondo_g0 Accendi|trovi i Paesi sulla mappa\n@mondo_g1 Viaggio|vai da un Paese all’altro passando i confini\n@mondo_g2 Il detective|indovini un Paese dagli indizi");
+        else aiuto_item(K_GAME, -1, "Prima trovi il continente, poi il Paese.");
+        aiuto_key("Clic", "sceglie il livello e il gioco");
+    } else if (mode == LIGHT || picking) {
+        aiuto_first("accendi");
+        if (picking) aiuto_say("In quale continente è il Paese scritto in basso? Cliccalo.");
+        else {
+            aiuto_area(px + 12, VY + 12, PW - 24, 74, "Ecco il Paese da trovare.");
+            aiuto_area(vx, VY, VW, VH, "Cliccalo sulla mappa e si accende. Se è piccolo, il primo clic apre la lente e il secondo sceglie lì dentro.");
+        }
         aiuto_say("Più sei veloce e meno sbagli, più punti fai.");
+        aiuto_key("Clic", picking ? "sceglie il continente" : "sceglie un Paese o apre la lente");
+        aiuto_key("Esc", "lascia il gioco");
     } else if (mode == TRIP) {
-        aiuto_say("Devi arrivare al Paese rosa, passando ogni volta in un Paese vicino.");
-        aiuto_item(K_CARD, -1, "Dove vai adesso? Clicca uno dei tre nomi. Guarda bene i confini sulla mappa: qualche volta un nome non è un vicino.");
+        aiuto_first("viaggio");
+        aiuto_area(vx, VY, VW, VH, "Parti dal Paese giallo e arrivi al Paese rosa. Ogni volta passi in un Paese che confina con il tuo.");
+        aiuto_item(K_CARD, -1, "Dove vai adesso? Clicca uno dei tre nomi: scegli quello che ti porta più vicino al Paese rosa.");
+        aiuto_say("“Per mare” vuol dire che ci arrivi con la nave. Se un Paese ha solo uno o due vicini, tra i nomi ce n’è anche uno troppo lontano.");
         aiuto_area(px + 12, VY + 306, PW - 24, 54, "Cerca di fare la strada più corta, senza errori.");
+        aiuto_key("Clic", "sceglie uno dei tre nomi");
+        aiuto_key("Esc", "lascia il gioco");
     } else if (mode == SPY) {
-        aiuto_area(px + 12, VY + 38, PW - 24, 96, "Leggi gli indizi e pensa a quale Paese può essere.");
-        aiuto_item(K_CLUE, -1, "Servono altri indizi? Qui li compri con i punti.");
-        aiuto_area(vx, VY, VW, VH, "Quando l’hai capito, clicca il Paese sulla mappa.");
-        aiuto_item(K_GO, -1, "Passa al prossimo Paese misterioso.");
-    } else aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
+        aiuto_first("detective");
+        aiuto_say("C’è un Paese misterioso: trovalo sulla mappa con meno indizi che puoi.");
+        aiuto_area(px + 12, VY + 80, PW - 24, 96, "I primi due indizi sono gratis. Leggili e pensa a quale Paese può essere.");
+        aiuto_item(K_CLUE, -1, "Non basta? Clicca un indizio nascosto e lo scopri. In cambio perdi i punti scritti nel giallo.");
+        aiuto_area(px + 12, VY + 36, PW - 24, 38, "Ecco quanti punti vinci se lo trovi adesso.");
+        aiuto_area(vx, VY, VW, VH, "Quando l’hai capito, clicca il Paese. Se sbagli perdi 100 punti, ma una freccia ti dice dove cercare. Hai sei tentativi.");
+        aiuto_key("Clic", "sceglie un Paese, apre la lente o scopre un indizio");
+        if (solved) aiuto_key("Invio", "passa al prossimo Paese");
+        aiuto_key("Esc", "lascia il gioco");
+    } else {
+        aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
+        aiuto_key("Invio", "gioca ancora");
+        aiuto_key("Esc", "torna ai giochi");
+    }
 }
 
 int main(void)

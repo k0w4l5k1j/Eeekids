@@ -4,37 +4,41 @@ A small, fast and friendly computer for a child, made from an **Asus Eee PC 701*
 
 There is no desktop. The computer starts straight into a launcher where every planet is a subject, and every app is written from scratch to be light, to fit the small screen, and to look and work like the others. Everything the child sees is in Italian.
 
-![The home screen: six planets, one for each subject](docs/images/home.png)
+![The home screen: seven planets, one for each subject](docs/images/home.png)
 
-> **In breve.** EeeKids trasforma un vecchio Asus Eee PC 701 in un computer semplice per bambini: si accende e mostra dei pianeti, uno per materia, con app fatte apposta. I lavori si salvano da soli in un posto solo, si copiano su chiavetta con un clic, e i genitori gestiscono tutto dal telefono.
+> **In breve.** EeeKids trasforma un vecchio Asus Eee PC 701 in un computer semplice per bambini: si accende e mostra dei pianeti, uno per materia, con app fatte apposta. I lavori stanno in un posto solo, si mettono in cartelle, si copiano su chiavetta con un clic, e i genitori gestiscono tutto dal telefono.
 
 ## Apps
 
-25 apps on six planets, and small missions for every day.
+27 apps on seven planets, and small missions for every day.
 
 | | | |
 |---|---|---|
-| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, rainbow, bucket, shapes and stickers, a mirror, pages to colour and drawings to learn step by step | ![Mattoncini](docs/images/mattoncini.png) **Mattoncini**: build with toy bricks, freely or from 32 models | ![Cartoni animati](docs/images/cartoni.png) **Cartoni animati**: make a small film sheet by sheet, or drag a character while it records |
-| ![Architetto](docs/images/architetto-model.png) **Architetto**: draw the plan of a house on a grid, then see it as a model, with furniture and garden | ![Castles in Architetto](docs/images/architetto-castle.png) **Castles in Architetto**: draw the walls and the towers grow at the corners; then a gate, a moat and a dragon | ![Fumetti](docs/images/fumetti.png) **Fumetti**: comics of up to 8 pages, with characters, places, balloons and sound words |
-| ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Tabelline](docs/images/tabelline.png) **Tabelline**: a car race where right answers of the times tables give speed | ![Geometria](docs/images/geometria.png) **Geometria**: mirror a figure, read angles, measure areas |
-| ![Robot](docs/images/robot.png) **Robot**: first programming: blocks tell a robot gardener what to do, in 30 gardens | ![Pizzeria](docs/images/pizzeria.png) **Pizzeria**: cut pizzas and serve fractions to the customers | ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets and look at 22 places from the cabin |
-| ![Corpo umano](docs/images/corpo.png) **Corpo umano**: the body layer by layer, from the skin to the blood | ![Animali](docs/images/animali.png) **Animali**: find 36 animals in six places, dinosaurs too, then play with what you learned | ![Circuiti](docs/images/circuiti.png) **Circuiti**: join batteries, bulbs, switches and motors in a lab, with 12 challenges |
+| ![Disegno](docs/images/disegno.png) **Disegno**: brushes, rainbow, bucket, shapes and stickers, a mirror, photos as backgrounds, pages to colour and drawings to learn step by step | ![Mattoncini](docs/images/mattoncini.png) **Mattoncini**: build with toy bricks, freely or from 32 models | ![Cartoni animati](docs/images/cartoni.png) **Cartoni animati**: make a small film sheet by sheet, or drag a character while it records. Copied out, it becomes a GIF |
+| ![A castle in Architetto](docs/images/architetto-castle.png) **Architetto**: draw the plan of a house or a castle on a grid, then see it as a model, with furniture, garden, moat and dragon | ![Photos in Architetto](docs/images/architetto-foto.png) **Photos in Architetto**: stand in front of what you built, walk around it, take walls away to look inside, and take a photo | ![Fumetti](docs/images/fumetti.png) **Fumetti**: comics of up to 8 pages, with characters, places, balloons and sound words |
+| ![Meteoriti](docs/images/meteoriti.png) **Meteoriti**: shoot the rock with the right answer | ![Tabelline](docs/images/tabelline.png) **Tabelline**: a car race where right answers of the times tables give speed | ![Geometria](docs/images/geometria.png) **Geometria**: tangram, cutting shapes, aiming by degrees, fences to measure |
+| ![Robot](docs/images/robot.png) **Robot**: first programming: blocks tell a robot gardener what to do, with 10 lessons and 30 gardens | ![Pizzeria](docs/images/pizzeria.png) **Pizzeria**: cut pizzas and serve fractions to the customers | ![Sistema solare](docs/images/sistema.png) **Sistema solare**: fly a rocket among the planets and look at 22 places from the cabin |
+| ![Corpo umano](docs/images/corpo.png) **Corpo umano**: the body layer by layer, from the skin to the blood, with close-ups | ![Animali](docs/images/animali.png) **Animali**: find 36 animals in six places, dinosaurs too, photograph them, then play with what you learned | ![Circuiti](docs/images/circuiti.png) **Circuiti**: join batteries, bulbs, switches and motors in a lab, with 12 challenges |
 | ![Italia](docs/images/italia.png) **Italia**: explore 20 regions and 102 cities, then play with them | ![Mondo](docs/images/mondo.png) **Mondo**: 197 countries to explore, find, travel between or guess from clues | ![Bandiere](docs/images/bandiere.png) **Bandiere**: recognise the flags of the world, colour them from memory, invent one |
-| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff, songs to learn and a rhythm game | ![Canzoni](docs/images/canzoni.png) **Canzoni**: write a song on a grid, with words, and hear a band of animals play it | ![Ritmi](docs/images/ritmi.png) **Ritmi**: build drum rhythms with 7 instruments, or hear one and copy it |
-| ![Scacchi](docs/images/scacchi.png) **Scacchi**: learn the pieces, solve 96 problems, play against four robots or a friend | ![Sudoku](docs/images/sudoku.png) **Sudoku**: three sizes, with help that says where to look and why | ![Memoria](docs/images/memoria.png) **Memoria**: find pairs of pictures, sums or flags, and repeat lights and sounds |
+| ![Tastiera](docs/images/tastiera.png) **Tastiera**: a piano on the keyboard, with recording, a music staff, songs to learn and a rhythm game | ![Canzoni](docs/images/canzoni.png) **Canzoni**: write a song on a grid, with words, and hear a band of animals play it. Copied out, it becomes an MP3 | ![Ritmi](docs/images/ritmi.png) **Ritmi**: a drum kit to play with the mouse or the keys, and record in a loop |
+| ![Scacchi](docs/images/scacchi.png) **Scacchi**: learn the pieces and six openings, solve 96 problems, play against four robots or a friend | ![Sudoku](docs/images/sudoku.png) **Sudoku**: three sizes, with help that says where to look and why | ![Memoria](docs/images/memoria.png) **Memoria**: find pairs of pictures, sums or flags, and repeat lights and sounds |
 | ![Labirinto](docs/images/labirinto.png) **Labirinto**: 40 mazes with keys, caves, robots and portals, a race for two, and mazes of one's own | ![Parole](docs/images/parole.png) **Parole**: the secret word, mixed-up letters, and words hidden in a grid | ![Missioni](docs/images/missioni.png) **Missioni**: three small missions a day, with stickers for an album. Skipping a day costs nothing |
+| ![Il computer](docs/images/computer.png) **Il computer**: eight lessons for using any computer: mouse, keyboard, windows, files, copying, writing, searching, staying safe | ![Scrivi](docs/images/scrivi.png) **Scrivi**: write stories and letters, with one's own pictures in them | ![I miei lavori](docs/images/lavori.png) **I miei lavori** ("My works"): everything the child made, with folders, search and a bin |
 
 | | |
 |---|---|
 | ![The planet Giochi](docs/images/giochi.png) A planet and its apps | ![The help of Sudoku](docs/images/aiuto.png) The **?** button explains one part at a time |
+| ![The keyboard page](docs/images/tasti.png) The last page of the help is the keyboard, to try every shortcut | ![Choosing the home Wi-Fi](docs/images/wifi.png) The first start: a parent chooses the home Wi-Fi, then the phone |
 
 Most games have four levels, *Facile*, *Medio*, *Difficile* and *Esperto*. All of them are open from the start, so a game can grow with the child.
 
 ## What makes it different
 
 - **Made for this machine.** C and SDL2 with plain software drawing, no window manager, no browser. Pictures are drawn in advance, and apps redraw only what changes.
-- **Easy to find the way.** Every screen has the same buttons in the same place. The **?** button lights up one part at a time and says what it does.
-- **One place for everything.** Works are saved in *I miei lavori* ("My works"). Copying them to a USB stick takes one button.
+- **Easy to find the way.** Every screen has the same buttons in the same place, and the same keys and mouse actions do the same thing in every app. The **?** button lights up one part at a time and says what it does. The first time an app opens, it does so by itself.
+- **Apps that work together.** A drawing can go into a comic, a photo of a castle can be the background of a cartoon, and copy and paste work between programs.
+- **Learning a real computer.** Files, folders, right click and the usual shortcuts work here as they do elsewhere, and *Il computer* teaches them.
+- **One place for everything.** Works are in *I miei lavori*, in folders if the child likes. Copying them to a USB stick takes one button, and films and songs become GIF and MP3 files on the way.
 - **Parents use their phone.** A phone is introduced once with a QR code. After that, at home, it opens a page at any time to download works, set the minutes per day and choose which apps are visible. See [Parents' page](docs/parents-page.md).
 - **Updates from far away.** Small signed packages arrive over the home Wi-Fi. If a new version doesn't work, the computer goes back to the one before. See [Updates](docs/updates.md).
 - **Closed by default.** No accounts, no ads, no tracking, and a firewall that lets nothing in. The only things it asks for online are the time and an update. See [Security](docs/security.md).
@@ -62,9 +66,9 @@ On Linux you can also [run a single app in a window](docs/new-app.md#run-it-on-y
 | [Updates](docs/updates.md) | How a new version is made, signed, published and installed |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 | [Testing](docs/testing.md) | What was tried in the virtual machine, on the Eee PC, or not yet |
-| [Credits](CREDITS.md) | Fonts, map data and libraries |
+| [Credits](CREDITS.md) | Fonts, map data, the MP3 encoder and libraries |
 
 ## Licence
 
 The code and the pictures of this project are under the [MIT licence](LICENSE): use them, change them and share them.
-Fonts and map data have their own licences, listed in [CREDITS.md](CREDITS.md).
+Fonts, map data and the MP3 encoder have their own licences, listed in [CREDITS.md](CREDITS.md).

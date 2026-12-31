@@ -3,6 +3,7 @@
 #include "kit.h"
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define TOP 62                                  /* the header is above, the sky below */
 #define LAND 292                                /* centre of a rock when it reaches the ship */
@@ -595,28 +596,56 @@ static int key(SDL_KeyboardEvent *k)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_BTN:
+        switch (items[i].arg) {
+        case B_HOME: return card_barra(r, "Esci", NULL);
+        case B_INDIETRO: return card_barra(r, "Indietro", NULL);
+        case B_PAUSA: aiuto_card(r, NULL, "Pausa", "Ferma il gioco per un momento", "P"); return 1;
+        }
+        break;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Sei il pilota di un’astronave. Colpisci il meteorite con il risultato giusto.");
-        aiuto_item(K_OP, -1, "Scegli quali conti allenare.");
-        aiuto_item(K_LEVEL, -1, "Facile ha numeri piccoli e meteoriti lenti. In Esperto devi trovare il numero che manca.");
+        aiuto_example("esempio_meteoriti", "Sei il pilota di un’astronave. Colpisci il meteorite con il risultato giusto.");
+        aiuto_item(K_OP, -1, "Scegli quali conti allenare:\n@meteoriti_op_piu Più|addizioni\n@meteoriti_op_meno Meno|sottrazioni\n@meteoriti_op_per Per|moltiplicazioni\n@meteoriti_op_diviso Diviso|divisioni\n@meteoriti_op_misto Misto|un po’ di tutto");
+        aiuto_item(K_LEVEL, -1, "Scegli il livello:\nFacile|numeri piccoli, meteoriti lenti\nMedio|numeri più grandi\nDifficile|ancora più grandi e veloci\nEsperto|trovi il numero che manca");
         aiuto_item(K_BTN, B_GIOCA, "Pronto? Si parte!");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Destra, sinistra", "cambiano i conti");
+        aiuto_key("Su, giù", "cambiano livello");
+        aiuto_key("Invio", "comincia");
+        aiuto_key("Esc", "chiude Meteoriti");
     } else if (mode == PLAY) {
+        aiuto_first("volo");
         aiuto_area(520, BAR, 260, 60, "Prima leggi il conto qui.");
-        aiuto_say("Poi spostati sotto il meteorite con il risultato: usa le frecce o il mouse.");
-        aiuto_say("Spara con la barra spaziatrice o con un clic.");
-        aiuto_area(20, BAR, 230, 60, "Se colpisci quello sbagliato, o se arriva a terra, perdi un cuore.");
+        aiuto_say("Poi:\n@meteoriti_nave0 Vai sotto|al meteorite con il risultato, con le frecce o con il mouse\n@meteoriti_sparo Spara|con la barra spaziatrice o con un clic");
+        aiuto_area(20, BAR, 230, 60, "Perdi un cuore se colpisci quello sbagliato, o se quello giusto arriva a terra.");
         aiuto_area(320, 10, 470, 44, "Tante risposte giuste di fila fanno crescere la serie: ogni colpo vale di più.");
-    } else if (mode == PAUSE) aiuto_say("La partita è ferma. Continua quando vuoi, oppure cambia gioco.");
-    else aiuto_say("Qui vedi i punti e i conti da ripassare. Ogni ondata è un po’ più veloce della precedente.");
+        aiuto_key("Frecce", "muovono l’astronave");
+        aiuto_key("Mouse", "muove l’astronave");
+        aiuto_key("Spazio", "spara");
+        aiuto_key("Clic", "spara");
+        aiuto_key("P", "pausa");
+        aiuto_key("Esc", "pausa");
+    } else if (mode == PAUSE) { aiuto_say("La partita è ferma. Continua quando vuoi, oppure cambia gioco."); aiuto_key("Invio", "continua"); aiuto_key("Esc", "continua"); }
+    else { aiuto_say("Qui vedi i punti e i conti da ripassare. Ogni ondata è un po’ più veloce della precedente."); aiuto_key("Invio", "gioca ancora"); aiuto_key("Esc", "cambia gioco"); }
 }
 
 int main(void)
 {
     char s[60];
     kit_start("Meteoriti");
-    aiuto_tell = help_tips; aiuto_before = hide_sum;
+    aiuto_tell = help_tips; aiuto_cards = my_cards; aiuto_before = hide_sum;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     f40 = font("Rubik-Bold", 40); f34 = font("Rubik-Bold", 34); f24 = font("Rubik-Bold", 24);

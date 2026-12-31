@@ -1,0 +1,15 @@
+# The pictures of the planet "Computer": moon_computer, moon_scrivi, planet6, ground6
+import subprocess
+import os; A=os.path.dirname(os.path.abspath(__file__))+'/../vm/base/art/'
+pc='''<g transform="translate({x},{y}) scale({k})"><path d="M-30-24a6 6 0 0 1 6-6h48a6 6 0 0 1 6 6v32h-60z" fill="#1f3a5f"/><rect x="-25" y="-25" width="50" height="29" rx="2" fill="#7fe0ff"/><path d="M-25 4l28-29h12l-29 29z" fill="#b5eeff"/><path d="M-7-19v16l4.500-3.500 3 6.500 3.500-1.600-3-6.300 5.800-.4z" fill="#fff" stroke="#1f3a5f" stroke-width="1.500" stroke-linejoin="round"/><path d="M-32 8h64l7 15a4 4 0 0 1-4 5h-70a4 4 0 0 1-4-5z" fill="{c}"/><path d="M-39 23h78a4 4 0 0 1-4 5h-70a4 4 0 0 1-4-5z" fill="{d}"/><g fill="#5b7088"><rect x="-26" y="11" width="52" height="3" rx="1"/><rect x="-28" y="16" width="56" height="3" rx="1"/></g></g>'''
+foglio='''<g transform="translate(60,60)"><path d="M-24-32h36l12 12v50a4 4 0 0 1-4 4h-44a4 4 0 0 1-4-4v-58a4 4 0 0 1 4-4z" fill="#fff"/><path d="M12-32v12h12z" fill="#b9a2ff"/><path d="M12-20h12v4z" fill="#ddd0f2"/><path d="M-19-10l6-15 6 15M-17-15h8" fill="none" stroke="#e23c36" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/><g stroke="#2f7de0" stroke-width="3.500" stroke-linecap="round"><path d="M-1-13h14M-19 0h36M-19 9h32M-19 18h20"/></g><g transform="translate(17,17) rotate(40)"><rect x="-5" y="-26" width="10" height="32" fill="#ffc93c"/><rect x="1" y="-26" width="4" height="32" fill="#e8a820"/><rect x="-5" y="-33" width="10" height="7" rx="2" fill="#ff8fa8"/><path d="M-5 6h10l-5 11z" fill="#f5d3ae"/><path d="M-2 12.500h4l-2 4.500z" fill="#35104f"/></g></g>'''
+def svg(w,h,b): return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{b}</svg>'
+def ball(r,a,b,x): return f'<clipPath id="c"><circle cx="60" cy="60" r="{r}"/></clipPath><circle cx="60" cy="60" r="{r}" fill="{b}"/><g clip-path="url(#c)"><circle cx="{60-r*.36}" cy="{60-r*.36}" r="{r*1.07}" fill="{a}"/></g>'+x
+P={'moon_computer':(120,120,ball(56,'#f0e8fb','#cbb8e4',pc.format(x=59,y=61,k=.95,c='#ffc93c',d='#d9a021'))),
+'moon_scrivi':(120,120,ball(56,'#f0e8fb','#cbb8e4',foglio)),
+'planet6':(120,120,ball(58,'#5fe0c8','#2ba893',pc.format(x=59,y=61,k=.92,c='#ffffff',d='#d5dbea'))),
+'ground6':(800,250,'<clipPath id="g"><circle cx="400" cy="380" r="250"/></clipPath><circle cx="400" cy="380" r="250" fill="#2ba893"/><g clip-path="url(#g)"><circle cx="380" cy="400" r="262" fill="#5fe0c8"/><g fill="#3cc4ab"><ellipse cx="290" cy="216" rx="34" ry="13"/><ellipse cx="478" cy="226" rx="24" ry="9"/><ellipse cx="506" cy="182" rx="14" ry="5"/></g></g>'+pc.format(x=400,y=84,k=1.75,c='#ffffff',d='#d5dbea'))}
+for n,(w,h,b) in P.items():
+    open(f'/tmp/{n}.html','w').write('<body style="margin:0;background:transparent">'+svg(w,h,b))
+    subprocess.run(['google-chrome','--headless','--no-sandbox','--disable-gpu','--hide-scrollbars','--default-background-color=00000000','--window-size=800,480',f'--screenshot=/tmp/{n}.png',f'file:///tmp/{n}.html'],stderr=subprocess.DEVNULL,check=True)
+    subprocess.run(['convert',f'/tmp/{n}.png','-crop',f'{w}x{h}+0+0','+repage','-strip',A+n+'.png'],check=True)

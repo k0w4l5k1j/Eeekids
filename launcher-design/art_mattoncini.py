@@ -1,4 +1,4 @@
-# Draws the pictures of the app "Mattoncini" into ../vm/base/art (all named mattoncini_*). The bricks are drawn by the app itself.
+# Draws the pictures of the app "Mattoncini" into ../vm/base/art (named mattoncini_*, and esempio_mattoncini* for the help). The bricks are drawn by the app itself.
 # Needs Python 3 with Pillow and Google Chrome. Run it from its own folder: python3 art_mattoncini.py BUILT_PROGRAM
 import os,subprocess,sys,tempfile,glob
 from PIL import Image
@@ -23,4 +23,4 @@ for n,x,a,b in pos:
     q=im.crop((x,0,x+a,b))
     if n=='moon': q.alpha_composite(Image.open(tmp+'/moon_pezzi.png').convert('RGBA'))
     q.save(f'{OUT}/mattoncini_{n}.png',optimize=True)
-for f in glob.glob(tmp+'/mattoncini_m*.png'): Image.open(f).save(f'{OUT}/'+os.path.basename(f),optimize=True)
+for f in glob.glob(tmp+'/mattoncini_m*.png')+glob.glob(tmp+'/esempio_mattoncini*.png'): Image.open(f).save(f'{OUT}/'+os.path.basename(f),optimize=True)

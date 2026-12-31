@@ -38,9 +38,9 @@ from shapely.geometry import Polygon
 G['GAP']=unary_union([Polygon(r) for q in polys(unary_union(list(G.values()))) for r in q.interiors if .05<Polygon(r).area<2]).buffer(.01)   # argued land that belongs to nobody in the file
 NEAR['BWA'].add('ZMB');NEAR['ZMB'].add('BWA')                  # a border of only 150 metres
 PLC={}
-for f in load('places'):
+for f in sorted(load('places'),key=lambda f:f['properties']['featurecla']!='Admin-0 capital'):     # the real capital before a second one (alt)
     p=f['properties']
-    if p['featurecla'].startswith('Admin-0 cap') and (p['adm0_a3'] not in PLC or p['featurecla']=='Admin-0 capital'): PLC.setdefault(p['adm0_a3'],(p['latitude'],p['longitude']))
+    if p['featurecla'].startswith('Admin-0 cap') and p['adm0_a3'] not in PLC: PLC[p['adm0_a3']]=(p['latitude'],p['longitude'])
 PLC.update({'GNQ':(1.59,10.82),'KOS':(42.667,21.166),'PSX':(31.90,35.20),'ISR':(31.78,35.22),'SDS':(4.85,31.6),'BDI':(-3.43,29.92),'TZA':(-6.18,35.75),'CIV':(6.82,-5.28),'BEN':(6.49,2.62),'LKA':(6.89,79.92),'BOL':(-19.04,-65.26),'ZAF':(-25.75,28.19),'MMR':(19.75,96.1),'NGA':(9.06,7.49),'KAZ':(51.17,71.43),'PLW':(7.5,134.62),'NLD':(52.37,4.89),'NRU':(-.547,166.92),'KIR':(1.33,173.0),'CHL':(-33.45,-70.67)})
 def laea(lon,lat,l0,p0):
     l,p=math.radians(lon-l0),math.radians(lat);q=math.radians(p0)

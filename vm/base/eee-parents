@@ -11,7 +11,7 @@ Lines read from it: show, hide (that screen) | own (use our own network) | ready
   sleep (unless the parents turned it off) | code NUMBERS (typed on the lock screen) | more MINUTES (after a good code)
 Other uses, as root: eee-parents check (can the card make a network?), eee-parents reset-pin (forget every access)
 """
-import fcntl, hashlib, hmac, http.server, importlib.machinery, importlib.util, ipaddress, json, os, pwd, re, secrets, shutil, signal, socket
+import fcntl, hashlib, hmac, http.server, importlib.machinery, importlib.util, ipaddress, json, os, pwd, re, secrets, shutil, signal, socket, stat
 import struct, subprocess, sys, tempfile, threading, time, urllib.parse, zipfile
 
 FAKE = os.environ.get('EEE_FAKE') == '1'            # tests on a computer without root
@@ -153,7 +153,7 @@ class Radio:
             if not ssid or not sig: continue
             n = unescape(ssid[1])
             if not n.strip('\0 ') or n == 'EeeKids': continue
-            psk = 'PSK' in b; kind = 'psk' if psk else 'other' if re.search(r'RSN:|WPA:|Privacy', b) else 'open'
+            psk = 'PSK' in b and '\ufffd' not in n; kind = 'psk' if psk else 'other' if re.search(r'RSN:|WPA:|Privacy', b) else 'open'
             if n not in best or int(sig[1]) > best[n][0]: best[n] = (int(sig[1]), kind)
         self.nets = [dict(name=n, kind=k, bars=3 if s > -60 else 2 if s > -75 else 1) for n, (s, k) in sorted(best.items(), key=lambda x: -x[1][0])]
         self.channels = busy
@@ -216,20 +216,41 @@ class FakeRadio(Radio):
 def psk_of(name, password): return hashlib.pbkdf2_hmac('sha1', password.encode(), name.encode(), 4096, 32).hex()
 
 # ---------------------------------------------------------------- the network that is on now
-WHY = {'key': 'La password di casa non va bene.', 'far': 'Non trovo la rete di casa.', 'open': 'La rete di casa è senza password: non è sicura.'}
+WHY = {'key': 'La password del Wi-Fi non va bene.', 'far': 'Non trovo la rete di casa.', 'open': 'La rete di casa è senza password: non è sicura.'}
+def tell_nets(note, nets):
+    tell('nets', note)
+    for n in nets[:20]: tell('net', n['kind'], str(n['bars']), n['name'])
 class Net:
     """One thread decides which network is on. shown = the screen "Collega un telefono" is open."""
     def __init__(self, radio):
         self.radio, self.mode, self.note, self.moving, self.shown, self.force = radio, '', '', False, False, False
         self.new, self.fresh, self.nap, self.fails, self.next, self.lost = None, False, 15, 0, 0.0, 0
+        self.pick = False                       # the list of networks is on the computer's own screen: only while nobody has a profile
         self.wake = threading.Event(); threading.Thread(target=self.work, daemon=True).start()
     def show(self):
         global code
-        code = new_code(); self.shown = self.fresh = True; self.force = False; self.wake.set()
+        code = new_code(); self.shown = self.fresh = True; self.force = False; self.pick = not settings.v['users'] and not settings.v['home']; self.wake.set()
     def hide(self):
         global code
-        code = ''; self.shown = self.force = False; self.next = 0.0; kept.clear(); self.wake.set()
-    def own(self): self.force = self.fresh = True; self.wake.set()
+        code = ''; self.shown = self.force = self.pick = False; self.next = 0.0; kept.clear(); self.wake.set()
+    def own(self): self.pick = False; self.force = self.fresh = True; self.wake.set()
+    def choose(self):
+        if self.shown and not settings.v['users']: self.force = False; self.pick = self.fresh = True; self.wake.set()
+    def join_here(self, which, password):
+        """From the computer's own keyboard. As soon as a parent has a profile, only their phone can do this."""
+        n, p = bytes.fromhex(password), None
+        if settings.v['users']: self.pick = False; self.fresh = True; self.wake.set(); return      # a profile was made at this moment: on with the phone
+        if not self.shown or not self.pick: return
+        no = lambda: tell_nets('Non ci riesco con questa rete.', self.radio.nets)
+        if not 8 <= len(n) <= 63: return no()
+        if len(which) < 3:
+            p = self.radio.nets[int(which)] if int(which) < len(self.radio.nets) else None
+            if not p or p['kind'] != 'psk': return no()
+            name = p['name']
+        else: name = bytes.fromhex(which[1:]).decode('utf-8', 'replace')
+        if not 1 <= len(name.encode()) <= 32 or '\ufffd' in name or not self.try_home(dict(name=name, psk=hashlib.pbkdf2_hmac('sha1', n, name.encode(), 4096, 32).hex(), here=True)): no()
+    def say_nets(self):
+        self.fresh = False; tell_nets(self.note, self.radio.nets); self.mode = ''; touch()
     def try_home(self, new):
         with lock:
             if self.moving or self.new: return False
@@ -252,9 +273,16 @@ class Net:
         r, v = self.radio, settings.v
         with lock: new, self.new = self.new, None
         home = new or v['home']; self.nap = 15
+        here = bool(new and new.pop('here', False)); late = lambda: here and (not self.shown or v['users'])      # typed on the computer: only while its screen is open and nobody has a profile
+        if late(): log('typed too late'); self.fresh = self.shown; self.pick = False; self.wake.set(); return
         if not r.card:
             if self.shown and self.fresh: self.fresh = False; tell('error', 'Non trovo il Wi-Fi')
             return
+        if self.pick and self.shown and not new:
+            if not self.fresh: return
+            self.moving = True; self.note = ''; tell('busy', 'Cerco le reti Wi-Fi...')
+            if self.mode == 'own': self.bye()
+            r.scan(); return self.say_nets()
         if self.mode == 'home' and not new and not self.force and home:
             self.lost = 0 if r.alive() else self.lost + 1
             if self.lost < 3:
@@ -265,21 +293,24 @@ class Net:
             if self.fresh: self.say_own()
             return
         self.moving = True
-        if new: time.sleep(2)                       # the phone must get the answer before the network goes away
+        if new and not self.pick: time.sleep(2)                       # the phone must get the answer before the network goes away
         elif self.mode == 'own': self.bye()
         if home and not self.force and (new or self.shown or time.monotonic() >= self.next):
             self.mode = ''; self.note = ''
             if self.shown: tell('busy', f"Mi collego a {home['name']}...")
-            if self.shown or not r.nets: r.scan()
+            if (self.shown and not self.pick) or not r.nets: r.scan()
             why = r.join(home)
+            if not why and late(): log('typed too late'); r.off(); self.fresh = self.shown; self.pick = False; self.wake.set(); return
             if not why:
                 if new: v['home'] = new; settings.save()
-                self.mode, self.fails, self.lost = 'home', 0, 0
+                self.pick = False; self.mode, self.fails, self.lost = 'home', 0, 0
                 doors((80,), (5353,)); touch()
                 if self.shown: self.say_home()
                 if not VM: threading.Thread(target=up.set_clock, daemon=True).start()
                 return
             self.note = WHY.get(why, 'La rete di casa non risponde.')
+            if self.shown and not self.force and not v['users']:          # nobody has a phone here yet: back to the list on the screen
+                self.pick = True; return self.say_nets()
             self.fails += 1; self.next = time.monotonic() + min(600, 30 * 2 ** min(self.fails, 5))
         if stop.is_set(): return
         if self.shown:
@@ -341,11 +372,24 @@ def near(ip):
     except ValueError: return False
 def wait_after(n): return 60 * 2 ** min(n // 5 - 1, 6) if n >= 5 else 0
 def touch(): last[0] = time.monotonic()
+BIN = '.cestino'
+def works_folder(sub=''):
+    """The works folder or one folder in it, opened step by step so that a link can never lead elsewhere."""
+    d = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    if not sub: return d
+    try: return os.open(sub, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=d)
+    finally: os.close(d)
+def split(name):
+    """'Spazio/Razzo.png' is ('Spazio', 'Razzo.png'): at most one folder, and nothing that begins with a dot."""
+    if not isinstance(name, str): raise Bad(400)
+    p = name.split('/')
+    if len(p) > 2 or '\0' in name or any(not x or x[0] == '.' for x in p): raise FileNotFoundError
+    return (p[0] if len(p) == 2 else ''), p[-1]
 def kid_file(name):
-    """A normal file directly inside the works folder, opened so that a link can never lead elsewhere."""
-    if not name or '/' in name or name[0] == '.' or '\0' in name: raise FileNotFoundError
+    """A normal file of the works, never a link."""
+    sub, name = split(name)
     try:
-        folder = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        folder = works_folder(sub)
         try: fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
         finally: os.close(folder)
     except OSError: raise FileNotFoundError
@@ -353,14 +397,73 @@ def kid_file(name):
     if not os.path.isfile(f'/proc/self/fd/{fd}'): f.close(); raise FileNotFoundError
     return f
 def is_pic(n): return n.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp'))
+TOOLS = {b'EEEFILM1': ('cartoni-gif', 'gif'), b'EEECANZ1': ('eee-mp3', 'mp3'), b'EEERITM1': ('eee-mp3', 'mp3'), b'EEETAST1': ('eee-mp3', 'mp3')}
+marks, made, making = {}, {}, threading.Lock()              # what each work becomes on a phone; the files that were made last
+def becomes(name, s=None):
+    """'gif' for a film, 'mp3' for a song or a rhythm, '' for a picture."""
+    try:
+        with kid_file(name) as f:
+            s = os.fstat(f.fileno()); k = marks.get(name)
+            if not k or k[0] != (s.st_mtime_ns, s.st_size): f.seek(max(0, s.st_size - 8)); k = marks[name] = ((s.st_mtime_ns, s.st_size), TOOLS.get(f.read(8), ('', ''))[1])
+            return k[1]
+    except OSError: return ''
+def convert(name):
+    """A file that opens everywhere, or None. The programs run as the kid and write in a folder of the kid; only a normal file is taken from there."""
+    kind = becomes(name)
+    if not kind: return None
+    with making:                                            # one at a time: a small computer
+        key = (name, marks[name][0])
+        if key not in made:
+            who = {} if FAKE else dict(user='kid', group='kid', extra_groups=[])
+            tool = next(t for t, k in TOOLS.values() if k == kind); box = subprocess.run(['mktemp', '-d', '/var/tmp/eee-phone.XXXXXX'], capture_output=True, text=True, **who).stdout.strip()
+            if not box: return None
+            try:
+                r = subprocess.run(['prlimit', '--fsize=100000000', f'{CODE}/{tool}', f'{WORKS}/{name}', f'{box}/out'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, env=dict(os.environ, HOME=KID, EEE_DIR=CODE), **who)
+                if r.returncode: log('convert:', tool, r.returncode); return None
+                fd = os.open(f'{box}/out', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, 'rb') as f:
+                    s = os.fstat(fd)                        # made by the tool: a normal file of the kid, not too big
+                    if not stat.S_ISREG(s.st_mode) or s.st_uid != (os.getuid() if FAKE else pwd.getpwnam('kid').pw_uid) or s.st_size > 100000000: log('convert: not taken'); return None
+                    t = tempfile.TemporaryFile(dir='/var/tmp'); shutil.copyfileobj(f, t); t.flush()
+            except (OSError, subprocess.TimeoutExpired) as e: log('convert:', repr(e)[:200]); return None
+            finally: subprocess.run(['rm', '-rf', '--', box], **who)
+            while len(made) >= 4: made.pop(next(iter(made))).close()
+            made[key] = t
+        t = os.open(f'/proc/self/fd/{made[key].fileno()}', os.O_RDONLY)         # its own place in the file for every phone
+    return os.fdopen(t, 'rb')
+def leftovers(minutes):
+    """Copies that a power cut left behind. As the kid, so only the kid's own."""
+    if not FAKE: subprocess.run(['find', '/var/tmp', '-maxdepth', '1', '(', '-name', 'eee-phone.*', '-o', '-name', 'eee-copy.*', ')', '-user', 'kid', '-mmin', f'+{minutes}', '-exec', 'rm', '-rf', '--', '{}', '+'],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, cwd='/', user='kid', group='kid', extra_groups=[])
 def works():
-    out = []
-    try: it = list(os.scandir(WORKS))
-    except FileNotFoundError: it = []
-    for e in it:
-        if e.name[0] != '.' and e.is_file(follow_symlinks=False):
-            s = e.stat(follow_symlinks=False); out.append(dict(name=e.name, when=int(s.st_mtime), size=s.st_size, pic=is_pic(e.name)))
+    out, subs = [], ['']
+    for sub in subs:                                        # the folders are found while the top is read
+        try: d = works_folder(sub)
+        except OSError: continue
+        try:
+            for e in os.scandir(d):
+                if e.name[0] == '.': continue
+                if not sub and e.is_dir(follow_symlinks=False) and len(subs) < 100: subs.append(e.name)
+                if e.is_file(follow_symlinks=False) and len(out) < 1000:
+                    s = e.stat(follow_symlinks=False); n = f'{sub}/{e.name}' if sub else e.name; out.append(dict(name=n, when=int(s.st_mtime), size=s.st_size, pic=is_pic(e.name), to=becomes(n)))
+        except OSError: pass                                # taken away just now
+        finally: os.close(d)
     return sorted(out, key=lambda w: -w['when'])
+def in_bin(empty=False):
+    """How many works wait in the bin; empties it."""
+    try: d = works_folder(BIN)
+    except OSError: return 0
+    n = 0
+    try:
+        for x in os.listdir(d):
+            try:
+                if stat.S_ISDIR(os.stat(x, dir_fd=d, follow_symlinks=False).st_mode): continue
+                if empty: os.unlink(x, dir_fd=d)
+                n += 1
+            except OSError: pass                            # taken back just now
+        if empty: os.fsync(d)
+    finally: os.close(d)
+    return n
 def apps():
     out = []
     with open(CODE + '/apps.conf', encoding='utf-8') as f:
@@ -402,7 +505,7 @@ def report():
     return private('\n'.join(out))
 # ---------------------------------------------------------------- "as new"
 # What the kid's programs keep in the home folder. Only these names (and their .tmp, -2 and so on) and the works are deleted.
-KEPT = ('aiuto animali architetto bandiere benvenuto bozze canzoni cartoni casa circuiti corpo disegno fatti fumetti geometria italia labirinto mattoncini memoria meteoriti missioni '
+KEPT = ('aiuto animali architetto bandiere benvenuto appunti bozze canzoni cartoni casa circuiti computer corpo disegno fatti fumetti geometria italia labirinto mattoncini memoria meteoriti missioni '
         'mondo parole pizzeria provati ritmi robot salvo scacchi silenzio sistema sudoku tabelline tastiera ultimo visite').split()
 WIPE = r"""
 import os, re, shutil, stat, sys
@@ -431,29 +534,40 @@ def start_fresh(everything=False):
         with open(fresh_file()) as f: n, *rest = f.read().split(); n = int(n)
     except (OSError, ValueError): n, rest = 0, []
     everything = everything or 'all' in rest
-    if n >= 3: log('as new: given up'); os.unlink(fresh_file()); return
+    if n >= 3:
+        log('as new: given up')
+        if everything: forget_family()
+        os.unlink(fresh_file())
+        if everything: stop.set()                           # the helper starts again, knowing nobody
+        return
     write(fresh_file(), f"{n + 1}{' all' * everything}", 0o600)
     log('as new: closing'); restart.set(); bye.set(); tell('restart', 'nuovo'); ready.wait(40); stop.set()
+def forget_family():
+    """For another family: nobody is known any more, and the logs say nothing about the old home."""
+    with lock:
+        settings.save = lambda: None                        # nothing writes the old ones back
+        for n in ('settings.json', 'settings.json.new', 'public', 'log'):
+            try: os.unlink(f'{DATA}/{n}')
+            except FileNotFoundError: pass
+    if not FAKE:
+        for p in ('/var/lib/eee/usage', '/var/lib/dhcp/dhclient-eee.leases'):
+            try: os.unlink(p)
+            except OSError: pass
+        sh('journalctl', '--rotate'); sh('journalctl', '--vacuum-time=1s'); sh('truncate', '-s', '0', '-c', '/var/lib/eee/session.log', '/var/lib/eee/x.log')
+        sh('bash', '-c', """disk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)"); p=$(lsblk -lnpo NAME,LABEL "/dev/$disk" | awk '$2 == "EEE-REPORT" {print $1; exit}'); [ -n "$p" ] || exit
+            m=$(mktemp -d /run/eee-old.XXXX); mount -t vfat -o nosuid,nodev,noexec "$p" "$m" && { rm -f "$m"/report*.txt; umount "$m"; }; rmdir "$m" """)
+    os.sync()
 def wipe():
     """Runs as the kid, so it can't touch anything that is not the kid's, whatever lies in the folder."""
     if not os.path.exists(fresh_file()): return
+    with open(fresh_file()) as f: everything = 'all' in f.read()
+    if everything: forget_family()                          # first, and whatever happens to the rest
     if not ready.is_set(): log('as new: a program did not close, again at the next start'); return
     who = {} if FAKE else dict(user='kid', group='kid', extra_groups=[])
+    leftovers(-1)
     r = subprocess.run([sys.executable, '-I', '-c', WIPE, KID, ' '.join(KEPT)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300, cwd='/', **who)
     log('as new:', r.returncode, r.stdout.decode('utf-8', 'replace')[-300:]); os.sync()
     if r.returncode: return
-    with open(fresh_file()) as f: everything = 'all' in f.read()
-    if everything:                                          # for another family: nobody is known any more
-        with lock:
-            settings.save = lambda: None                    # nothing writes the old ones back
-            for n in ('settings.json', 'settings.json.new', 'public', 'log'):
-                try: os.unlink(f'{DATA}/{n}')
-                except FileNotFoundError: pass
-        if not FAKE:
-            for p in ('/var/lib/eee/usage', '/var/lib/dhcp/dhclient-eee.leases'):
-                try: os.unlink(p)
-                except FileNotFoundError: pass
-        os.sync()
     os.unlink(fresh_file()); os.sync()
 def set_clock(now, zone):
     if FAKE: return
@@ -565,14 +679,16 @@ class Page(http.server.BaseHTTPRequestHandler):
         touch()
         if u.path == '/api/all':
             d = shutil.disk_usage(KID)
-            return self.send(200, dict(works=works(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode, who=who, digits=settings.user(who)['digits'], users=[u['name'] for u in v['users']], phones=len(v['phones']), local=self.headers.get('Host', '').lower() == NAME, kept=self.client_address[0] in kept,
+            return self.send(200, dict(works=works(), bin=in_bin(), apps=apps(), free=d.free, total=d.total, nets=net.radio.nets, home=v['home'] and v['home']['name'], mode=net.mode, who=who, digits=settings.user(who)['digits'], users=[u['name'] for u in v['users']], phones=len(v['phones']), local=self.headers.get('Host', '').lower() == NAME, kept=self.client_address[0] in kept,
                                        note=net.note, now=int(time.time()), used=used_today(), **{k: v[k] for k in ('limit', 'night', 'hide', 'until', 'volume', 'auto', 'sleep')}, update=update_now()))
         if u.path == '/api/update': return self.send(200, update_now())
         if u.path == '/report': return self.send(200, report().encode(), 'text/plain; charset=utf-8', Content_Disposition=f'attachment; filename="EeeKids-{time.strftime("%Y%m%d-%H%M")}.txt"')
         if u.path == '/file':
-            name = q['n'][0]; f = kid_file(name)
+            name = q['n'][0]; f = kid_file(name); g = convert(name) if 'd' in q else None
+            if g: f.close(); f = g; name = f"{name.rsplit('.', 1)[0]}.{becomes(name)}"
+            name = name.split('/')[-1]
             with f:
-                kind = {'.png': 'image/png', '.jpg': 'image/jpeg', 'jpeg': 'image/jpeg', '.bmp': 'image/bmp'}.get(name[-4:].lower(), 'application/octet-stream')
+                kind = {'.gif': 'image/gif', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg', 'jpeg': 'image/jpeg', '.bmp': 'image/bmp'}.get(name[-4:].lower(), 'application/octet-stream')
                 how = 'attachment' if 'd' in q or kind[:5] != 'image' else 'inline'
                 self.send_response(200)
                 for k, v in (('Content-Type', kind), ('Content-Length', str(os.fstat(f.fileno()).st_size)), ('X-Content-Type-Options', 'nosniff'), ('Cache-Control', 'no-store'),
@@ -585,7 +701,11 @@ class Page(http.server.BaseHTTPRequestHandler):
             with tempfile.TemporaryFile(dir='/var/tmp') as t:       # on the disk: the pictures may not fit in memory
                 with zipfile.ZipFile(t, 'w', zipfile.ZIP_STORED) as z:
                     for n in [w['name'] for w in works()] if 'all' in q else q['n'][:400]:
-                        with kid_file(n) as f, z.open(zipfile.ZipInfo(n, time.localtime(max(os.fstat(f.fileno()).st_mtime, 315619200))[:6]), 'w', force_zip64=True) as o: shutil.copyfileobj(f, o)
+                        with kid_file(n) as f:
+                            when = time.localtime(max(os.fstat(f.fileno()).st_mtime, 315619200))[:6]; g = convert(n); touch()
+                            # before "as new" the work itself goes along too, in its own folder
+                            for x, m in ([(g, f"{n.rsplit('.', 1)[0]}.{becomes(n)}")] if g else []) + ([(f, 'Per EeeKids/' + n if g else n)] if not g or 'all' in q else []):
+                                with x, z.open(zipfile.ZipInfo(m, when), 'w', force_zip64=True) as o: shutil.copyfileobj(x, o)
                 size = t.tell(); t.seek(0); self.send_response(200)
                 for k, v in (('Content-Type', 'application/zip'), ('Content-Length', str(size)), ('Content-Disposition', 'attachment; filename="I miei lavori.zip"')): self.send_header(k, v)
                 self.end_headers()
@@ -644,6 +764,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             with lock:
                 if not looking.is_set(): looking.set(); threading.Thread(target=look_for_update, daemon=True).start()
             return self.send(200, dict(ok=1))
+        if u == '/api/bin': return self.send(200, dict(gone=in_bin(True)))
         if u == '/api/delete':
             if not isinstance(d['names'], list) or not 1 <= len(d['names']) <= 400: raise Bad(400)
             return self.send(200, dict(gone=sum(delete_work(n) for n in d['names'])))
@@ -722,10 +843,11 @@ def good_pin(p):
     if not isinstance(p, str) or not re.fullmatch('[0-9]{6}', p): raise Bad(400, 'Servono 6 numeri')
     if len(set(p)) < 3 or p in '01234567890' or p in '09876543210' or p[:3] == p[3:]: raise Bad(400, 'Questo codice si indovina subito: scegline un altro')
 def delete_work(name):
-    """Only a normal file directly inside the works folder. Returns 1 when it is gone."""
-    if not isinstance(name, str): raise Bad(400)
+    """Only a normal file of the works. Returns 1 when it is gone."""
     kid_file(name).close()
-    folder = os.open(WORKS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    sub, name = split(name)
+    try: folder = works_folder(sub)
+    except OSError: raise FileNotFoundError
     try: os.unlink(name, dir_fd=folder); os.fsync(folder)
     finally: os.close(folder)
     return 1
@@ -775,6 +897,8 @@ def listen():
         if w == 'show': touch(); net.show()
         elif w == 'hide': net.hide()
         elif w == 'own': net.own()
+        elif w == 'wifi': net.choose()
+        elif m := re.fullmatch('join ([0-9]{1,2}|x(?:[0-9a-f]{2}){1,32}) ((?:[0-9a-f]{2}){8,63})', w): net.join_here(*m.groups())
         elif w == 'ready': ready.set()
         elif w == 'quit': break
         elif w == 'sleep' and settings.v['sleep']: threading.Thread(target=fall_asleep, daemon=True).start()
@@ -872,6 +996,7 @@ if __name__ == '__main__':
         server = Server(('', PORT), Page)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         threading.Thread(target=listen, daemon=True).start()
+        threading.Thread(target=leftovers, args=(60,), daemon=True).start()
         keys = take_keys(); was = asleep()
         if keys or FAKE: tell('keys')
         if os.path.exists(fresh_file()): threading.Thread(target=start_fresh, daemon=True).start()

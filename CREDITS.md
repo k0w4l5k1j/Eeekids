@@ -9,6 +9,7 @@
 | Neighbouring countries and lakes in the same app, and the coastlines of the Earth in *Sistema solare* | [Natural Earth](https://www.naturalearthdata.com/) | Public domain |
 | Maps of the countries in the app *Mondo* | [Natural Earth](https://www.naturalearthdata.com/), Italian point of view | Public domain. Changed: simplified and turned into pictures |
 | Flags in *Mondo*, *Bandiere* and *Memoria* | [flag-icons](https://github.com/lipis/flag-icons) | [MIT](vm/base/art/mondo_bandiere_licenza.txt). This text must stay with the app |
+| MP3 encoder [`mp3.h`](vm/base/mp3.h), used only by `eee-mp3` | [shine 3.1.1](https://github.com/toots/shine), by Gabriel Bouvigne, Patrick Roberts, Pete Everett, Jean-Georges Fritsch and others | [GNU Library General Public License 2](vm/base/mp3-LICENZA.txt). Changed: joined into one file, two shifts corrected; the top of the file says more. This text must stay with the program |
 | Number of people in *Mondo* | [Unicode CLDR](https://cldr.unicode.org/) | [Unicode License](https://www.unicode.org/license.txt) |
 
 The population and area figures in *Italia* are ISTAT data of 1 January 2026, read on [tuttitalia.it](https://www.tuttitalia.it/) and rounded.

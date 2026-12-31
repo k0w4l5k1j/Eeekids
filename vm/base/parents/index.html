@@ -72,7 +72,7 @@ dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px
 <div id="app" hidden>
 <header><div><h1>EeeKids</h1><nav role="tablist"><button role="tab" id="tA" aria-controls="A">Lavori</button><button role="tab" id="tB" aria-controls="B">Impostazioni</button></nav></div></header>
 <main><section id="A" role="tabpanel" aria-labelledby="tA"><div id="next" hidden></div><p class="hint" id="count"></p><div id="grid"></div>
-<button class="big" id="down" hidden></button><button class="big bad" id="del" hidden></button><button class="big sun" id="photo">Manda una foto all’Eee PC</button><input type="file" id="file" accept="image/*" hidden></section>
+<button class="big" id="down" hidden></button><button class="big bad" id="del" hidden></button><button class="big sun" id="photo">Manda una foto all’Eee PC</button><input type="file" id="file" accept="image/*" hidden><button class="big soft" id="bin" hidden></button></section>
 <section id="B" role="tabpanel" aria-labelledby="tB" hidden>
 <h2 style="margin-top:0">Wi-Fi di casa</h2><div class="rows" id="home"></div>
 <h2>Tempo</h2><div class="rows"><label class="row">Tempo al giorno<select id="limit"></select></label><label class="row">Si ferma alla sera<select id="night"></select></label><div class="row">Usato oggi<b id="used"></b></div></div>
@@ -156,13 +156,14 @@ async function enter(){
   askUpdate();if(u.looking)run(follow)();else if(u.able&&u.can&&u.kind!='ready')run(lookNow)()          // every time a phone connects
 }
 /* ---- works */
-const url=(n,d)=>'/file?'+new URLSearchParams(d?{n,d:1}:{n}), title=n=>n.replace(/\.[^.]+$/,'')
+const url=(n,d)=>'/file?'+new URLSearchParams(d?{n,d:1}:{n}), title=n=>n.replace(/^.*\//,'').replace(/\.[^.]+$/,''), inside=n=>n.includes('/')?n.split('/')[0]:''
 const size=b=>(b/1e9).toLocaleString('it',{maximumFractionDigits:1})+' GB'
 function day(t){const a=new Date(S.now*1e3).setHours(12,0,0,0),b=new Date(t*1e3).setHours(12,0,0,0),d=Math.round((a-b)/864e5);return d==0?'oggi':d==1?'ieri':new Date(t*1e3).toLocaleDateString('it',{day:'numeric',month:'long',...(d>300&&{year:'numeric'})})}
+const wait=n=>{const k=S.works.filter(w=>n.includes(w.name)&&w.to);if(k.length)say(k.some(w=>w.to=='mp3')?'Preparo la musica… ci vuole un momento':'Preparo il cartone… ci vuole un momento')}
 function get(u){const a=el('a',{href:u,download:''});document.body.append(a);a.click();a.remove()}
 function open(w){
-  dlg.replaceChildren(el('h2',{textContent:title(w.name)}),...(w.pic?[el('img',{src:url(w.name),alt:title(w.name)}),el('p',{className:'hint',textContent:'Su iPhone puoi anche tenere premuta l’immagine e scegliere “Salva in Foto”.'})]:[]),
-    el('button',{className:'big',textContent:'Scarica',onclick:()=>get(url(w.name,1))}),el('button',{className:'big bad',textContent:'Elimina',onclick:()=>remove([w.name])}),el('button',{className:'big soft',textContent:'Chiudi',onclick:()=>dlg.close()}));dlg.showModal()
+  dlg.replaceChildren(el('h2',{textContent:title(w.name)}),...(w.pic?[el('img',{src:url(w.name,w.to=='gif'),alt:title(w.name)}),el('p',{className:'hint',hidden:w.to=='mp3',textContent:'Su iPhone puoi anche tenere premuta l’immagine e scegliere “Salva in Foto”.'})]:[]),
+    el('button',{className:'big',textContent:w.to=='mp3'?'Scarica la canzone (MP3)':w.to=='gif'?'Scarica il cartone (GIF)':'Scarica',onclick:()=>{wait([w.name]);get(url(w.name,1))}}),el('button',{className:'big bad',textContent:'Elimina',onclick:()=>remove([w.name])}),el('button',{className:'big soft',textContent:'Chiudi',onclick:()=>dlg.close()}));dlg.showModal()
 }
 function remove(n){
   const one=n.length==1
@@ -171,15 +172,17 @@ function remove(n){
   if(!dlg.open)dlg.showModal()
 }
 $('del').onclick=()=>remove([...picked])
-function count(){const n=picked.size;$('count').textContent=!S.works.length?'Qui compaiono i lavori salvati sull’Eee PC.':n==0?'Tocca un lavoro per vederlo, il cerchio per sceglierlo.':n==1?'1 lavoro scelto':n+' lavori scelti';$('down').hidden=$('del').hidden=!n;$('del').textContent=n>1?'Elimina i lavori scelti':'Elimina il lavoro scelto';$('down').textContent=n>1?'Scarica i lavori scelti':'Scarica il lavoro scelto'}
+function count(){const n=picked.size;$('count').textContent=!S.works.length?'Qui compaiono i lavori salvati sull’Eee PC.':n==0?'Tocca un lavoro per vederlo, il cerchio per sceglierlo.':n==1?'1 lavoro scelto':n+' lavori scelti';$('down').hidden=$('del').hidden=!n;$('bin').hidden=!S.bin;$('bin').textContent=S.bin==1?'Svuota il cestino (1 lavoro)':'Svuota il cestino ('+S.bin+' lavori)';$('del').textContent=n>1?'Elimina i lavori scelti':'Elimina il lavoro scelto';$('down').textContent=n>1?'Scarica i lavori scelti':'Scarica il lavoro scelto'}
 function drawWorks(){
   picked=new Set([...picked].filter(n=>S.works.some(w=>w.name==n)))
   $('grid').replaceChildren(...S.works.map(w=>{
     const c=el('div',{className:'w'+(picked.has(w.name)?' on':'')}),p=el('button',{className:'pick','aria-label':'Scegli '+title(w.name),'aria-pressed':picked.has(w.name)},el('i'))
     p.onclick=()=>{picked.delete(w.name)||picked.add(w.name);const y=picked.has(w.name);c.classList.toggle('on',y);p.setAttribute('aria-pressed',y);count()}
-    c.append(el('button',{className:'see',onclick:()=>open(w)},w.pic?el('img',{loading:'lazy',src:url(w.name),alt:''}):el('span',{className:'none'}),el('b',{textContent:title(w.name)}),el('small',{textContent:day(w.when)})),p);return c}));count()
+    c.append(el('button',{className:'see',onclick:()=>open(w)},w.pic?el('img',{loading:'lazy',src:url(w.name),alt:''}):el('span',{className:'none'}),el('b',{textContent:title(w.name)}),el('small',{textContent:(inside(w.name)?inside(w.name)+', ':'')+day(w.when)})),p);return c}));count()
 }
-$('down').onclick=()=>{const n=[...picked];n.length==1?get(url(n[0],1)):get('/zip?'+new URLSearchParams(n.map(x=>['n',x])))}
+$('bin').onclick=()=>{dlg.replaceChildren(el('h2',{textContent:'Svuotare il cestino?'}),el('p',{textContent:'Quello che c’è dentro sparisce dall’Eee PC per sempre.'}),el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()}),
+  el('button',{className:'big bad',textContent:'Svuota per sempre',onclick:run(async e=>{e.target.disabled=true;await api('/api/bin',{});dlg.close();say('Il cestino è vuoto');await load()})}));dlg.showModal()}
+$('down').onclick=()=>{const n=[...picked];wait(n);n.length==1?get(url(n[0],1)):get('/zip?'+new URLSearchParams(n.map(x=>['n',x])))}
 $('photo').onclick=()=>$('file').click()
 $('file').onchange=run(async()=>{
   const f=$('file').files[0];$('file').value='';if(!f)return
@@ -255,7 +258,7 @@ $('fresh').onclick=()=>{
   dlg.replaceChildren(el('h2',{textContent:'Sei sicuro?'}),
     el('p',{textContent:'Vengono cancellati per sempre:'}),el('ul',{},...[n==1?'1 lavoro salvato':n+' lavori salvati (disegni, case, film, canzoni…)','i progressi, i livelli e i record di tutti i giochi','le missioni e l’album degli adesivi'].map(t=>el('li',{textContent:t}))),
     el('label',{className:'row',style:'padding:8px 0;font-weight:700'},'Prepara per un’altra famiglia',all),keep,
-    ...(n?[el('button',{className:'big sun',textContent:'Salva prima i lavori sul telefono',onclick:()=>get('/zip?all=1')})]:[]),
+    ...(n?[el('button',{className:'big sun',textContent:'Salva prima i lavori sul telefono',onclick:()=>{wait(S.works.map(w=>w.name));get('/zip?all=1')}})]:[]),
     i,bad,el('button',{className:'big',style:'background:#a3152c',textContent:'Cancella tutto',onclick:go}),close());dlg.showModal()}
 $('limit').onchange=e=>set({limit:+e.target.value});$('night').onchange=e=>set({night:e.target.value});$('volume').onchange=e=>set({volume:+e.target.value})
 $('more').onclick=run(async()=>{S.until=(await api('/api/more',{minutes:30})).until;drawSettings();say('Altri 30 minuti')})

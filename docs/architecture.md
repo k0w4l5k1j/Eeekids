@@ -15,12 +15,17 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 
 | File | What it is |
 |---|---|
-| `launcher.c` | Home, planets, *I miei lavori*, USB copy, phone screens, time limits |
+| `launcher.c` | Home, planets, USB copy, phone screens, time limits |
+| `lavori.h` | *I miei lavori*: folders, search, bin. Part of the launcher |
+| `rete.h` | Choosing the home Wi-Fi at the first start. Part of the launcher |
 | `blocco.h` | Sleep and the lock screen, part of the launcher |
 | `kit.h` | What all apps share: window, pictures, text, messages, safe saving |
 | `disegno.c`, `architetto.c`, `robot.c` and so on | The apps, one file each, some with a `.h` file for their texts and levels |
-| `aiuto.h` | The **?** button and its explanations |
+| `comune.h` | What the creative apps share: the question before leaving, hidden drafts, works of other apps |
+| `aiuto.h`, `tasti.h` | The **?** button and its explanations, and the keyboard page |
 | `suoni.h` | Short sounds, computed when they are needed |
+| `batteria.h`, `canzoni_suono.h`, `tastiera_suono.h` | The sound of the music apps, shared with `eee-mp3` |
+| `cartoni-gif.c`, `eee-mp3.c`, `mp3.h` | Turn a film into a GIF, and a song or rhythm into an MP3, when it is copied out |
 | `missioni.c`, `premi.h` | The daily missions and the sticker album, and how an app says that something was finished |
 | `VERSION` | Name of the last version, such as `0.1.0` |
 | `apps.conf` | Which app is on which planet, and the line that describes it |
@@ -41,7 +46,8 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 | Path | Content |
 |---|---|
 | `/usr/local/lib/eee` | Link to the version in use, inside `/usr/local/lib/eee-versions` |
-| `/home/kid/I miei lavori` | The child's works; never changed by an update |
+| `/home/kid/I miei lavori` | The child's works, with folders one level deep; never changed by an update. `.cestino` in it is the bin |
+| `/home/kid/.bozze` | Drafts of works that were not saved yet |
 | `/var/lib/eee` | Logs and the minutes used today |
 | `/var/lib/eee-parents` | Parents' settings, readable by root only except for the limits |
 | `/var/lib/eee-update` | State of the updates |
@@ -49,7 +55,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 
 ## How works are saved
 
-Every work is a normal PNG picture, so it opens on any computer. Apps that need more, such as the rooms of a house the notes of a song or the sheets of a film, add their own data after the end of the picture, closed by an eight-letter mark. The file is written under a temporary name and swapped at the end, so a power cut can't ruin a work that was already saved.
+Every work is a normal PNG picture, so it opens on any computer. Copies of films, songs and rhythms for the USB stick and the phone are turned into GIF and MP3; if that fails, the PNG is copied as it is. Apps that need more, such as the rooms of a house, the notes of a song or the sheets of a film, add their own data after the end of the picture, closed by an eight-letter mark. The file is written under a temporary name and swapped at the end, so a power cut can't ruin a work that was already saved.
 
 ## What the child's account may do
 

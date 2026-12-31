@@ -25,22 +25,22 @@
 #define W 800
 #define H 480
 #define MAXAPP 5
+#define NPL 7                                   /* planets; on the first page they are the items 0 to NPL - 1 */
 #define MAXFILE 400
-#define PER 4
 
-enum { HOME, PLANET, WORKS, PHONE, GUIDE };
+enum { HOME, PLANET, WORKS, PHONE, GUIDE, VIEW };
 enum { B_LAVORI, B_SPEGNI, B_HOME, B_SI, B_NO, B_COPIA, B_PRIMA, B_DOPO, B_TELEFONO, B_USB, B_RETE, B_SPEGNIRETE, B_GENITORI, NBTN };
-enum { K_PLANET, K_APP, K_CARD, K_BTN, K_LAST, K_DAILY, K_GUIDE };
+enum { K_PLANET, K_APP, K_CARD, K_BTN, K_LAST, K_DAILY, K_GUIDE, K_WIFI, K_SEL, K_VIEW, K_LAV, K_FOLD, K_FSEL, K_INTO };
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 typedef struct { char icon[32], name[64], cmd[256], what[80]; SDL_Surface *pic, *small; int ready, fresh; } App;
-typedef struct { char *name; time_t when; int sel; } Work;
+typedef struct { char *name; time_t when; int sel; char kind; } Work;
 typedef struct { SDL_Surface *pic; int cx, cy, y, dim; } Sprite;     /* cx,cy: centre; y: offset last drawn */
 
 static const char *BTN[NBTN] = {"b_lavori", "b_spegni", "b_indietro", "b_si", "b_no", "b_usb_on", "b_prima", "b_dopo", "b_telefono", "b_usb", "b_rete", "b_spegnirete", "b_genitori"};
-static const char *PNAME[6] = {"Creare", "Matematica", "Scienze", "Geografia", "Musica", "Giochi"};
-static const SDL_Point PPOS[6] = {{100, 134}, {294, 174}, {488, 134}, {682, 174}, {197, 324}, {585, 324}};
-static const Uint32 PCOL[6] = {0xff7a59, 0x6fd3ff, 0xffd45c, 0xb8f07a, 0xff8fd0, 0xb9a2ff};
+static const char *PNAME[NPL] = {"Creare", "Matematica", "Scienze", "Geografia", "Musica", "Giochi", "Computer"};
+static const SDL_Point PPOS[NPL] = {{100, 134}, {294, 174}, {488, 134}, {682, 174}, {197, 324}, {585, 324}, {398, 331}};
+static const Uint32 PCOL[NPL] = {0xff7a59, 0x6fd3ff, 0xffd45c, 0xb8f07a, 0xff8fd0, 0xb9a2ff, 0x5fe0c8};
 static const SDL_Point MPOS[5][5] = {
     {{400, 148}}, {{220, 190}, {580, 190}}, {{160, 214}, {400, 146}, {640, 214}},
     {{116, 262}, {300, 148}, {500, 148}, {684, 262}},
@@ -48,16 +48,19 @@ static const SDL_Point MPOS[5][5] = {
 static const SDL_Color WHITE = {255, 255, 255, 255}, LILAC = {214, 196, 236, 255}, DARK = {53, 16, 79, 255}, YELLOW = {255, 212, 92, 255};
 
 static SDL_Window *win;
-static SDL_Surface *scr, *base, *bg_home, *bg_plain, *bg_sky, *ground[6], *planet[6], *btn[NBTN][2];
+static SDL_Surface *scr, *base, *bg_home, *bg_plain, *bg_sky, *ground[NPL], *planet[NPL], *btn[NBTN][2];
 static SDL_Surface *ring, *battery, *card, *card_f, *tick, *dialog;
 static TTF_Font *f28, *f20, *f18, *f16, *f15;
-static App apps[6][MAXAPP];
-static int napp[6];
+static App apps[NPL][MAXAPP];
+static int napp[NPL];
 static Work works[MAXFILE];
 static int nworks, page, screen = HOME, cur, asking, focus, want_btn = -1;
-static Item items[16];
+static Item items[48];
+static int want_view = -1, want_card = -1;
+static char work_kind(const char *name);
+static void run(const char *cmd, App *a);
 static int nitems;
-static Sprite spr[6];
+static Sprite spr[NPL];
 static int nspr;
 static char dir[512], workdir[512], toast[96];
 static Uint32 toast_end;
@@ -202,14 +205,14 @@ static void now_last(const char *icon)
 }
 static App *find_last(int *planet_no)                       /* NULL when there is none, or the parents have hidden it */
 {
-    for (int i = 0; i < 6; i++) for (int k = 0; k < napp[i]; k++) if (*last_app && apps[i][k].ready && !strcmp(apps[i][k].icon, last_app)) { *planet_no = i * MAXAPP + k; return &apps[i][k]; }
+    for (int i = 0; i < NPL; i++) for (int k = 0; k < napp[i]; k++) if (*last_app && apps[i][k].ready && !strcmp(apps[i][k].icon, last_app)) { *planet_no = i * MAXAPP + k; return &apps[i][k]; }
     return NULL;
 }
 static void load_apps(void)
 {
     char p[600], line[512];
     if (!*seen) load_seen();
-    for (int i = 0; i < 6; i++) for (; napp[i]; napp[i]--) { App *a = &apps[i][napp[i] - 1]; SDL_FreeSurface(a->pic); SDL_FreeSurface(a->small); a->pic = a->small = NULL; }
+    for (int i = 0; i < NPL; i++) for (; napp[i]; napp[i]--) { App *a = &apps[i][napp[i] - 1]; SDL_FreeSurface(a->pic); SDL_FreeSurface(a->small); a->pic = a->small = NULL; }
     snprintf(p, sizeof p, "%s/apps.conf", dir);
     FILE *f = fopen(p, "r");
     App *last = NULL;
@@ -225,7 +228,7 @@ static void load_apps(void)
         for (i = 0; i < 4 && s; i++) v[i] = strsep(&s, i < 3 ? "|" : "");
         if (i < 4) continue;
         int pl = atoi(v[0]);
-        if (pl < 0 || pl > 5 || napp[pl] == MAXAPP || hidden(v[1])) continue;
+        if (pl < 0 || pl >= NPL || napp[pl] == MAXAPP || hidden(v[1])) continue;
         App *a = last = &apps[pl][napp[pl]++];
         char pn[64], exe[256];
         snprintf(a->icon, sizeof a->icon, "%s", v[1]);
@@ -240,33 +243,6 @@ static void load_apps(void)
     }
     if (f) fclose(f);
 }
-
-static int newest(const void *a, const void *b)
-{
-    time_t x = ((const Work *)a)->when, y = ((const Work *)b)->when;
-    return x < y ? 1 : x > y ? -1 : strcoll(((const Work *)a)->name, ((const Work *)b)->name);
-}
-
-static void load_works(void)
-{
-    for (int i = 0; i < nworks; i++) free(works[i].name);
-    nworks = 0;
-    mkdir(workdir, 0755);
-    DIR *d = opendir(workdir);
-    struct dirent *e;
-    while (d && (e = readdir(d)) && nworks < MAXFILE) {
-        char p[1024];
-        struct stat st;
-        if (*e->d_name == '.') continue;
-        snprintf(p, sizeof p, "%s/%s", workdir, e->d_name);
-        if (lstat(p, &st) || !S_ISREG(st.st_mode)) continue;
-        works[nworks++] = (Work){strdup(e->d_name), st.st_mtime, 0};
-    }
-    if (d) closedir(d);
-    qsort(works, nworks, sizeof *works, newest);
-}
-
-static int selected(void) { int n = 0; for (int i = 0; i < nworks; i++) n += works[i].sel; return n; }
 
 static void when(time_t t, char *out, size_t n)
 {
@@ -284,12 +260,12 @@ static void when(time_t t, char *out, size_t n)
 }
 
 /* average of the source pixels under each target pixel: clean small pictures */
-static void shrink_to(SDL_Surface *s, SDL_Rect box)
+static SDL_Surface *small(SDL_Surface *s, int bw, int bh)
 {
-    double k = SDL_min(1.0, SDL_min((double)box.w / s->w, (double)box.h / s->h));
+    double k = SDL_min(1.0, SDL_min((double)bw / s->w, (double)bh / s->h));
     int w = SDL_max(1, (int)(s->w * k)), h = SDL_max(1, (int)(s->h * k));
     SDL_Surface *d = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-    if (!d) return;
+    if (!d) return NULL;
     for (int y = 0; y < h; y++) {
         int y0 = y * s->h / h, y1 = SDL_max(y0 + 1, (y + 1) * s->h / h);
         Uint32 *o = (Uint32 *)((Uint8 *)d->pixels + y * d->pitch);
@@ -303,38 +279,45 @@ static void shrink_to(SDL_Surface *s, SDL_Rect box)
             o[x] = (a / n) << 24 | (r / n) << 16 | (g / n) << 8 | b / n;
         }
     }
-    put(d, base, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2);
+    return d;
+}
+static void shrink_to(SDL_Surface *s, SDL_Rect box)
+{
+    SDL_Surface *d = small(s, box.w, box.h);
+    if (d) put(d, base, box.x + (box.w - d->w) / 2, box.y + (box.h - d->h) / 2);
     SDL_FreeSurface(d);
 }
 
+/* small copies of the pictures are kept; a new page reads two at a time, so it is there at once */
+static int thumb_wait;
 static void thumb(const Work *w, SDL_Rect box)
 {
-    static struct { char name[256]; struct timespec when; off_t size; SDL_Surface *s; } cache[PER];
+    static struct { char name[300]; struct timespec when; off_t size; SDL_Surface *s; } cache[48];
     static int next;
-    char p[1024];
+    char p[1400];
     const char *name = w->name, *x = strrchr(name, '.');
     struct stat st = {0};
+    int i = 0, n = (int)SDL_arraysize(cache);
     SDL_FillRect(base, &box, SDL_MapRGB(base->format, 241, 232, 251));
-    if (x && (!strcasecmp(x, ".png") || !strcasecmp(x, ".bmp") || !strcasecmp(x, ".jpg") || !strcasecmp(x, ".jpeg"))) {
-        int i;
+    if (x && strlen(name) < sizeof cache[0].name && (!strcasecmp(x, ".png") || !strcasecmp(x, ".bmp") || !strcasecmp(x, ".jpg") || !strcasecmp(x, ".jpeg"))) {
         snprintf(p, sizeof p, "%s/%s", workdir, name);
         stat(p, &st);
         /* the same name can hold a newer picture */
-        for (i = 0; i < PER; i++) if (cache[i].s && !strcmp(cache[i].name, name) && cache[i].size == st.st_size &&
-            cache[i].when.tv_sec == st.st_mtim.tv_sec && cache[i].when.tv_nsec == st.st_mtim.tv_nsec) break;
-        if (i == PER) {
+        while (i < n && (strcmp(cache[i].name, name) || cache[i].size != st.st_size || cache[i].when.tv_sec != st.st_mtim.tv_sec || cache[i].when.tv_nsec != st.st_mtim.tv_nsec)) i++;
+        if (i == n) {
+            if (thumb_wait >= 2) { thumb_wait++; return; }
+            thumb_wait++;
+            i = next++ % n;
+            if (cache[i].s) SDL_FreeSurface(cache[i].s);
+            cache[i].s = NULL; cache[i].when = st.st_mtim; cache[i].size = st.st_size;
+            snprintf(cache[i].name, sizeof cache[i].name, "%s", name);
             SDL_Surface *s = IMG_Load(p), *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
-            if (s) SDL_FreeSurface(s);
-            if (c) {
-                i = next++ % PER;
-                if (cache[i].s) SDL_FreeSurface(cache[i].s);
-                cache[i].s = c; cache[i].when = st.st_mtim; cache[i].size = st.st_size;
-                snprintf(cache[i].name, sizeof cache[i].name, "%s", name);
-            }
+            SDL_FreeSurface(s);
+            if (c) { cache[i].s = small(c, box.w, box.h); SDL_FreeSurface(c); }
         }
-        if (i < PER) { shrink_to(cache[i].s, box); return; }
+        if (cache[i].s) { put(cache[i].s, base, box.x + (box.w - cache[i].s->w) / 2, box.y + (box.h - cache[i].s->h) / 2); return; }
     }
-    if (napp[0] && apps[0][0].pic) shrink_to(apps[0][0].pic, (SDL_Rect){box.x + box.w / 2 - 42, box.y + 6, 84, 84});
+    if (napp[0] && apps[0][0].pic) shrink_to(apps[0][0].pic, (SDL_Rect){box.x + box.w / 2 - 30, box.y + 4, 60, 60});
 }
 
 /* ---------------------------------------------------------------- the parents' rules */
@@ -554,6 +537,16 @@ static void top_bar(const char *title, int x)
     text(f20, s, right, 20, WHITE, 2, 0);
 }
 
+/* what a saved work is: the last 8 letters of the file, written by the app that made it. F: a film, C: a song, R: a rhythm, T: a song of Tastiera, P: a picture */
+static char work_kind(const char *name)
+{
+    char p[1024], m[9] = "";
+    snprintf(p, sizeof p, "%s/%s", workdir, name);
+    FILE *f = fopen(p, "rb");
+    if (!f || fseek(f, -8, SEEK_END) || fread(m, 1, 8, f) != 8) *m = 0;
+    if (f) fclose(f);
+    return !memcmp(m, "EEEFILM1", 8) ? 'F' : !memcmp(m, "EEECANZ1", 8) ? 'C' : !memcmp(m, "EEERITM1", 8) ? 'R' : !memcmp(m, "EEETAST1", 8) ? 'T' : 'P';
+}
 static void shrink(SDL_Surface *a, SDL_Surface *b)         /* the mean of the pixels under each new one, see-through ones count less */
 {
     SDL_LockSurface(a); SDL_LockSurface(b);
@@ -572,7 +565,7 @@ static void shrink(SDL_Surface *a, SDL_Surface *b)         /* the mean of the pi
 static void base_home(void)
 {
     put(bg_home, base, 0, 0);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < NPL; i++) {
         int fresh = 0, w = 0, w2 = 0;
         for (int k = 0; k < napp[i]; k++) fresh |= apps[i][k].fresh;
         if (fresh) {
@@ -664,51 +657,70 @@ static void base_planet(void)
     top_bar(s, 200);
 }
 
-static void base_works(void)
+static void go(int s);
+static void press(int i);
+static int at(int x, int y);
+#include "lavori.h"
+
+/* one work on the whole screen: pictures here, films and music in the app that plays them */
+static int view;                                /* its place among the works that are shown */
+static int next_picture(int i, int step)       /* from this place on, or -1 */
 {
-    char s[128];
-    put(bg_plain, base, 0, 0);
-    if (!nworks) {
-        text(f28, "Qui troverai i tuoi lavori", W / 2, 150, WHITE, 1, 0);
-        text(f18, "Quando salvi qualcosa in un programma, compare qui.", W / 2, 194, LILAC, 1, 0);
+    while (i >= 0 && i < nshown && work_kind(works[shown[i]].name) != 'P') i += step;
+    return i >= 0 && i < nshown ? i : -1;
+}
+static void base_view(void)
+{
+    static SDL_Surface *big;
+    static char was[600];
+    char p[1024], id[600];
+    struct stat st = {0};
+    Work *w = &works[shown[view]];
+    snprintf(p, sizeof p, "%s/%s", workdir, w->name);
+    stat(p, &st);
+    snprintf(id, sizeof id, "%s %ld", w->name, (long)st.st_mtime);
+    if (strcmp(id, was)) {
+        SDL_Surface *s = IMG_Load(p), *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
+        SDL_FreeSurface(s); SDL_FreeSurface(big); big = NULL;
+        snprintf(was, sizeof was, "%s", id);
+        if (c) {
+            double k = SDL_min((double)W / c->w, (double)H / c->h);
+            if (k > 1.001 && (big = SDL_CreateRGBSurfaceWithFormat(0, SDL_max(1, (int)(c->w * k)), SDL_max(1, (int)(c->h * k)), 32, SDL_PIXELFORMAT_ARGB8888))) { SDL_SoftStretchLinear(c, NULL, big, NULL); SDL_FreeSurface(c); }
+            else big = c;
+        }
     }
-    for (int k = 0; k < PER && page * PER + k < nworks; k++) {
-        Work *w = &works[page * PER + k];
-        int x = 24 + k * 192, y = 82;
-        put(card, base, x, y);
-        if (nitems == focus) put(card_f, base, x - 8, y - 8);
-        thumb(w, (SDL_Rect){x + 8, y + 12, 160, 96});
-        snprintf(s, sizeof s, "%s", w->name);
-        char *dot = strrchr(s, '.');
-        if (dot && dot != s) *dot = 0;
-        text(f18, s, x + 14, y + 118, DARK, 0, 148);
-        when(w->when, s, sizeof s);
-        text(f15, s, x + 14, y + 144, DARK, 0, 148);
-        if (w->sel) put(tick, base, x + 132, y + 8);
-        add(K_CARD, page * PER + k, (SDL_Rect){x, y, 176, 180});
-    }
-    if (nworks > PER) {
-        int pages = (nworks + PER - 1) / PER;
-        put_button(B_PRIMA, 300, 274);
-        put_button(B_DOPO, 456, 274);
-        snprintf(s, sizeof s, "%d di %d", page + 1, pages);
-        text(f18, s, W / 2, 284, WHITE, 1, 0);
-    }
-    SDL_Rect p = {0, 330, W, 150};
-    SDL_FillRect(base, &p, SDL_MapRGB(base->format, 38, 10, 58));
-    int n = selected(), can = 0;
-    const char *a, *b;
-    if (copying) { a = "Sto copiando..."; b = "Non togliere la chiavetta!"; }
-    else if (usb_title) { a = usb_title; b = usb_text; can = n && usb_ready; }
-    else if (!usb_ready) { a = "Chiavetta USB"; b = "Inserisci una chiavetta."; }
-    else if (!n) { a = "Chiavetta pronta"; b = nworks ? "Scegli i lavori da copiare." : "Non c'è niente da copiare."; }
-    else { a = "Copia sulla chiavetta"; snprintf(s, sizeof s, n == 1 ? "Hai scelto un lavoro." : "Hai scelto %d lavori.", n); b = s; can = 1; }
-    put_button(B_TELEFONO, 24, 350);
-    if (can || copying) put_button(B_COPIA, 408, 350); else put(btn[B_USB][0], base, 400, 342);
-    text(f20, a, 500, 373, DARK, 0, 264);
-    text(f16, b, 500, 404, DARK, 0, 264);
+    SDL_FillRect(base, NULL, SDL_MapRGB(base->format, 241, 232, 251));
+    if (big) shrink_to(big, (SDL_Rect){0, 0, W, H});
+    else text(f28, "Non riesco ad aprire questo lavoro", W / 2, 220, DARK, 1, 0);
     put_button(B_HOME, 20, 10);
-    top_bar("I miei lavori", 200);
+    for (int i = 0; i < 2; i++) {
+        if (next_picture(i ? view + 1 : view - 1, i ? 1 : -1) < 0) continue;
+        SDL_Rect r = {i ? 744 : 12, 218, 44, 44};
+        disc(base, r.x + 22, 240, nitems == focus ? 26 : 23, 0x35104f); disc(base, r.x + 22, 240, 21, nitems == focus ? 0xffd45c : 0xffffff);
+        for (int k = 0; k <= 14; k++) disc(base, r.x + (i ? 26 - abs(k - 7) : 18 + abs(k - 7)), 233 + k, 2, 0x35104f);
+        add(K_VIEW, i, r);
+    }
+    char s[300];
+    int tw;
+    work_title(w->name, s, sizeof s);
+    TTF_SizeUTF8(f18, s, &tw, NULL); tw = SDL_min(tw, 400);
+    round_box((SDL_Rect){W / 2 - tw / 2 - 18, 438, tw + 36, 34}, 16, 0x35104f);
+    text(f18, s, W / 2, 444, WHITE, 1, 400);
+}
+static void open_work(int i, int step)          /* step: from the arrows, only pictures one after the other */
+{
+    if (!step) { int k = 0; while (k < nshown && shown[k] != i) k++; i = k; }       /* from the page: the work itself; from the arrows: the next place */
+    if (step) i = next_picture(i, step);
+    if (i < 0 || i >= nshown) return;
+    const char *name = works[shown[i]].name;
+    char k = step ? 'P' : work_kind(name);
+    if (k == 'P') { view = i; screen = VIEW; if (!step) focus = 0; return; }
+    char c[1400], *o = c + snprintf(c, 600, "%s/%s '", dir, k == 'F' ? "cartoni" : k == 'C' ? "canzoni" : k == 'T' ? "tastiera" : "ritmi");
+    for (const char *s = name; *s && o < c + sizeof c - 8; s++) if (*s == '\'') { memcpy(o, "'\\''", 4); o += 4; } else *o++ = *s;
+    *o++ = '\''; *o = 0;
+    toast_end = 0;
+    run(c, NULL);
+    if (toast_end) say("Non riesco ad aprire questo lavoro");
 }
 
 /* whole pixels for every dot, so any phone can read it */
@@ -750,21 +762,8 @@ static void guide_button(int id, SDL_Rect r, const char *s, Uint32 c, Uint32 rin
 }
 /* the first time: one step after the other, each one says why, and the ones that worked have a tick */
 static int setup;                               /* the parents are doing it for the first time */
-static int setup_step(void)
+static void steps_bar(int n)
 {
-    int home = !strcmp(ph.kind, "home");
-    return home ? (ph.seen ? 5 : 4) : rules.people ? 3 : ph.seen ? 2 : 1;
-}
-static void setup_text(void)
-{
-    static const char *T[6][8] = {{"Riproviamo il Wi-Fi", "Inquadra di nuovo il codice. Poi,", "sul telefono, scegli la rete di", "casa e riscrivi la password.", "Le maiuscole contano. Di solito", "la password è scritta sotto il", "modem di casa.", 0},
-        {"Apri la pagina", "Apri la fotocamera del telefono", "e inquadra il codice. Poi tocca", "Collega (o Connetti).", "Perché? Il telefono si collega a", "questo computer. Aspetta: la", "pagina si apre da sola.", 0},
-        {"Crea il tuo profilo", "La pagina è aperta! Ora, sul", "telefono, scrivi il tuo nome e", "scegli un codice di 6 numeri.", "Perché? Così le impostazioni", "sono solo per i genitori.", "Non dirlo ai bambini.", 0},
-        {"Wi-Fi di casa", "Il profilo è pronto! Ora, sul", "telefono, tocca Scegli la rete di", "casa e scrivi la sua password.", "Perché? Così il computer resta", "collegato al telefono e riceve", "gli aggiornamenti.", 0},
-        {"Il telefono a casa", "Il Wi-Fi funziona! Collega anche", "il telefono a questa rete, poi", "inquadra il codice nuovo.", "Perché? D’ora in poi si parlano", "dal Wi-Fi di casa. Metti anche", "l’icona, te lo chiede la pagina.", 0},
-        {"Fatto!", "Tutto funziona. Per cambiare", "tempo, orari e giochi apri la", "pagina sul telefono.", "Il computer cerca gli", "aggiornamenti da solo,", "una volta al giorno.", 0}};
-    int n = setup_step();
-    int t = n == 3 && *ph.v[3] ? 0 : n;         /* it went wrong and the phone has lost the page: how to try again */
     for (int i = 1; i < 5; i++) {
         int x = 440 + (i - 1) * 74;
         if (i > 1) SDL_FillRect(base, &(SDL_Rect){x - 56, 92, 38, 4}, SDL_MapRGB(base->format, i <= n ? 184 : 107, i <= n ? 240 : 63, i <= n ? 122 : 142));
@@ -772,9 +771,31 @@ static void setup_text(void)
         if (i < n) for (int k = 0; k < 14; k++) disc(base, k < 5 ? x - 8 + k : x - 4 + k - 5, k < 5 ? 94 + k : 98 - (k - 5), 2, 0x35104f);
         else { char d[4]; snprintf(d, sizeof d, "%d", i); text(f20, d, x, 82, i == n ? DARK : WHITE, 1, 0); }
     }
+}
+#include "rete.h"
+static int setup_step(void)
+{
+    int home = !strcmp(ph.kind, "home");
+    if (home && (!rules.people || rete.by_hand)) return rules.people ? 8 : ph.seen ? 7 : 6;      /* the Wi-Fi was chosen here, so it came first */
+    return home ? (ph.seen ? 5 : 4) : rules.people ? 3 : ph.seen ? 2 : 1;
+}
+static void setup_text(void)
+{
+    static const char *T[9][8] = {{"Riproviamo il Wi-Fi", "Inquadra di nuovo il codice. Poi,", "sul telefono, scegli la rete di", "casa e riscrivi la password.", "Le maiuscole contano. Di solito", "la password è scritta sotto il", "modem di casa.", 0},
+        {"Apri la pagina", "Apri la fotocamera del telefono", "e inquadra il codice. Poi tocca", "Collega (o Connetti).", "Perché? Il telefono si collega a", "questo computer. Aspetta: la", "pagina si apre da sola.", 0},
+        {"Crea il tuo profilo", "La pagina è aperta! Ora, sul", "telefono, scrivi il tuo nome e", "scegli un codice di 6 numeri.", "Perché? Così le impostazioni", "sono solo per i genitori.", "Non dirlo ai bambini.", 0},
+        {"Wi-Fi di casa", "Il profilo è pronto! Ora, sul", "telefono, tocca Scegli la rete di", "casa e scrivi la sua password.", "Perché? Così il computer resta", "collegato al telefono e riceve", "gli aggiornamenti.", 0},
+        {"Il telefono a casa", "Il Wi-Fi funziona! Collega anche", "il telefono a questa rete, poi", "inquadra il codice nuovo.", "Perché? D’ora in poi si parlano", "dal Wi-Fi di casa. Metti anche", "l’icona, te lo chiede la pagina.", 0},
+        {"Fatto!", "Tutto funziona. Per cambiare", "tempo, orari e giochi apri la", "pagina sul telefono.", "Il computer cerca gli", "aggiornamenti da solo,", "una volta al giorno.", 0},
+        {"Apri la pagina", "Il Wi-Fi funziona! Collega il", "telefono alla stessa rete, poi", "inquadra il codice.", "Perché? Le impostazioni sono", "solo sul telefono dei genitori.", "Serve la fotocamera.", 0},
+        {"Crea il tuo profilo", "La pagina è aperta! Ora, sul", "telefono, scrivi il tuo nome e", "scegli un codice di 6 numeri.", "Perché? Così le impostazioni", "sono solo per i genitori.", "Non dirlo ai bambini.", 0},
+        {"Metti l’icona", "Il profilo è pronto! Ora, sul", "telefono, tocca Fammi vedere", "come e segui i passi.", "Perché? La prossima volta tocchi", "l’icona e scrivi solo il codice.", "D’ora in poi si fa tutto da lì.", 0}};
+    int n = setup_step();
+    int t = n == 3 && *ph.v[3] ? 0 : n;         /* it went wrong and the phone has lost the page: how to try again */
+    steps_bar(n > 5 ? n - 4 : n);
     text(f28, T[t][0], 424, 124, WHITE, 0, 360);
     for (int i = 0; i < 3; i++) { text(f20, T[t][1 + i], 424, 168 + i * 27, WHITE, 0, 366); text(f18, T[t][4 + i], 424, 264 + i * 24, LILAC, 0, 366); }
-    if (n == 4) { text(f18, "Rete:", 424, 344, WHITE, 0, 0); text(f20, ph.v[0], 478, 343, YELLOW, 0, 300); }
+    if (n == 4 || n == 6) { text(f18, "Rete:", 424, 344, WHITE, 0, 0); text(f20, ph.v[0], 478, 343, YELLOW, 0, 300); }
     if (n == 1 || !t) { text(f16, "Non si apre? Scrivi nel browser:", 424, 350, YELLOW, 0, 350); text(f20, ph.v[2], 424, 371, WHITE, 0, 350); }
 }
 static void step(int n, int y, const char *s)
@@ -788,9 +809,9 @@ static void base_guide(void)
 {
     put(guide_page ? bg_plain : bg_sky, base, 0, 0);
     if (guide_page == 0) {
-        for (int i = 0; i < 6; i++) if (planet[i]) { SDL_SetSurfaceAlphaMod(planet[i], 255); put(planet[i], base, 28 + i * 125, i % 2 ? 40 : 66); }
+        for (int i = 0; i < NPL; i++) if (planet[i]) { SDL_SetSurfaceAlphaMod(planet[i], 255); put(planet[i], base, 19 + i * 107, i % 2 ? 26 : 74); }
         text(f28, "Benvenuto nello Spazio!", W / 2, 210, WHITE, 1, 0);
-        text(f20, "Sei pianeti pieni di giochi, disegni e scoperte.", W / 2, 258, WHITE, 1, 0);
+        text(f20, "Sette pianeti pieni di giochi, disegni e scoperte.", W / 2, 258, WHITE, 1, 0);
         text(f18, "Se non sai come fare, clicca il punto di domanda giallo.", W / 2, 294, LILAC, 1, 0);
         guide_button(1, (SDL_Rect){280, 372, 240, 54}, rules.people && rules.home ? "Comincia" : "Avanti", 0xffd45c, 0xffffff);
     } else if (guide_page == 1) {
@@ -801,12 +822,12 @@ static void base_guide(void)
         text(f18, "Entrano solo i genitori, con un codice segreto.", W / 2, 312, LILAC, 1, 0);
         guide_button(1, (SDL_Rect){280, 372, 240, 54}, "Avanti", 0xffd45c, 0xffffff);
     } else {
-        static const char *L[] = {"Inquadrate un codice con la fotocamera del telefono", "Create il vostro profilo con un codice segreto", "Scegliete il Wi-Fi di casa", "Mettete l’icona sul telefono"};
+        static const char *L[] = {"Scegliete qui il Wi-Fi di casa", "Inquadrate un codice con la fotocamera del telefono", "Create il vostro profilo con un codice segreto", "Mettete l’icona sul telefono"};
         text(f28, "Si fa una volta sola, passo per passo", W / 2, 58, WHITE, 1, 0);
         for (int i = 0; i < 4; i++) { char d[4]; snprintf(d, sizeof d, "%d", i + 1); disc(base, 140, 128 + i * 40, 15, 0xffd45c); text(f20, d, 140, 116 + i * 40, DARK, 1, 0); text(f20, L[i], 170, 116 + i * 40, WHITE, 0, 600); }
-        text(f18, "Il Wi-Fi di casa è importante: così il computer resta collegato", W / 2, 290, YELLOW, 1, 0);
-        text(f18, "al telefono e riceve gli aggiornamenti.", W / 2, 314, YELLOW, 1, 0);
-        guide_button(2, (SDL_Rect){150, 372, 280, 54}, "Collega il telefono", 0xffd45c, 0xffffff);
+        text(f18, "Tenete pronti il telefono e la password del Wi-Fi di casa:", W / 2, 290, YELLOW, 1, 0);
+        text(f18, "di solito è scritta su un’etichetta sotto il modem.", W / 2, 314, YELLOW, 1, 0);
+        guide_button(2, (SDL_Rect){150, 372, 280, 54}, "Cominciamo", 0xffd45c, 0xffffff);
         guide_button(3, (SDL_Rect){450, 372, 200, 54}, "Più tardi", 0xffffff, 0xffd45c);
         text(f16, "Più tardi: il pulsante \"Genitori\" resta in alto nella prima pagina.", W / 2, 442, LILAC, 1, 0);
     }
@@ -818,7 +839,7 @@ static void base_phone(void)
     int off = !strcmp(ph.kind, "restart"), own = !strcmp(ph.kind, "own");
     put(bg_plain, base, 0, 0);
     if (own) put_button(B_SPEGNIRETE, 20, 10);              /* leaving this screen turns our own network off */
-    else if (!off) put_button(B_HOME, 20, 10);              /* the home Wi-Fi stays on */
+    else if (!off && strcmp(ph.kind, "nets")) put_button(B_HOME, 20, 10);              /* the home Wi-Fi stays on */
     if (own) {
         snprintf(wifi, sizeof wifi, "WIFI:T:WPA;S:%s;P:%s;;", ph.v[0], ph.v[1]);
         code_card(24, NULL, "Inquadra con il telefono", wifi, "Rete EeeKids, password", ph.v[1]);
@@ -834,7 +855,9 @@ static void base_phone(void)
         code_card(24, NULL, "Apri la pagina", ph.v[1], "Oppure scrivi nel browser", ph.v[2]);
         if (setup) {
             setup_text();
-            guide_button(ph.seen ? 3 : 5, (SDL_Rect){424, 386, 340, 54}, ph.seen ? "Comincia a giocare" : "Finisco dopo", ph.seen ? 0xffd45c : 0xffffff, ph.seen ? 0xffffff : 0xffd45c);
+            int n = setup_step(), ok = n == 5 || n == 8;
+            guide_button(ok ? 3 : 5, (SDL_Rect){424, 386, rules.people ? 340 : 166, 54}, ok ? "Comincia a giocare" : "Finisco dopo", ok ? 0xffd45c : 0xffffff, ok ? 0xffffff : 0xffd45c);
+            if (!rules.people) rete_button(R_CHANGE, (SDL_Rect){606, 386, 166, 54}, "Cambia Wi-Fi", 0xffffff);
         } else {
         why(80);
         text(f20, "Come si fa", 424, 200, YELLOW, 0, 350);
@@ -844,6 +867,9 @@ static void base_phone(void)
         put_button(B_RETE, 424, 382);
         }
         if (ph.seen && !setup) text(f16, "Telefono collegato!", 24, 428, WHITE, 0, 540);
+    } else if (!strcmp(ph.kind, "nets")) {
+        if (rete.part) rete_write(); else rete_list();
+        put_button(B_HOME, 20, 10);
     } else if (off) {
         text(f28, *ph.v[0] ? "Cancello i lavori e i progressi" : "Installo l'aggiornamento", W / 2, 200, WHITE, 1, 760);
         text(f18, "Il computer si riavvia da solo. Non spegnerlo!", W / 2, 246, LILAC, 1, 0);
@@ -852,13 +878,13 @@ static void base_phone(void)
         text(f28, bad ? ph.v[0] : *ph.v[0] ? ph.v[0] : "Un momento...", W / 2, 200, WHITE, 1, 760);
         text(f18, bad ? "Prova a spegnere e riaccendere il computer." : "Ci vuole meno di un minuto.", W / 2, 246, LILAC, 1, 0);
     }
-    top_bar(off ? *ph.v[0] ? "Tutto come nuovo" : "Aggiornamento" : setup ? "Il telefono" : "Collega un telefono", off ? 20 : own ? 270 : 200);
+    top_bar(off ? *ph.v[0] ? "Tutto come nuovo" : "Aggiornamento" : !strcmp(ph.kind, "nets") ? "Wi-Fi" : setup ? "Il telefono" : "Collega un telefono", off ? 20 : own ? 270 : 200);
 }
 
 static void draw_sprites(int all)
 {
-    static const double PHASE[6] = {0, 1.9, 3.7, 5.2, 2.8, 4.4};
-    SDL_Rect up[6];
+    static const double PHASE[NPL] = {0, 1.9, 3.7, 5.2, 2.8, 4.4, 1.1};
+    SDL_Rect up[NPL];
     int n = 0;
     double t = SDL_GetTicks() / 1000.0;
     for (int i = 0; i < nspr; i++) {
@@ -913,6 +939,19 @@ static void help_setup(int n)
         aiuto_say("Passo 3: il Wi-Fi di casa.\nChe cosa succede: il profilo è pronto. Ora il computer deve entrare nel Wi-Fi di casa, per ricevere gli aggiornamenti.");
         ON(words, "Sul telefono:\n1. Tocca Scegli la rete di casa.\n2. Tocca il nome della tua rete.\n3. Scrivi la password: di solito è sotto il modem.\n4. Tocca Collega e guarda qui: ci vuole circa mezzo minuto.");
         ON(words, "La tua rete non c’è nell’elenco? Il computer vede solo le reti a 2,4 GHz, non quelle a 5 GHz. Avvicinalo al modem e riprova.");
+    } else if (n == 6) {
+        aiuto_say("Passo 2: apri la pagina.\nChe cosa succede: il computer è nel Wi-Fi di casa. Ora anche il telefono deve usare la stessa rete, perché si parlano da lì.");
+        ON(code, "1. Nelle impostazioni del telefono, scegli il Wi-Fi di casa.\n2. Apri la fotocamera e inquadra questo codice.\n3. Tocca la scritta che compare: si apre la pagina.");
+        aiuto_say("Se la pagina non si apre:\n1. Controlla che il telefono sia nello stesso Wi-Fi, non in una rete per gli ospiti.\n2. Spegni per un momento i dati mobili.\n3. Inquadra di nuovo il codice.");
+        aiuto_item(K_WIFI, R_CHANGE, "Hai scelto la rete sbagliata? Da qui torni all’elenco.");
+    } else if (n == 7) {
+        aiuto_say("Passo 3: crea il tuo profilo.\nChe cosa succede: la pagina è aperta sul telefono. Il profilo serve perché solo i genitori possano cambiare le impostazioni.");
+        ON(words, "Sul telefono:\n1. Scrivi il tuo nome.\n2. Scegli un codice di 6 numeri che ricordi bene.\n3. Scrivilo un’altra volta e conferma.");
+        aiuto_say("Se la pagina si è chiusa, inquadra di nuovo il codice con la fotocamera.");
+    } else if (n == 8) {
+        aiuto_say("Passo 4: metti l’icona.\nChe cosa succede: il profilo è pronto. L’icona apre la pagina con un tocco, senza inquadrare niente.");
+        ON(words, "Sul telefono:\n1. Tocca Fammi vedere come.\n2. Segui i passi per il tuo telefono.\n3. Qui clicca Comincia a giocare.");
+        aiuto_say("Da ora le impostazioni sono solo sul telefono, anche per cambiare il Wi-Fi.\nPer collegare un altro telefono: dalla prima pagina apri I miei lavori, poi Collega un telefono.");
     } else if (n == 4) {
         aiuto_say("Passo 4: il telefono a casa.\nChe cosa succede: il computer è nel Wi-Fi di casa e la rete EeeKids si è spenta. Ora il telefono deve usare lo stesso Wi-Fi.");
         ON(code, "1. Nelle impostazioni del telefono, scegli il Wi-Fi di casa.\n2. Inquadra questo codice nuovo.\n3. Tocca la scritta che compare.\n4. Sulla pagina, segui come mettere l’icona.");
@@ -924,33 +963,42 @@ static void help_setup(int n)
     if (n < 4) {
         aiuto_say(n == 1 || retry ? "Se la pagina non si apre da sola:\n1. Il telefono dice che non c’è Internet? È normale: resta collegato.\n2. Su Android, tocca l’avviso Accedi alla rete.\n3. Spegni per un momento i dati mobili." : "Se la pagina si è chiusa:\n1. Controlla che il telefono sia nella rete EeeKids. Se dice che non c’è Internet, è normale: resta collegato.\n2. Spegni per un momento i dati mobili.\n3. Inquadra di nuovo il codice.");
     }
-    if (n < 5) aiuto_say(addr);
+    if (n < 5 || n == 6) aiuto_say(addr);
     if (n < 4) aiuto_item(K_BTN, B_SPEGNIRETE, "Vuoi finire dopo? Esci da qui. Nella prima pagina, in alto, trovi il pulsante dei genitori per riprendere.");
     #undef ON
 }
 static void help_tips(void)
 {
     aiuto_quiet = screen == PHONE ? 300000 : 60000;        /* time to do it on the phone while reading */
+    static char title[60];
+    if (screen == PLANET) snprintf(title, sizeof title, "Pianeta %s", PNAME[cur]); else snprintf(title, sizeof title, "%s", screen == WORKS || screen == VIEW ? "I miei lavori" : screen == PHONE ? !strcmp(ph.kind, "nets") ? "Il Wi-Fi di casa" : "Il telefono" : "Spazio");
+    aiuto_title = title;
     aiuto_x = screen == HOME ? 20 : screen == PHONE && !strcmp(ph.kind, "own") ? 216 : 146;
     if (busy || asking) return;
     if (screen == HOME) {
-        aiuto_say("Da qui parte tutto. Ogni pianeta raccoglie i programmi su un argomento.");
+        aiuto_first("");
+        aiuto_say("Da qui parte tutto. Ogni pianeta raccoglie i giochi su un argomento.");
         aiuto_area(170, 102, 236, 170, "Clicca un pianeta per scoprire che cosa contiene. La scritta \"Nuovo!\" dice che c’è un programma che non hai ancora provato.");
         aiuto_item(K_LAST, -1, "Con un clic torni all’ultimo programma che hai usato.");
         aiuto_item(K_DAILY, -1, "Tre missioni al giorno, facoltative: ognuna ti regala un adesivo per l’album.");
         aiuto_item(K_BTN, B_LAVORI, "Qui ritrovi tutto quello che hai salvato: disegni, case, film, canzoni…");
         aiuto_item(K_BTN, B_SPEGNI, "Quando hai finito, vieni qui. Per una pausa lascia che il computer si addormenti; per spegnerlo tieni premuto il pulsante rosso.");
-        aiuto_say("Con il mouse clicchi. Con la tastiera scegli con le frecce e apri con Invio; Esc torna indietro.\nIn ogni programma il punto di domanda, o il tasto F1, ti spiega come si usa.");
+        aiuto_item(K_GUIDE, 4, "Per i genitori: qui finite di collegare il telefono e il Wi-Fi di casa.");
+        aiuto_key("Clic", "apre quello che indichi"); aiuto_key("Frecce", "scelgono un pianeta o un pulsante"); aiuto_key("Invio", "apre quello scelto"); aiuto_key("Tasto di accensione", "mette in pausa il computer"); aiuto_key("Esc", "in ogni pagina, torna indietro");
     } else if (screen == PLANET) {
-        aiuto_say("Ogni luna è un programma. Clicca per aprirlo.");
+        aiuto_first("pianeta");
+        aiuto_say("Ogni luna è un gioco. Clicca per aprirlo: la prima volta ti spiega da solo come funziona.");
+        aiuto_key("Clic", "apre il gioco"); aiuto_key("Frecce", "scelgono un gioco"); aiuto_key("Invio", "apre il gioco scelto"); aiuto_key("Esc", "torna ai pianeti");
         if (napp[cur]) aiuto_area(220, 428, 360, 44, "Porta il mouse su una luna: qui leggi che cosa si fa.");
         aiuto_item(K_BTN, B_HOME, "Torna agli altri pianeti.");
     } else if (screen == WORKS) {
-        aiuto_say(nworks ? "Qui ci sono i lavori che hai salvato, dal più nuovo. Per continuarne uno, apri il programma con cui l’hai fatto e clicca Apri." : "Qui compariranno i lavori che salvi nei programmi.");
-        aiuto_item(K_CARD, -1, "Clicca i lavori che vuoi copiare: compare un segno. Clicca ancora per toglierlo.");
-        aiuto_item(K_BTN, B_DOPO, "Se sono tanti, qui giri pagina.");
-        aiuto_area(408, 350, 368, 108, "Per copiarli: inserisci una chiavetta USB, scegli i lavori, poi clicca qui. Togli la chiavetta solo quando ha finito.");
-        aiuto_item(K_BTN, B_TELEFONO, "Per i genitori: con il telefono vedono e scaricano i lavori e cambiano le impostazioni.");
+        lav_help();
+    } else if (screen == VIEW) {
+        aiuto_say("Il tuo lavoro a schermo intero.");
+        aiuto_item(K_VIEW, -1, "Da qui passi agli altri disegni e alle altre immagini.");
+        aiuto_key("Frecce", "l’immagine prima o dopo"); aiuto_key("Esc", "torna ai lavori");
+    } else if (screen == PHONE && !strcmp(ph.kind, "nets")) {
+        rete_help();
     } else if (screen == PHONE && setup && (!strcmp(ph.kind, "own") || !strcmp(ph.kind, "home"))) {
         help_setup(setup_step());
     } else if (screen == PHONE && (!strcmp(ph.kind, "own") || !strcmp(ph.kind, "home"))) {
@@ -972,7 +1020,10 @@ static void draw(void)
     else if (screen == PLANET) base_planet();
     else if (screen == WORKS) base_works();
     else if (screen == GUIDE) base_guide();
+    else if (screen == VIEW) base_view();
     else base_phone();
+    if (want_view >= 0) { int v = want_view; want_view = -1; for (int i = 0; i < nitems; i++) if (items[i].kind == K_VIEW && items[i].arg == v && i != focus) { focus = i; draw(); return; } }
+    if (want_card >= 0) { int v = want_card; want_card = -1; for (int i = 0; i < nitems; i++) if (items[i].kind == K_CARD && items[i].arg == v && i != focus) { focus = i; draw(); return; } }
     if (want_btn >= 0) {                /* keep the focus on a button that changed place */
         int b = want_btn;
         want_btn = -1;
@@ -982,10 +1033,12 @@ static void draw(void)
     if (toast_end) {
         int w;
         TTF_SizeUTF8(f18, toast, &w, NULL);
-        SDL_Rect r = {W / 2 - w / 2 - 22, 424, w + 44, 44};
+        int up = screen == WORKS ? 74 : 0;                  /* there the buttons below stay free */
+        SDL_Rect r = {W / 2 - w / 2 - 22, 424 - up, w + 44, 44};
+        if (up) round_box((SDL_Rect){r.x - 24, r.y - 3, r.w + 48, 50}, 24, 0x35104f);
         disc(base, r.x, r.y + 22, 22, 0xffd45c); disc(base, r.x + r.w, r.y + 22, 22, 0xffd45c);
         SDL_FillRect(base, &r, SDL_MapRGB(base->format, 255, 212, 92));
-        text(f18, toast, W / 2, 435, DARK, 1, 0);
+        text(f18, toast, W / 2, 435 - up, DARK, 1, 0);
     }
     SDL_BlitSurface(base, NULL, scr, NULL);
     draw_sprites(1);
@@ -1050,12 +1103,14 @@ static int phone_poll(void)
             k = strsep(&s, " ");
             if (!strcmp(k, "phone")) ph.seen = 1;
             else if (!strcmp(k, "stop")) close_it = 1;
+            else if (!strcmp(k, "net")) { if (s) rete_net(s); }
             else if (!strcmp(k, "keys")) { ph.keys = 1; again--; }          /* it took the power key and the lid away from the system */
             else if (!strcmp(k, "code")) { snprintf(ph.answer, sizeof ph.answer, "%s", s ? s : "no"); again--; }
             else {
                 snprintf(ph.kind, sizeof ph.kind, "%s", k);
                 for (int i = 0; i < 4; i++) { char *v = s ? strsep(&s, "\t") : NULL; snprintf(ph.v[i], sizeof ph.v[i], "%s", v ? v : ""); }
                 ph.seen = 0;
+                if (!strcmp(k, "nets")) rete_new(*ph.v[0] && rete.part); else if (!strcmp(k, "home")) { rete_forget(); focus = 0; }
             }
             ph.len -= (unsigned)(e + 1 - ph.buf);
             memmove(ph.buf, e + 1, ph.len + 1);
@@ -1114,14 +1169,14 @@ static void fly_there(int p, int way)
 static void go(int s)
 {
     if (screen == PLANET && s == HOME) { fly(cur, -1); focus = cur; }
-    else if (s == HOME) focus = 6;                          /* back from "I miei lavori" */
+    else if (s == HOME) focus = NPL;                          /* back from "I miei lavori" */
     if (screen == GUIDE && s != GUIDE) { FILE *f = fopen(welcome_file(), "w"); if (f) { fputs("1", f); fclose(f); } }
-    if (screen == PHONE && s != PHONE) phone_say("hide\n");
+    if (screen == PHONE && s != PHONE) { phone_say("hide\n"); rete_forget(); rete.by_hand = 0; }
     screen = s;
     toast_end = 0;
     if (s != PHONE) setup = 0;
     if (s == PHONE) { focus = 0; if (!rules.people || !rules.home) setup = 1; *ph.kind = *ph.v[0] = ph.seen = 0; if (ph.out <= 0) { phone_next = 0; phone_poll(); } else phone_say("show\n"); }
-    if (s == WORKS) { load_works(); page = 0; focus = 0; usb_title = NULL; usb_checks = 1; usb_next = 0; }
+    if (s == WORKS) { lav_start(); focus = 0; usb_title = NULL; usb_checks = 1; usb_next = 0; }
 }
 
 static int want_off;                 /* chosen on the lock screen above a program */
@@ -1168,7 +1223,7 @@ static void run_it(const char *cmd, App *a)
     SDL_BlitSurface(base, NULL, scr, NULL);
     SDL_UpdateWindowSurface(win);
     pid_t p = fork();
-    if (!p) { setsid(); setenv("EEE_HIDE", rules.hide, 1); char c[600]; snprintf(c, sizeof c, "exec %s", cmd); execl("/bin/sh", "sh", "-c", c, (char *)NULL); _exit(127); }
+    if (!p) { setsid(); setenv("EEE_HIDE", rules.hide, 1); char c[1500]; snprintf(c, sizeof c, "exec %s", cmd); execl("/bin/sh", "sh", "-c", c, (char *)NULL); _exit(127); }
     int st = 0, warned = 0, evening;
     Uint32 asked = 0, next = SDL_GetTicks() + 5000, hide = 0;       /* the program covers a message that comes too early */
     SDL_Event e;
@@ -1257,6 +1312,7 @@ static void from_missions(void)                             /* a mission may hav
     App *a = find_last(&no);
     if (a) { now_seen(a->icon); a->fresh = 0; }
 }
+static void close_view(void) { screen = WORKS; page = (nfshown + view) / PER; focus = 0; want_card = shown[view]; }
 static void press(int i)
 {
     if (i < 0 || i >= nitems) return;
@@ -1270,27 +1326,31 @@ static void press(int i)
         else { shake(i); say("Questo programma arriva presto!"); }
     } else if (it.kind == K_GUIDE) {
         if (it.arg == 2) { setup = 1; go(PHONE); }
-        else if (it.arg == 4) { screen = GUIDE; guide_page = rules.people ? 2 : 1; focus = 0; toast_end = 0; }
+        else if (it.arg == 4 && rules.people) { setup = 1; go(PHONE); }
+        else if (it.arg == 4) { screen = GUIDE; guide_page = 1; focus = 0; toast_end = 0; }
         else if (it.arg == 5) { go(HOME); focus = 0; }
         else if (it.arg == 3 || (!guide_page && rules.people && rules.home)) { go(HOME); focus = 0; }
         else { guide_page++; focus = 0; }
-    } else if (it.kind == K_LAST) open_app(&apps[it.arg / MAXAPP][it.arg % MAXAPP]);
-    else if (it.kind == K_CARD) {
-        if (copying) return;
-        works[it.arg].sel ^= 1;
-        usb_title = NULL;
+    } else if (it.kind == K_WIFI) rete_press(it.arg);
+    else if (it.kind == K_LAST) open_app(&apps[it.arg / MAXAPP][it.arg % MAXAPP]);
+    else if (it.kind == K_LAV) lav_press(it.arg);
+    else if (it.kind == K_INTO) lav_into(it.arg);
+    else if (it.kind == K_FOLD) open_folder(it.arg);
+    else if (it.kind == K_CARD) { if (lav.where == L_BIN) select_it(K_SEL, it.arg); else open_work(it.arg, 0); }
+    else if (it.kind == K_VIEW) { int d = it.arg ? 1 : -1, f = view; open_work(view + d, d); if (view != f) want_view = it.arg; }
+    else if (it.kind == K_SEL || it.kind == K_FSEL) {
+        select_it(it.kind, it.arg);
     } else switch (it.arg) {
         case B_LAVORI: go(WORKS); break;
         case B_SPEGNI: lock_now(0, 0, 0); break;
-        case B_HOME: if (screen == PHONE) { go(WORKS); want_btn = B_TELEFONO; } else go(HOME); break;
-        case B_NO: asking = 0; focus = 7; break;
-        case B_SI: asking = 0; focus = 7; power_off(); break;
-        case B_COPIA: if (!copying) { usb_title = NULL; start_copy(); } break;
+        case B_HOME: if (screen == VIEW) { close_view(); } else if (screen == PHONE && setup) { go(HOME); focus = 0; } else if (screen == PHONE) { go(WORKS); want_btn = B_TELEFONO; } else if (screen == WORKS && (*lav.in || lav.where != L_ALL || *lav.find)) { see(L_ALL); focus = 0; } else go(HOME); break;
+        case B_NO: asking = 0; focus = NPL + 1; break;
+        case B_SI: asking = 0; focus = NPL + 1; power_off(); break;
         case B_TELEFONO: case B_GENITORI: go(PHONE); break;
         case B_RETE: phone_say("own\n"); break;
         case B_SPEGNIRETE: go(WORKS); want_btn = B_TELEFONO; break;
-        case B_PRIMA: if (page > 0) page--; want_btn = B_PRIMA; break;
-        case B_DOPO: if ((page + 1) * PER < nworks) page++; want_btn = B_DOPO; break;
+        case B_PRIMA: lav_page(-1); want_btn = B_PRIMA; break;
+        case B_DOPO: lav_page(1); want_btn = B_DOPO; break;
     }
 }
 
@@ -1312,7 +1372,7 @@ static void move(int dx, int dy)
 
 static int at(int x, int y)
 {
-    for (int i = 0; i < nitems; i++) if (SDL_PointInRect(&(SDL_Point){x, y}, &items[i].r)) return i;
+    for (int i = nitems - 1; i >= 0; i--) if (SDL_PointInRect(&(SDL_Point){x, y}, &items[i].r)) return i;       /* the last one lies on top */
     return -1;
 }
 
@@ -1330,19 +1390,48 @@ static void key(SDL_KeyboardEvent *k)
         if (s == SDLK_p) { char c[600]; snprintf(c, sizeof c, "%s/eee-test", dir); run(c, NULL); }    /* hardware test page */
         return;
     }
+    if (rete_typing()) {                        /* letters come as SDL_TEXTINPUT; the space is one of them */
+        if (s == SDLK_BACKSPACE) { rete_erase(); return; }
+        if (s == SDLK_SPACE) return;
+        if (s == SDLK_ESCAPE) { if (!k->repeat) rete_press(R_BACK); return; }
+    }
+    if (screen == WORKS && !asking) {
+        int it = focus >= 0 && focus < nitems ? items[focus].kind : -1, arg = it < 0 ? 0 : items[focus].arg;
+        if (lav_typing()) {                     /* here too the letters come as SDL_TEXTINPUT */
+            if (s == SDLK_BACKSPACE) { lav_erase(); return; }
+            if (s == SDLK_SPACE) return;
+            if (s == SDLK_RETURN || s == SDLK_KP_ENTER) { if (k->repeat) return; if (!lav.ask) { lav.typing = 0; if (nshown) want_card = shown[0]; } else if (it == K_LAV && arg == L_NO) lav_press(L_NO); else lav_press(L_YES); return; }
+            if (lav.typing && (s == SDLK_UP || s == SDLK_DOWN)) lav.typing = 0;
+        }
+        if (!lav.ask && !copying && !k->repeat) {
+            if (s == SDLK_f && k->keysym.mod & KMOD_CTRL) { lav_press(L_SEARCH); return; }
+            if ((s == SDLK_DELETE || s == SDLK_F2) && lav.where != L_BIN) {
+                if (it == K_FOLD && !selected()) { if (s == SDLK_F2) ask_name(-1, arg); else { drop_folder(arg); focus = 0; } return; }
+                if (it == K_CARD && !selected()) works[arg].sel = 1;
+                if (s == SDLK_F2) lav_press(L_NAME); else if (selected()) lav_press(L_DROP);
+                return;
+            }
+        }
+    }
     switch (s) {
-    case SDLK_LEFT: move(-1, 0); break;
-    case SDLK_RIGHT: move(1, 0); break;
+    case SDLK_LEFT: if (screen == VIEW) open_work(view - 1, -1); else move(-1, 0); break;
+    case SDLK_RIGHT: if (screen == VIEW) open_work(view + 1, 1); else move(1, 0); break;
     case SDLK_UP: move(0, -1); break;
     case SDLK_DOWN: move(0, 1); break;
-    case SDLK_PAGEUP: if (screen == WORKS && page > 0) page--; break;
-    case SDLK_PAGEDOWN: if (screen == WORKS && (page + 1) * PER < nworks) page++; break;
-    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!k->repeat) press(focus); break;
+    case SDLK_PAGEUP: if (screen == WORKS) lav_page(-1); break;
+    case SDLK_PAGEDOWN: if (screen == WORKS) lav_page(1); break;
+    case SDLK_SPACE:
+        if (!k->repeat && screen == WORKS && focus >= 0 && focus < nitems && (items[focus].kind == K_CARD || items[focus].kind == K_FOLD)) { select_it(items[focus].kind, items[focus].arg); break; }
+        /* fall through */
+    case SDLK_RETURN: case SDLK_KP_ENTER: if (!k->repeat) press(focus); break;
     case SDLK_ESCAPE: case SDLK_BACKSPACE:
         if (k->repeat) break;
-        if (asking) { asking = 0; focus = 7; }
+        if (asking) { asking = 0; focus = NPL + 1; }
+        else if (screen == VIEW) close_view();
+        else if (screen == PHONE && setup) { go(HOME); focus = 0; }
         else if (screen == PHONE) { go(WORKS); want_btn = B_TELEFONO; }
         else if (screen == GUIDE && guide_page) { guide_page--; focus = 0; }
+        else if (screen == WORKS && lav_up()) break;
         else if (screen != HOME) go(HOME);
         break;
     default: break;
@@ -1398,7 +1487,7 @@ int main(void)
     f28 = font("Rubik-Bold", 28); f20 = font("Rubik-Bold", 20); f18 = font("Rubik-Bold", 18);
     f16 = font("Rubik-Medium", 16); f15 = font("Rubik-Medium", 15);
     bg_home = opaque("bg_home"); bg_plain = opaque("bg_plain"); bg_sky = opaque("bg_sky");
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < NPL; i++) {
         char s[32];
         snprintf(s, sizeof s, "planet%d", i); planet[i] = pic(s, 1);
         snprintf(s, sizeof s, "ground%d", i); ground[i] = pic(s, 1);
@@ -1412,7 +1501,8 @@ int main(void)
     tick = pic("tick", 1); dialog = pic("dialog", 1);
     signal(SIGPIPE, SIG_IGN);
     free_stopped();
-    aiuto_init(win, f28, f20, f18, "Spazio"); aiuto_tell = help_tips; aiuto_quiet = 60000;
+    aiuto_init(win, f28, f20, f18, "Spazio"); aiuto_begun = 1; aiuto_tell = help_tips;   /* begun: only pages with a name of their own explain themselves */
+    aiuto_quiet = 60000;
     rules.night = -1;
     read_rules();
     read_used();
@@ -1433,7 +1523,7 @@ int main(void)
     for (;;) {
         SDL_Event ev;
         int again = 0, resting = SDL_GetTicks() - last_input > 20000;  /* nobody there: stop moving, save battery */
-        int got = SDL_WaitEventTimeout(&ev, resting ? 400 : 90);
+        int got = SDL_WaitEventTimeout(&ev, thumb_wait > 2 ? 1 : resting ? 400 : 90);
         if (got && ev.type != SDL_WINDOWEVENT) last_input = SDL_GetTicks();
         if (got) do {
             int f = focus;
@@ -1441,8 +1531,18 @@ int main(void)
             case SDL_QUIT: return 0;
             case SDL_WINDOWEVENT: again = 1; break;
             case SDL_KEYDOWN: key(&ev.key); again = 1; break;
-            case SDL_MOUSEMOTION: { int i = at(ev.motion.x, ev.motion.y); if (i >= 0) focus = i; if (focus != f) again = 1; break; }
-            case SDL_MOUSEBUTTONDOWN: if (ev.button.button == 1) { press(at(ev.button.x, ev.button.y)); again = 1; } break;
+            case SDL_TEXTINPUT: if (rete_typing()) { rete_type(ev.text.text); again = 1; } else if (lav_typing()) { lav_type(ev.text.text); again = 1; } break;
+            case SDL_MOUSEMOTION: { int i = at(ev.motion.x, ev.motion.y); if (screen == WORKS && lav_moved(ev.motion.x, ev.motion.y)) { again = !SDL_HasEvent(SDL_MOUSEMOTION); break; } if (i >= 0) focus = i; if (focus != f) again = 1; break; }
+            case SDL_MOUSEBUTTONUP: if (ev.button.button == 1 && screen == WORKS && lav_released(ev.button.x, ev.button.y)) again = 1; break;
+            case SDL_MOUSEWHEEL: if (screen == WORKS && !asking) { lav_page(ev.wheel.y > 0 ? -1 : 1); again = 1; } break;
+            case SDL_MOUSEBUTTONDOWN:
+                if (screen == WORKS && !asking) {
+                    int i = at(ev.button.x, ev.button.y), k = i >= 0 ? items[i].kind : -1;
+                    if (ev.button.button == 1) { lav_down(i, ev.button.x, ev.button.y); again = 1; }
+                    else if (ev.button.button == 3) { if (lav.ask == ASK_MENU) lav.ask = ASK_NONE; else if (!lav.ask && (k == K_CARD || k == K_SEL || k == K_FOLD || k == K_FSEL)) lav_menu(k, items[i].arg, ev.button.x, ev.button.y); again = 1; }
+                    break;
+                }
+                if (ev.button.button == 1) { press(at(ev.button.x, ev.button.y)); again = 1; } break;
             }
             if (again) draw();
             again = 0;
@@ -1482,7 +1582,7 @@ int main(void)
             static int plug = -1;
             if (plug != plugged()) { plug = plugged(); again = 1; }
         }
-        if (again) draw();
+        if (again || (screen == WORKS && thumb_wait > 2)) draw();
         else if (!asking && !resting) draw_sprites(0);
     }
 }

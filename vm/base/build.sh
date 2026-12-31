@@ -10,12 +10,14 @@ lib=${1:-/}; lib=${lib%/}/usr/local/lib
 to=${EEE_PACK:-$lib/eee-versions/$v}
 install -d "$to/art"
 read -ra sdl <<<"$(sdl2-config --cflags --libs | tr "\n" " ")"
-for p in launcher eee-test disegno architetto tastiera meteoriti italia scacchi sistema corpo mondo sudoku tabelline labirinto circuiti cartoni memoria ritmi parole geometria pizzeria fumetti robot canzoni missioni mattoncini animali bandiere; do
-    gcc -O2 -Wall -o "$to/$p.new" $p.c "${sdl[@]}" -Wl,--as-needed -lSDL2_image -lSDL2_ttf -lqrencode -lX11 -lm
+for p in launcher eee-test disegno architetto tastiera meteoriti italia scacchi sistema corpo mondo sudoku tabelline labirinto circuiti cartoni memoria ritmi parole geometria pizzeria fumetti robot canzoni missioni mattoncini animali bandiere cartoni-gif eee-mp3 computer scrivi; do
+    fast=()             # the photos of Architetto count a lot: the newer arithmetic of the Celeron M (SSE2) is four times as fast as the old one
+    case $p.$(gcc -dumpmachine) in architetto.i[3-6]86*) fast=(-msse2 -mfpmath=sse -fno-trapping-math);; esac
+    gcc -O2 "${fast[@]}" -Wall -o "$to/$p.new" $p.c "${sdl[@]}" -Wl,--as-needed -lSDL2_image -lSDL2_ttf -lqrencode -lX11 -lm
     mv "$to/$p.new" "$to/$p"
 done
 install -m 644 art/* "$to/art/"
-install -m 644 apps.conf "$to/"
+install -m 644 apps.conf mp3-LICENZA.txt "$to/"
 install -m 755 eee-usb eee-parents eee-update session admin-console "$to/"
 install -d "$to/parents"
 install -m 644 parents/index.html parents/icon.png "$to/parents/"

@@ -4,6 +4,7 @@
 #include "kit.h"
 #include "premi.h"
 #include "suoni.h"
+#include "comune.h"
 
 #define MAXN 20                                 /* squares along the base */
 #define MAXZ 90
@@ -939,13 +940,12 @@ static void show_table(void)                    /* only the table, not the whole
 /* ---------------------------------------------------------------- the pages */
 static void draw_free(void)
 {
-    char s[60];
     put(plain, scr, 0, 0);
     header(NULL, 1);
-    button(b_undo, 198, 10, K_UNDO, 0, nundo > 0); button(b_redo, 248, 10, K_REDO, 0, nredo > 0);
-    pill(298, 10, 66, 44, "Idea", NULL, K_IDEA, 0, 0xffffff, DARK);
-    pill(370, 10, 88, 44, watching ? "Basta" : "Guarda", NULL, K_WATCH, 0, 0xffffff, DARK);
-    button(b_new, 464, 10, K_NEW, 0, 1); button(b_open, 580, 10, K_OPEN, 0, 1); button(b_save, 680, 10, K_SAVE, 0, 1);
+    button(b_undo, 348, 10, K_UNDO, 0, nundo > 0); button(b_redo, 400, 10, K_REDO, 0, nredo > 0);
+    pill(196, 10, 60, 44, "Idea", NULL, K_IDEA, 0, 0xffffff, DARK);
+    pill(261, 10, 82, 44, watching ? "Basta" : "Guarda", NULL, K_WATCH, 0, 0xffffff, DARK);
+    button(b_new, 452, 10, K_NEW, 0, 1); button(b_open, 570, 10, K_OPEN, 0, 1); button(b_save, 672, 10, K_SAVE, 0, 1);
     for (int i = 0; i < 6; i++) {               /* the drawers */
         int x = 8 + i % 3 * 44, y = 62 + i / 3 * 42;
         if (is_hover()) rbox(x - 2, y - 2, 46, 44, 12, SUN);
@@ -970,7 +970,6 @@ static void draw_free(void)
     }
     for (int i = 0; i < 4; i++) pill(700, 291 + i * 46, 92, 40, TOOL[i], ic_tool[i], K_TOOL, i, tool == i ? SUN : PLUM, tool == i ? DARK : WHITE);
     base_items = nitems;
-    if (hover >= 0 && hover < nitems && items[hover].kind == K_PART) { snprintf(s, sizeof s, "%s", PART[items[hover].arg].name); say(s); toast_end = SDL_GetTicks() + 1200; }
     draw_table();
 }
 static int steps_of(int m) { return MODEL[m].s[MODEL[m].n - 1].step; }
@@ -1052,7 +1051,7 @@ static void draw_home(void)
         else { snprintf(s, sizeof s, n ? "%d costruzioni, %d già fatte" : "%d costruzioni da copiare", NMODEL, n); text(f16, s, 484, y + 66, LILAC, 0, 270); }
         add(i ? K_MODELS : K_FREE, 0, (SDL_Rect){460, y, 312, 126});
     }
-    para(f16, "Metti i mattoncini con un clic. Il tasto destro gira il pezzo.", 484, 398, 280, 24, LILAC, 0);
+    para(f16, "Clic: metti un pezzo. R: lo giri. Tasto destro: lo togli.", 484, 398, 280, 24, LILAC, 0);
 }
 static void draw_list(void)
 {
@@ -1100,7 +1099,7 @@ static void draw_open(void)
         rbox(x, y, 240, 184, 14, 0x6b3392);
         if (thumbs[i]) centred(thumbs[i], x + 120, y + 78);
         snprintf(s, sizeof s, "%s", works[page * 6 + i].name);
-        if (strrchr(s, '.')) *strrchr(s, '.') = 0;
+        nome_corto(s);
         text(f16, s, x + 120, y + 158, WHITE, 1, 220);
         add(K_FILE, page * 6 + i, (SDL_Rect){x, y, 240, 184});
     }
@@ -1113,7 +1112,7 @@ static void draw(void)
     Uint32 t = SDL_GetTicks();
     nitems = 0;
     if (mode == HOME) draw_home(); else if (mode == FREE) draw_free(); else if (mode == COPY) draw_copy(); else if (mode == LIST) draw_list(); else draw_open();
-    if (mode != FREE && mode != COPY) draw_toast(W / 2, 424);
+    if (mode != FREE && mode != COPY) draw_toast(mode == HOME ? 225 : W / 2, 424);
     SDL_UpdateWindowSurface(win);
     if (times) { printf("page %d drawn in %u ms\n", mode, SDL_GetTicks() - t); fflush(stdout); }
 }
@@ -1132,7 +1131,8 @@ static void go_home(void)
     portrait(&T, &b, 430, 390, 0, 0, 10, 70, 1, 16);
 }
 static void open_table(void) { panx = pany = 0; zoom = 1; tool = PUT; carrying = 0; falling = skip = -1; watching = 0; idea = NULL; finished_at = 0; toast_end = 0; ghost.ok = 0; under = 0; whole_table(); }
-static void to_free(void) { cur = &k.b; mode = FREE; nundo = nredo = 0; S.view = 0; open_table(); }
+static int left;                                /* at the start there was a building that was never saved */
+static void to_free(void) { cur = &k.b; mode = FREE; nundo = nredo = 0; S.view = 0; open_table(); if (left) say("Ecco il lavoro che avevi lasciato"); left = 0; }
 static void put_back(void)                      /* a piece picked up and not placed returns where it was */
 {
     if (!carrying) return;
@@ -1215,6 +1215,31 @@ static void place(void)
     idea = NULL;
     drop(p);
 }
+static void take_away(int lift)                 /* the piece under the pointer; lift = it stays in the hand */
+{
+    if (under <= 0 || under > cur->n) return;
+    Piece p = cur->p[under - 1];
+    remember();
+    memmove(&cur->p[under - 1], &cur->p[under], sizeof(Piece) * (size_t)(cur->n - under));
+    cur->n--;
+    one_piece(&p);
+    for (int i = 0; i < SW * SH; i++) if (S.id[i] > under) S.id[i]--;          /* the others have moved up by one */
+    compose(&S, cur, room(&p));
+    if (lift) { carrying = 1; k.part = p.t; k.cat = p.t / 12; k.col = p.c; turn = p.r; }
+    sound(2);
+    touched();
+}
+/* the right button: away with the piece under the pointer, whatever the tool */
+static void right_click(void)
+{
+    if (mode == COPY) { say("Per girare il pezzo premi R o Spazio."); return; }
+    if (carrying) { put_back(); return; }
+    land();
+    aim();
+    idea = NULL;
+    take_away(0);
+    ghost.ok = 0; still = 1;
+}
 static void use_tool(void)
 {
     if (under < 0 && tool == PAINT) { if (cur->base != k.col) { remember(); cur->base = k.col; touched(); whole_table(); sound(2); } return; }
@@ -1223,22 +1248,19 @@ static void use_tool(void)
     if (tool == PAINT) {
         if (p.c == k.col) return;
         remember(); cur->p[under - 1].c = (Uint8)k.col; one_piece(&p); sound(2);
-    } else {
-        remember();
-        memmove(&cur->p[under - 1], &cur->p[under], sizeof(Piece) * (size_t)(cur->n - under));
-        cur->n--;
-        one_piece(&p);
-        for (int i = 0; i < SW * SH; i++) if (S.id[i] > under) S.id[i]--;      /* the others have moved up by one */
-        compose(&S, cur, room(&p));
-        if (tool == MOVE) { carrying = 1; k.part = p.t; k.cat = p.t / 12; k.col = p.c; turn = p.r; }
-        sound(2);
-    }
-    touched();
+        touched();
+    } else take_away(tool == MOVE);
 }
-static void save(void)
+static void say_saved(void)
 {
-    char s[140];
-    if (!k.b.n) { say("Metti prima qualche mattoncino."); return; }
+    char m[96];
+    snprintf(m, sizeof m, "Salvato: %.80s", k.name);
+    nome_corto(m);
+    say(m);
+}
+static int save(void)
+{
+    if (!k.b.n) { say("Metti prima qualche mattoncino."); return 0; }
     if (!*k.name) free_name(k.name, sizeof k.name, "Mattoncini", "png");
     static Build b;
     b = k.b;
@@ -1247,16 +1269,46 @@ static void save(void)
     SDL_Surface *q = surface(&T);
     int ok = q && save_work(q, k.name, &b, sizeof b, MARK);
     SDL_FreeSurface(q);
-    snprintf(s, sizeof s, "%s", k.name);
-    if (strrchr(s, '.')) *strrchr(s, '.') = 0;
-    if (ok) { char m[96]; snprintf(m, sizeof m, "Salvato: %.80s", s); say(m); store(); fatto("mattoncini"); } else { say("Non riesco a salvare."); }
+    if (ok) { say_saved(); store(); fatto("mattoncini"); } else { say("Non riesco a salvare."); }
+    return ok;
 }
+/* the free building is not (or no longer) the same in I miei lavori. Looks at the file, so it is right also after Annulla, after a restart and when the file was deleted */
+static int unsaved(void)
+{
+    static Build b;
+    if (!k.b.n) return 0;
+    return !*k.name || !work_data(k.name, &b, sizeof b, MARK) || b.n != k.b.n || b.N != k.b.N || b.base != k.b.base || memcmp(b.p, k.b.p, sizeof(Piece) * (size_t)b.n);
+}
+/* before the free building goes away: 1 = go on. It is only thrown away by whoever asks. *no = "Non salvare" */
+static int may_go(const char *words, int *no)
+{
+    if (no) *no = 0;
+    if (!unsaved()) return 1;
+    draw();
+    int a = chiedi_salva(words ? words : "Se salvi, la ritrovi con Apri e in I miei lavori.");
+    if (a == BUTTA && no) *no = 1;
+    return a == SALVA ? save() : a == BUTTA;
+}
+static void clear_free(void) { k.b.n = 0; k.b.N = MAXN; k.b.base = 3; *k.name = 0; dirty_store = 1; }
 static void turn_view(void)
 {
     S.view = (S.view + 1) & 3;
     if (zoom > 1) { int a = panx; panx = -2 * pany; pany = a / 2; }      /* seen from near: keep the same place in the middle */
     whole_table();
     if (mode == COPY) make_step_pic();
+}
+static int copy_picture(void)                   /* the building without the sky, for the other programs */
+{
+    static Build b;
+    b = k.b;
+    portrait(&T, &b, 640, 440, S.view, 0, 0, 0, 1, 24);
+    SDL_Surface *q = SDL_CreateRGBSurfaceWithFormat(0, T.w, T.h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (q) for (int y = 0; y < T.h; y++) for (int x = 0; x < T.w; x++) row(q, y)[x] = T.z[y * T.w + x] > SKY ? 0xff000000 | T.c[y * T.w + x] : 0;
+    refill(cur); arrange(&S, cur);
+    if (q) q = ritaglia(q, 0);
+    int ok = q && appunti_metti(q, NULL, 0, NULL);
+    SDL_FreeSurface(q);
+    return ok;
 }
 static int press(int kind, int arg)
 {
@@ -1266,14 +1318,22 @@ static int press(int kind, int arg)
         land();
         if (watching) { watching = 0; cur = &k.b; whole_table(); }
         if (mode == HOME) return 0;
-        if (mode == FREE) { if (carrying) { put_back(); break; } go_home(); }
+        if (mode == FREE) { 
+            int no;
+            if (carrying) { put_back(); break; }
+            int unsaved_before = unsaved();
+            if (!may_go(NULL, &no)) break;
+            if (no) clear_free();
+            int told = unsaved_before && !no;
+            go_home(); if (told) say_saved();   /* can still be read */
+        }
         else if (mode == COPY) { mode = LIST; toast_end = 0; }
         else if (mode == OPEN) { mode = FREE; toast_end = 0; }
         else go_home();
         if (dirty_store) store();
         break;
     case K_FREE: to_free(); break;
-    case K_MODELS: mode = LIST; break;
+    case K_MODELS: mode = LIST; toast_end = 0; break;
     case K_LIST: mode = LIST; break;
     case K_GROUP: group = arg; break;
     case K_MODEL: start_model(arg, 0); break;
@@ -1281,6 +1341,7 @@ static int press(int kind, int arg)
     case K_NEED: held = arg; sound(2); break;
     case K_HELP: help_on = 1; toast_end = 0; break;
     case K_MINE:                                /* the model becomes a free building, in the middle of the larger base */
+        if (!may_go("In Costruisci c’è una costruzione che non hai salvato.", NULL)) break;
         cur = &k.b; mode = FREE; nundo = nredo = 0;
         remember();
         model_build(model, &k.b); k.b.N = MAXN; k.b.base = MODEL[model].base; *k.name = 0;
@@ -1308,17 +1369,21 @@ static int press(int kind, int arg)
         if (k.b.n < 2) { say("Metti prima qualche mattoncino."); break; }
         watched = k.b; watched.n = 0; cur = &watched; watching = 1; watch_at = SDL_GetTicks(); whole_table(); break;
     case K_NEW:
-        put_back();
-        if (!cur->n) break;
-        land(); remember(); cur->n = 0; *k.name = 0; idea = NULL; touched(); whole_table(); say("Base vuota. Annulla fa tornare tutto."); break;
-    case K_OPEN: land(); put_back(); if (dirty_store) store(); toast_end = 0; load_works(is_mine); page = 0; thumb_page(); mode = OPEN; break;
+        put_back(); land();
+        if (!cur->n || !may_go(NULL, NULL)) break;
+        remember(); cur->n = 0; *k.name = 0; idea = NULL; touched(); whole_table(); say("Base vuota. Annulla fa tornare tutto."); break;
+    case K_OPEN:                                /* after "Non salvare" it stays until another one is opened */
+        land(); put_back(); toast_end = 0;
+        if (!may_go(NULL, NULL)) break;
+        if (dirty_store) store();
+        load_works(is_mine); page = 0; thumb_page(); mode = OPEN; break;
     case K_PAGE: page += arg; thumb_page(); break;
     case K_SAVE: land(); put_back(); save(); break;
     case K_FILE: {
         static Build b;
         if (arg >= nworks) break;
         if (!work_data(works[arg].name, &b, sizeof b, MARK) || !good_build(&b)) { say("Questa costruzione non si apre."); break; }
-        cur = &k.b; mode = FREE; nundo = nredo = 0; remember();
+        cur = &k.b; mode = FREE; nundo = nredo = 0;          /* no Annulla to the one before: it would have the name of this one */
         k.b = b; snprintf(k.name, sizeof k.name, "%s", works[arg].name);
         S.view = 0; open_table(); touched(); break; }
     }
@@ -1341,14 +1406,26 @@ static int key(SDL_KeyboardEvent *e)
     if (mode == COPY && finished_at && enter) return press(K_LIST, 0);
     if (!on_table || watching) return 1;
     if (enter) return press(mode == COPY ? K_TURN : K_SAVE, 0);
-    if (ctrl && mode == FREE) { if (s == SDLK_z) press(K_UNDO, 0); if (s == SDLK_y) press(K_REDO, 0); if (s == SDLK_s && !e->repeat) press(K_SAVE, 0); return 1; }
+    if (ctrl && mode == FREE) { if (s == SDLK_z) press(K_UNDO, 0); if (s == SDLK_y) press(K_REDO, 0); if (s == SDLK_s && !e->repeat) press(K_SAVE, 0);
+        if (e->repeat) return 1;
+        if (s == SDLK_n) press(K_NEW, 0);
+        if (s == SDLK_o) press(K_OPEN, 0);
+        if (s == SDLK_c) { land(); put_back(); say(!k.b.n ? "Metti prima qualche mattoncino." : copy_picture() ? "Copiata! In Disegno o Fumetti incollala con Ctrl + V." : "Non riesco a copiare."); }
+        if (s == SDLK_x || s == SDLK_v) say("Qui prendi un pezzo uguale con Ctrl + D.");
+        if (s == SDLK_d && !carrying) {         /* the same piece as the one under the pointer comes in the hand */
+            land(); aim();
+            if (under > 0 && under <= cur->n) { Piece p = cur->p[under - 1]; k.part = p.t; k.cat = p.t / 12; k.col = p.c; turn = p.r; tool = PUT; idea = NULL; sound(2); }
+            else say("Metti il mouse sul pezzo che vuoi uguale.");
+        }
+        return 1; }
     if (s == SDLK_LEFT || s == SDLK_RIGHT || s == SDLK_UP || s == SDLK_DOWN) { land(); panx += s == SDLK_LEFT ? 40 : s == SDLK_RIGHT ? -40 : 0; pany += s == SDLK_UP ? 40 : s == SDLK_DOWN ? -40 : 0; whole_table(); }
     if (e->repeat) return 1;
     if (s == SDLK_SPACE || s == SDLK_r || s == SDLK_g) press(K_TURN, 0);
     if (s == SDLK_v || s == SDLK_TAB) press(K_VIEW, 0);
     if (s == SDLK_PLUS || s == SDLK_KP_PLUS) press(K_IN, 0);
     if (s == SDLK_MINUS || s == SDLK_KP_MINUS) press(K_OUT, 0);
-    if (mode == FREE && (s == SDLK_DELETE || s == SDLK_BACKSPACE)) press(K_TOOL, tool == REMOVE ? PUT : REMOVE);
+    if (mode == FREE && (s == SDLK_DELETE || s == SDLK_BACKSPACE)) { if (carrying) carrying = 0, touched(); else { land(); aim(); if (under > 0) right_click(); else say("Metti il mouse sul pezzo da togliere."); } }
+    if (mode == FREE && !ctrl) { static const SDL_Keycode T[4] = {SDLK_m, SDLK_s, SDLK_c, SDLK_t}; for (int i = 0; i < 4; i++) if (s == T[i]) press(K_TOOL, i); }
     if (mode == FREE && s >= SDLK_1 && s <= SDLK_6) press(K_CAT, s - SDLK_1);
     return 1;
 }
@@ -1359,40 +1436,96 @@ static int at(int x, int y)
 }
 
 /* what the "?" tells, on the screen of this moment */
+static int my_cards(int x, int y)
+{
+    static const char *TS[4] = {"Aggiunge un pezzo", "Lo prende in mano, poi clicca dove va", "Dipinge un pezzo o la base", "Leva un pezzo. Puoi anche usare il tasto destro"}, *TK[4] = {"M", "S", "C", "T"};
+    int i = at(x, y);
+    if (i < 0 || (mode != FREE && mode != COPY) || watching) return 0;
+    Item t = items[i];
+    switch (t.kind) {
+    case K_BACK: return card_barra(t.r, "Indietro", NULL);
+    case K_UNDO: return card_barra(t.r, "Annulla", NULL);
+    case K_REDO: return card_barra(t.r, "Rifai", NULL);
+    case K_NEW: return card_barra(t.r, "Nuovo", "Una base vuota");
+    case K_OPEN: return card_barra(t.r, "Apri", NULL);
+    case K_SAVE: return card_barra(t.r, "Salva", NULL);
+    case K_IDEA: aiuto_card(t.r, NULL, "Idea", "Che cosa puoi costruire", NULL); return 1;
+    case K_WATCH: aiuto_card(t.r, NULL, "Guarda", "Rifà tutto, pezzo dopo pezzo", NULL); return 1;
+    case K_TOOL: { static char n[4][20]; snprintf(n[t.arg], 20, "mattoncini_t%d", t.arg); aiuto_card(t.r, n[t.arg], TOOL[t.arg], TS[t.arg], TK[t.arg]); return 1; }
+    case K_TURN: aiuto_card(t.r, NULL, "Gira", "Volta il pezzo che stai per mettere", "R"); return 1;
+    case K_VIEW: aiuto_card(t.r, NULL, "Vista", "Mostra un altro lato", "V"); return 1;
+    case K_IN: aiuto_card(t.r, NULL, "Più vicino", "Va bene anche la rotella", "+"); return 1;
+    case K_OUT: aiuto_card(t.r, NULL, "Più lontano", "Va bene anche la rotella", "−"); return 1;
+    case K_PART: aiuto_card(t.r, NULL, PART[t.arg].name, "Clicca, poi clicca dove va", NULL); return 1;
+    case K_HELP: aiuto_card(t.r, NULL, "Aiuto", "Fa lampeggiare il posto giusto", NULL); return 1;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == HOME) {
-        aiuto_say("Qui costruisci con i mattoncini, uno alla volta, come sul tavolo della tua camera.");
-        aiuto_item(K_FREE, -1, "Costruisci quello che vuoi. La tua costruzione resta qui anche se esci.");
+        aiuto_example("esempio_mattoncini1 esempio_mattoncini2 esempio_mattoncini3", "Un mattoncino alla volta puoi costruire castelli, ville, draghi e tutto quello che ti viene in mente.");
+        aiuto_item(K_FREE, -1, "Costruisci quello che vuoi, con 72 pezzi e 16 colori.");
         aiuto_item(K_MODELS, -1, "Oppure copia un modello seguendo i disegni, un passo alla volta.");
+        aiuto_key("Invio", "apre Costruisci");
+        aiuto_key("Esc", "chiude Mattoncini");
     } else if (mode == LIST) {
         aiuto_say("Scegli che cosa costruire. Il disegno ti mostra come sarà alla fine.");
         aiuto_item(K_GROUP, -1, "Quattro livelli, tutti aperti. In Facile il posto giusto lampeggia, in Esperto ci sono anche novanta pezzi.");
         aiuto_item(K_MODEL, -1, "Clicca un modello per cominciare. Se lo lasci a metà, dopo riparti da lì.");
+        aiuto_key("Frecce", "cambiano livello");
+        aiuto_key("Invio", "apre il prossimo modello da fare");
     } else if (mode == OPEN) {
         aiuto_say("Qui ci sono le costruzioni che hai salvato.");
         aiuto_item(K_FILE, -1, "Clicca quella che vuoi continuare.");
         aiuto_item(K_PAGE, -1, "Con le frecce vedi le altre.");
     } else if (mode == FREE && !watching) {
+        aiuto_first("costruisci");
         aiuto_area(SX, SY, SW, SH, "Costruisci quello che vuoi. Clicca sulla base per mettere un pezzo: si attacca da solo a quello che c’è sotto.");
         aiuto_area(8, 62, 130, 410, "Scegli un cassetto in alto, poi il pezzo che ti serve.");
         aiuto_item(K_COLOR, -1, "Scegli il colore.");
-        aiuto_item(K_TOOL, -1, "Metti aggiunge un pezzo, Sposta lo prende in mano, Colora lo dipinge, Togli lo leva. Con Colora puoi dipingere anche la base.");
-        if (tool == PUT) aiuto_area(SX + SW - 174, SY + SH - 46, 164, 36, "Gira volta il pezzo che hai in mano: va bene anche il tasto destro. Vista ti mostra la costruzione da un altro lato.");
+        aiuto_item(K_TOOL, -1, "@mattoncini_t0 Metti|aggiunge un pezzo\n@mattoncini_t1 Sposta|lo prende in mano\n@mattoncini_t2 Colora|dipinge un pezzo o la base\n@mattoncini_t3 Togli|leva un pezzo");
+        if (tool == PUT) aiuto_area(SX + SW - 174, SY + SH - 46, 164, 36, "Gira|volta il pezzo che stai per mettere\nVista|mostra un altro lato");
         else aiuto_item(K_VIEW, -1, "Vista ti mostra la costruzione da un altro lato.");
-        aiuto_area(298, 10, 160, 44, "Idea ti suggerisce che cosa fare. Guarda rifà la tua costruzione pezzo dopo pezzo.");
-        aiuto_item(K_SAVE, -1, "Salva la mette nei tuoi lavori. Con Apri la ritrovi.");
+        aiuto_area(196, 10, 148, 44, "Idea|ti dice che cosa puoi costruire\nGuarda|rifà tutto pezzo dopo pezzo");
+        aiuto_item(K_SAVE, -1, "Ricordati di salvare! Così la costruzione va in I miei lavori e la ritrovi con Apri.");
+        aiuto_key("Clic", "usa l’attrezzo scelto");
+        aiuto_key("Tasto destro", "toglie il pezzo");
+        aiuto_key("Rotella", "più vicino, più lontano");
+        aiuto_key("Trascina", "col tasto destro sposta la vista");
+        aiuto_key("Frecce", "spostano la vista");
+        aiuto_key("R", "gira il pezzo, come Spazio");
+        aiuto_key("Canc", "toglie il pezzo sotto il mouse");
+        aiuto_key("Ctrl + D", "prende un pezzo uguale a quello sotto il mouse");
+        aiuto_key("Ctrl + C", "copia la costruzione, per incollarla in un disegno");
+        aiuto_key("M S C T", "Metti, Sposta, Colora, Togli");
+        aiuto_key("1 - 6", "cambiano cassetto");
+        aiuto_key("V", "mostra un altro lato");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Ctrl + N", "base vuota");
+        aiuto_key("Ctrl + O", "apre una costruzione");
+        aiuto_key("Esc", "torna indietro");
     } else if (mode == COPY && !finished_at) {
+        aiuto_first("modelli");
         aiuto_area(8, 62, 230, 194, "Rifai la costruzione del disegno. I pezzi di questo passo sono colorati, quelli già messi sono chiari.");
         aiuto_item(K_NEED, -1, "Questi sono i pezzi da mettere adesso. Clicca quello che vuoi prendere.");
         aiuto_area(MX, SY, SW, SH, "Clicca qui per metterlo nello stesso posto del disegno. Se un punto lampeggia, va lì.");
-        aiuto_item(K_TURN, -1, "Se il pezzo è girato male, giralo. Va bene anche il tasto destro.");
+        aiuto_item(K_TURN, -1, "Se il pezzo è girato male, giralo.");
         aiuto_item(K_VIEW, -1, "Guarda da un altro lato. Gira anche il disegno.");
         aiuto_item(K_HELP, -1, "Non trovi il posto? Aiuto lo fa lampeggiare.");
+        aiuto_key("Clic", "mette il pezzo");
+        aiuto_key("R", "gira il pezzo, come Spazio");
+        aiuto_key("Rotella", "più vicino, più lontano");
+        aiuto_key("Trascina", "col tasto destro sposta la vista");
+        aiuto_key("Frecce", "spostano la vista");
+        aiuto_key("V", "mostra un altro lato");
     } else if (mode == COPY) {
         aiuto_say("Hai finito il modello! È segnato nella lista.");
         aiuto_item(K_MINE, -1, "Il modello diventa tuo: puoi aggiungere, togliere e colorare quello che vuoi.");
         aiuto_item(K_RESTART, -1, "Oppure ricomincialo da capo.");
+        aiuto_key("Invio", "torna alla lista");
     }
 }
 
@@ -1462,6 +1595,16 @@ static int reach(void)
     printf("%d pieces placed, %d after turning the view, %d impossible\n", total, turned_view, bad);
     return bad > 0;
 }
+static SDL_Surface *rounded(const Build *b, int w, int h, int view, int biggest)      /* a building in a picture with round corners */
+{
+    portrait(&T, b, w, h, view, 2, 0, 0, 0, biggest);
+    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        double cx = SDL_max(0, SDL_max(14 - x - .5, x + .5 - (w - 14))), cy = SDL_max(0, SDL_max(14 - y - .5, y + .5 - (h - 14))), d = 14.5 - sqrt(cx * cx + cy * cy);
+        row(s, y)[x] = (T.c[y * w + x] & 0xffffff) | (Uint32)(SDL_clamp(d, 0, 1) * 255) << 24;
+    }
+    return s;
+}
 static int photos(const char *to)               /* mattoncini foto FOLDER */
 {
     char p[900];
@@ -1478,17 +1621,19 @@ static int photos(const char *to)               /* mattoncini foto FOLDER */
     }
     snprintf(p, sizeof p, "%s/moon_pezzi.png", to);
     IMG_SavePNG(moon, p);
+    for (int i = 0; i < 3; i++) {               /* what one can make, for the first page of the "?" */
+        static const char *EX[3] = {"Castello", "Villa moderna", "Drago"};
+        for (int m = 0; m < NMODEL; m++) if (!strcmp(MODEL[m].name, EX[i])) {
+            model_build(m, &b);
+            SDL_Surface *s = rounded(&b, 360, 190, 0, 20);
+            snprintf(p, sizeof p, "%s/esempio_mattoncini%d.png", to, i + 1);
+            if (IMG_SavePNG(s, p)) return 1;
+            SDL_FreeSurface(s);
+        }
+    }
     for (int m = 0; m < NMODEL; m++) {
         model_build(m, &b);
-        portrait(&T, &b, 169, 130, 0, 2, 0, 0, 0, 16);
-        SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 169, 130, 32, SDL_PIXELFORMAT_ARGB8888);
-        SDL_Surface *old = scr;
-        scr = s;
-        SDL_FillRect(s, NULL, 0);
-        rbox(0, 0, 169, 130, 14, 0xf3effa);     /* round corners */
-        for (int i = 0; i < 169 * 130; i++) { Uint32 *o = (Uint32 *)s->pixels + i; Uint32 a = *o >> 24; *o = a << 24 | (T.c[i] & 0xffffff); }
-        for (int y = 0; y < 130; y++) for (int x = 0; x < 169; x++) { double cx = SDL_max(0, SDL_max(14 - x - .5, x + .5 - 155)), cy = SDL_max(0, SDL_max(14 - y - .5, y + .5 - 116)), d = 14.5 - sqrt(cx * cx + cy * cy); Uint32 *o = row(s, y) + x; *o = (*o & 0xffffff) | (Uint32)(SDL_clamp(d, 0, 1) * 255) << 24; }
-        scr = old;
+        SDL_Surface *s = rounded(&b, 169, 130, 0, 16);
         snprintf(p, sizeof p, "%s/mattoncini_m%d.png", to, m);
         if (IMG_SavePNG(s, p)) return 1;
         SDL_FreeSurface(s);
@@ -1505,7 +1650,7 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[1], "foto")) return photos(argv[2]);
     times = getenv("EEE_TIMES") != NULL; trace = getenv("EEE_TRACE") != NULL;
     kit_start("Mattoncini");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand(getenv("EEE_SEED") ? (unsigned)atoi(getenv("EEE_SEED")) : (unsigned)time(NULL) ^ (unsigned)getpid());
     plain = pic("bg_plain");
     SDL_SetSurfaceBlendMode(plain, SDL_BLENDMODE_NONE);
@@ -1517,6 +1662,7 @@ int main(int argc, char **argv)
     ic_turn = pic("mattoncini_gira"); ic_view = pic("mattoncini_vista");
     for (int i = 0; i < NMODEL && i < 64; i++) { snprintf(s, sizeof s, "mattoncini_m%d", i); modelpic[i] = pic(s); }
     load();
+    left = unsaved();
     go_home();
     printf("mattoncini ready after %u ms\n", SDL_GetTicks());
     fflush(stdout);
@@ -1541,9 +1687,13 @@ int main(int argc, char **argv)
                 if (h != hover) { int o = hover; hover = h; if (SDL_max(h, o) >= base_items && SDL_min(h, o) < 0 && (mode == FREE || mode == COPY)) some |= 1; else again = 1; }
                 some |= 1; break; }
             case SDL_MOUSEBUTTONUP:
-                if (grab == 2 && !moved && ev.button.button == SDL_BUTTON_RIGHT) { press(K_TURN, 0); again = 1; }
+                if (grab == 2 && !moved && ev.button.button == SDL_BUTTON_RIGHT) { mx = ev.button.x; my = ev.button.y; right_click(); again = 1; }
                 grab = 0; break;
-            case SDL_MOUSEWHEEL: if ((mode == FREE || mode == COPY) && !finished_at && ev.wheel.y) { press(K_TURN, 0); again = 1; } break;
+            case SDL_MOUSEWHEEL:                /* closer and farther, as in every program; turning is R */
+                if (!ev.wheel.y) break;
+                if ((mode == FREE || mode == COPY) && !finished_at && !watching) press(ev.wheel.y > 0 ? K_IN : K_OUT, 0);
+                else if (mode == OPEN && (ev.wheel.y > 0 ? page > 0 : (page + 1) * 6 < nworks)) press(K_PAGE, ev.wheel.y > 0 ? -1 : 1);
+                again = 1; break;
             case SDL_MOUSEBUTTONDOWN: {
                 mx = ev.button.x; my = ev.button.y;
                 int i = at(mx, my), on = (mode == FREE || mode == COPY) && !finished_at && !watching && mx >= table_x() && mx < table_x() + SW && my >= SY && my < SY + SH;

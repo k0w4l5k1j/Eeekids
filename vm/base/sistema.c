@@ -887,21 +887,48 @@ static SDL_Surface *flip(SDL_Surface *s, int fx, int fy)
 static void help_tips(void)
 {
     if (mode == FLY) {
-        aiuto_say("Vola nel sistema solare. Le orbite sono i sentieri che i pianeti seguono intorno al Sole.");
-        aiuto_say("Muovi l’astronave con le frecce, oppure clicca dove vuoi andare.");
-        aiuto_say("Quando sei vicino a un pianeta premi la barra spaziatrice, o cliccalo, per fermarti a guardarlo.");
+        aiuto_example("esempio_sistema", "Vola nel sistema solare. Le orbite sono i sentieri che i pianeti seguono intorno al Sole.");
+        aiuto_say("Come si vola:\n@ic_tastiera Frecce|guidano l’astronave\nClic|ci va da sola\n@sistema_nave Spazio|vicino a un pianeta, ti fermi a guardarlo");
         aiuto_area(580, 424, 200, 44, "Qui vedi quante scoperte hai fatto.");
         aiuto_item(K_TAB, 1, "Qui ci sono i giochi nello spazio.");
+        aiuto_key("Frecce", "guidano l’astronave");
+        aiuto_key("W A S D", "anche queste");
+        aiuto_key("Clic", "va fin lì, o si ferma al pianeta");
+        aiuto_key("Spazio o Invio", "entra nel pianeta vicino");
+        aiuto_key("Esc", "chiude Sistema solare");
     } else if (mode == CABIN) {
+        aiuto_first("cabina");
         aiuto_area(VX, VY, VW, VH, "Questo è il finestrino. Trascina il mouse per girare il pianeta.");
         aiuto_item(K_POINT, -1, "Ogni numero è una scoperta da leggere. Quelli gialli li hai già letti.");
         aiuto_area(524, 66, 262, 166, "I dati più importanti: grandezza, giorno, anno, temperatura.");
         aiuto_item(K_NEAR, -1, "Da qui passi direttamente ai suoi vicini.");
         aiuto_area(684, 366, 96, 46, "Avvicinati o allontanati.");
-    } else if (mode == MENU) { aiuto_say("Tre giochi. Le risposte si trovano tutte volando ed esplorando."); aiuto_item(K_GAME, -1, "Clicca un gioco. Le stelle sono il tuo risultato migliore."); }
-    else if (mode == MISSION) { aiuto_area(200, 8, 580, 48, "Leggi l’indizio: quale posto è?"); aiuto_say("Volaci dentro con l’astronave. Se sbagli, arriva un altro indizio."); }
-    else if (mode == QUIZ) { aiuto_item(K_ANSWER, -1, "Clicca la risposta giusta, o premi i tasti da 1 a 4."); aiuto_area(330, 10, 450, 44, "Tante risposte giuste di fila fanno valere di più i punti."); aiuto_item(K_GO, -1, "Leggi la spiegazione, poi vai avanti."); }
-    else if (mode == ORDER) { aiuto_area(40, 68, 720, 40, "Leggi in che ordine vanno messi."); aiuto_item(K_CARD, -1, "Clicca i pianeti uno dopo l’altro, cominciando dal primo."); aiuto_item(K_GO, -1, "Passa alla prossima fila."); }
+        aiuto_key("Trascina", "gira il pianeta");
+        aiuto_key("Destra, sinistra", "girano il pianeta");
+        aiuto_key("Rotella", "avvicina e allontana");
+        aiuto_key("Su, giù", "avvicinano e allontanano");
+        aiuto_key("1 - 9", "aprono una scoperta");
+        aiuto_key("Invio o Spazio", "la scoperta dopo");
+        aiuto_key("Esc", "torna a volare");
+    } else if (mode == MENU) { aiuto_say("Tre giochi. Le risposte si trovano tutte volando ed esplorando."); aiuto_item(K_GAME, -1, "Clicca un gioco. Le stelle sono il tuo risultato migliore."); aiuto_key("Clic", "apre un gioco"); }
+    else if (mode == MISSION) {
+        aiuto_first("missione");
+        aiuto_area(200, 8, 580, 48, "Leggi l’indizio: quale posto è?");
+        aiuto_say("Volaci dentro con l’astronave. Se sbagli, arriva un altro indizio.");
+        aiuto_key("Frecce", "guidano l’astronave"); aiuto_key("Clic", "ci va da sola"); aiuto_key("Spazio o Invio", "sceglie il pianeta vicino");
+    } else if (mode == QUIZ) {
+        aiuto_first("quiz");
+        aiuto_item(K_ANSWER, -1, "Clicca la risposta giusta.");
+        aiuto_area(330, 10, 450, 44, "Tante risposte giuste di fila fanno valere di più i punti.");
+        aiuto_item(K_GO, -1, "Leggi la spiegazione, poi vai avanti.");
+        aiuto_key("Clic", "risponde"); aiuto_key("1 - 4", "rispondono con il numero"); aiuto_key("Invio o Spazio", "va avanti");
+    } else if (mode == ORDER) {
+        aiuto_first("ordine");
+        aiuto_area(40, 68, 720, 40, "Leggi in che ordine vanno messi.");
+        aiuto_item(K_CARD, -1, "Clicca i pianeti uno dopo l’altro, cominciando dal primo.");
+        aiuto_item(K_GO, -1, "Passa alla prossima fila.");
+        aiuto_key("Clic", "sceglie un pianeta"); aiuto_key("1 - 8", "scelgono con il numero"); aiuto_key("Invio o Spazio", "va avanti");
+    }
     if (!aiuto_n) aiuto_say("Puoi rigiocare quando vuoi: resta sempre il risultato migliore.");
 }
 

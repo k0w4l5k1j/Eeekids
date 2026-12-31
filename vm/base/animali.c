@@ -2,6 +2,7 @@
    on four levels, all open from the start.
    What the app says is in animali_dati.h and animali_livelli.h, with the sources. Pictures: animali_*, made by launcher-design/art_animali.py. */
 #include "kit.h"
+#include "comune.h"
 #include "premi.h"
 #include "suoni.h"
 #include "animali_dati.h"
@@ -20,7 +21,7 @@
 
 enum { MENU, GAMES, EXPLORE, CARD, QUIZ, END };
 enum { PANEL = 0x68308e };                     /* lighter than the hills of bg_plain, so that the boxes keep their edges */
-enum { K_ESCI, K_INDIETRO, K_HAB, K_GAMES, K_GAME, K_LEFT, K_RIGHT, K_SLOT, K_FACT, K_OPT, K_NEXT, K_AGAIN, K_OTHER, K_LEVEL, K_HARDER };
+enum { K_ESCI, K_INDIETRO, K_HAB, K_GAMES, K_GAME, K_LEFT, K_RIGHT, K_SLOT, K_FACT, K_OPT, K_NEXT, K_AGAIN, K_OTHER, K_LEVEL, K_HARDER, K_PHOTO };
 enum { G_WHERE, G_FOOD, G_TRACK, G_WEIGHT, G_WHO, G_CHAIN, NGAME };
 enum { P_NONE, P_ANIMAL, P_SHADOW, P_SKIN, P_TRACK, P_HAB, P_FOOD, P_SAY, P_CHAIN };       /* the big picture of a question */
 enum { O_ANIMAL, O_NAME, O_HAB, O_FOOD, O_THING, O_TEXT, O_LINK };         /* what the answers are. O_THING: all of them, in the right order */
@@ -50,6 +51,8 @@ static double cam, cam_to, drag_cam;
 static SDL_Surface *land, *spr[6][2][2];        /* animal, pose, 1 = looks left */
 static SDL_Rect seen[6];                        /* where each animal is on the screen now */
 static Uint32 t0, flash;
+static int clean;                               /* the landscape without buttons, for a photo */
+static SDL_Surface *shot;                       /* the last photo, small */
 /* the card */
 static int who, fact, card_from, fresh;
 /* the games */
@@ -85,6 +88,13 @@ static void pill(int x, int y, int w, int h, const char *s, int kind, int arg, U
     rbox(x, y, w, h, h / 2, c);
     text(f, s, x + w / 2, y + (h - TTF_FontHeight(f)) / 2, fg, 1, w - 16);
     add(kind, arg, (SDL_Rect){x, y, w, h});
+}
+static void photo_button(int x, int y)          /* a little camera and its name */
+{
+    pill(x, y, 104, 40, "", K_PHOTO, 0, 0xffffff, DARK);
+    rbox(x + 16, y + 13, 26, 18, 5, NIGHT); rbox(x + 23, y + 9, 12, 8, 3, NIGHT);
+    disc(scr, x + 29, y + 22, 6, 0xffffff); disc(scr, x + 29, y + 22, 3.5, NIGHT);
+    text(f16, "Foto", x + 50, y + 20 - TTF_FontHeight(f16) / 2, DARK, 0, 0);
 }
 static void corner(int kind) { put((kind == K_ESCI ? esci : indietro)[is_hover()], scr, 12, 2); add(kind, 0, (SDL_Rect){20, 10, 118, 44}); }
 /* text on more lines; returns the y below it */
@@ -289,6 +299,7 @@ static void draw_view(void)                     /* only the landscape: this part
     int order[6] = {0, 1, 2, 3, 4, 5};          /* those further away first */
     for (int i = 1; i < 6; i++) for (int j = i; j > 0 && A[hab * 6 + order[j]].y < A[hab * 6 + order[j - 1]].y; j--) { int k = order[j]; order[j] = order[j - 1]; order[j - 1] = k; }
     for (int i = 0; i < 6; i++) draw_animal(order[i], t);
+    if (clean) { SDL_SetClipRect(scr, NULL); return; }
     nitems = 1;                                 /* the two arrows are always items 1 and 2 */
     if (cam_to > 1) arrow_button(32, K_LEFT); else add(K_LEFT, 0, (SDL_Rect){-9, -9, 1, 1});
     if (cam_to < LAND - W - 1) arrow_button(W - 32, K_RIGHT); else add(K_RIGHT, 0, (SDL_Rect){-9, -9, 1, 1});
@@ -297,6 +308,7 @@ static void draw_view(void)                     /* only the landscape: this part
     if (i >= 0) bracket(seen[i]);
     if (trace) { SDL_Rect a = seen[clue]; printf("AT %d %d %d %d\n", clue, a.x + a.w / 2, a.y + a.h / 2, a.h); fflush(stdout); }
     draw_toast(W / 2, VY + VH - 54);
+    if (shot && toast_end && !flash) { int x = W - shot->w - 72, y = VY + VH - shot->h - 74; rbox(x - 6, y - 6, shot->w + 12, shot->h + 12, 8, 0xffffff); put(shot, scr, x, y); }
     if (flash) box(scr, view, 0xffffff);
     SDL_SetClipRect(scr, NULL);
 }
@@ -319,7 +331,8 @@ static void draw_explore(void)
     }
     if (n == 6) snprintf(s, sizeof s, "Bravo, li hai trovati tutti! Clicca su un animale per rivederlo.");
     else snprintf(s, sizeof s, "Cerca: %s", A[hab * 6 + clue].clue);
-    centred(f16, s, 362, 452, 424, 21, WHITE);
+    centred(f16, s, 358, 452, 318, 21, WHITE);
+    photo_button(684, 431);
 }
 
 /* ---------------------------------------------------------------- the card of an animal */
@@ -380,7 +393,37 @@ static void draw_card(void)
     int y = para(f20, a->fact[fact][0], 436, 236, 324, 26, WHITE, 0);
     para(f18, a->fact[fact][1], 436, y + 8, 324, 28, (SDL_Color){241, 232, 251, 255}, 0);
     if (fact < NFACT - 1) pill(436, 412, 150, 40, "Un’altra!", K_FACT, fact + 1, SUN, DARK);
+    photo_button(660, 412);
     draw_toast(610, 12);
+}
+
+/* ---------------------------------------------------------------- the camera: only a click on "Foto" saves something in "I miei lavori" */
+static void take_photo(void)
+{
+    char name[120];
+    int ok;
+    if (mode == CARD) {                         /* the animal alone, on nothing: a sticker for Disegno, Fumetti and Cartoni. One for each animal */
+        snprintf(name, sizeof name, "Foto %s.png", A[who].name);
+        ok = save_work(big_pic(who), name, "", 0, FOTO_MARK);
+    } else {
+        SDL_Surface *p = SDL_CreateRGBSurfaceWithFormat(0, W, VH, 24, SDL_PIXELFORMAT_RGB24);
+        char word[80];
+        int n = nitems;
+        if (!p) return;
+        clean = 1; draw_view(); clean = 0; nitems = n;
+        SDL_BlitSurface(scr, &(SDL_Rect){0, VY, W, VH}, p, NULL);
+        snprintf(word, sizeof word, "Foto %s", HAB[hab].file);
+        free_name(name, sizeof name, word, "png");
+        ok = save_work(p, name, "", 0, FOTO_MARK);
+        SDL_FreeSurface(shot);
+        SDL_Surface *c = SDL_ConvertSurfaceFormat(p, SDL_PIXELFORMAT_ARGB8888, 0);
+        shot = ok && c ? fit(c, 170, 80) : NULL;
+        SDL_FreeSurface(c); SDL_FreeSurface(p);
+        flash = SDL_GetTicks() + 110;
+    }
+    suono(ok ? SU_CLICK : SU_BAD);
+    if (trace) { printf("PHOTO %d %s\n", ok, name); fflush(stdout); }
+    say(ok ? "Foto salvata in I miei lavori" : "Non riesco a salvare la foto");
 }
 
 /* ---------------------------------------------------------------- questions. The same seed gives the same round, so it can go on later */
@@ -923,7 +966,7 @@ static void slot(int i)
 {
     int a = hab * 6 + i;
     if (is_found(a)) { card_from = EXPLORE; open_card(a); return; }
-    if (clue == i) { look_at(A[a].x - W / 2); say("Guarda bene da questa parte!"); }    /* the second time: go there */
+    if (clue == i) { look_at(A[a].x - W / 2); SDL_FreeSurface(shot), shot = NULL, say("Guarda bene da questa parte!"); }    /* the second time: go there */
     clue = i;
 }
 static int press(int i)
@@ -940,6 +983,7 @@ static int press(int i)
     case K_FACT: fact = t.arg; break;
     case K_OPT: choose(t.arg); break;
     case K_NEXT: next_question(); break;
+    case K_PHOTO: take_photo(); break;
     case K_AGAIN: begin(game); break;
     case K_HARDER: keep.level++; begin(game); break;
     case K_LEVEL: keep.level = (Uint8)t.arg; store_keep(); suono(SU_CLICK); break;
@@ -954,6 +998,7 @@ static int key(SDL_KeyboardEvent *k)
     if (kit_key(k)) return 1;
     if (s == SDLK_ESCAPE) return k->repeat ? 1 : back();
     if (mode == EXPLORE && (s == SDLK_LEFT || s == SDLK_RIGHT)) { look_at(cam_to + d * 120); return 1; }
+    if ((mode == EXPLORE || mode == CARD) && s == SDLK_f && !k->repeat) { take_photo(); return 1; }
     if (mode == QUIZ && s >= SDLK_1 && s <= SDLK_4 && !k->repeat) { choose(s - SDLK_1); return 1; }
     if (mode == CARD && s >= SDLK_1 && s <= SDLK_3) { fact = s - SDLK_1; return 1; }
     if (d && nitems > 1) {                      /* to the next thing that can be pressed */
@@ -984,47 +1029,83 @@ static int key(SDL_KeyboardEvent *k)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_ESCI: return card_barra(r, "Esci", NULL);
+    case K_INDIETRO: return card_barra(r, "Indietro", NULL);
+    case K_PHOTO: aiuto_card(r, NULL, "Foto", "La trovi in I miei lavori", "F"); return 1;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     static const char *HOW[NGAME][NLEV] = {
         {"Scegli il posto giusto per l’animale, o l’animale giusto per il posto.", "Tre animali vivono qui e uno no: trova l’intruso.", "Scegli il continente dove vive l’animale, o dove si trovano i suoi fossili.", "Domande su ambienti, oceani e periodi della Terra. Se non lo sai, comincia da ciò che è impossibile."},
-        {"Scegli che cosa mangia di più l’animale.", "Erbivoro mangia piante, carnivoro altri animali, insettivoro insetti, onnivoro un po’ di tutto.", "Domande su come gli animali trovano e mangiano il cibo.", "Qui trovi le parole degli scienziati. Spesso il nome fa capire il significato."},
+        {"Scegli che cosa mangia di più l’animale.", "Come si nutre questo animale?\n@animali_cibo_erba Erbivoro|mangia piante\n@animali_cibo_carne Carnivoro|mangia altri animali\n@animali_cibo_insetti Insettivoro|mangia insetti\n@animali_cibo_frutta Onnivoro|mangia piante e animali", "Domande su come gli animali trovano e mangiano il cibo.", "Qui trovi le parole degli scienziati. Spesso il nome fa capire il significato."},
         {"Guarda le impronte: conta le dita e cerca le unghie.", "Guarda le impronte: conta le dita e cerca le unghie.", "Leggi la descrizione e immagina l’impronta. Di chi può essere?", "Guarda quale parte del piede tocca terra: tutta la pianta, le dita o solo gli zoccoli."},
         {"Leggi bene la domanda: a volte cerca il più pesante, a volte il più leggero.", "Leggi bene la domanda: a volte cerca il più pesante, a volte il più leggero.", "Clicca gli animali uno alla volta, dal più leggero al più pesante.", "Dividi il peso grande per quello piccolo. Attento: una tonnellata è 1.000 chili."},
         {"Riconosci l’animale dalla sua ombra o da un pezzetto di pelle.", "Leggi l’indizio e scegli l’animale. Molti indizi sono nelle schede degli animali.", "Mammifero, uccello, rettile… Pensa a come nasce, com’è la sua pelle e come respira.", "Ogni animale ha un nome latino di due parole. Alcune assomigliano all’italiano, altre ingannano!"},
-        {"Clicca prima chi viene mangiato, poi chi lo mangia, fino in cima alla catena.", "Clicca prima chi viene mangiato, poi chi lo mangia, fino in cima alla catena.", "Il produttore è una pianta o un’alga. Chi la mangia è il consumatore primario, poi vengono il secondario e il terziario.", "Domande su energia ed equilibrio in natura. Pensa a che cosa succede a tutta la catena."}};
+        {"Clicca prima chi viene mangiato, poi chi lo mangia, fino in cima alla catena.", "Clicca prima chi viene mangiato, poi chi lo mangia, fino in cima alla catena.", "Ogni anello della catena ha un nome.\nProduttore|una pianta o un’alga\nPrimario|mangia il produttore\nSecondario|mangia il primario\nTerziario|mangia il secondario", "Domande su energia ed equilibrio in natura. Pensa a che cosa succede a tutta la catena."}};
     if (mode == MENU) {
-        aiuto_say("Esplora sei posti, trova 36 animali e scopri come vivono. Poi mettiti alla prova con i giochi.");
+        aiuto_example("esempio_animali1 esempio_animali2 esempio_animali3 esempio_animali4", "Cerca 36 animali in sei posti, scopri come vivono, fotografali e mettiti alla prova con i giochi.");
         aiuto_item(K_HAB, -1, "Clicca un posto per entrare. I pallini gialli sono gli animali che hai già trovato.");
         aiuto_area(600, 12, 188, 36, "Qui vedi quanti animali hai trovato in tutto.");
-        aiuto_item(K_GAMES, -1, "Sei giochi, ognuno con quattro livelli.");
-        aiuto_item(K_ESCI, -1, "Esci torna ai pianeti. Quello che hai trovato resta salvato.");
+        aiuto_item(K_GAMES, -1, "Qui ci sono sei giochi, ognuno con quattro livelli.");
+        aiuto_key("Clic", "apre un posto o i giochi");
+        aiuto_key("Frecce", "scelgono un posto");
+        aiuto_key("Invio", "apre quello scelto, o i giochi");
+        aiuto_key("Esc", "torna ai pianeti");
     } else if (mode == EXPLORE) {
+        aiuto_first("posto");
         aiuto_say("Cerca i sei animali che vivono qui. Alcuni si nascondono, e ogni tanto spuntano fuori.");
-        aiuto_area(356, 428, 436, 48, count(hab * 6, 6) == 6 ? "Li hai trovati tutti." : "Questo è l’indizio dell’animale da cercare.");
-        aiuto_area(0, VY, W, VH, "Quando vedi un animale cliccalo: si apre la sua scheda. Puoi anche trascinare il paesaggio.");
-        aiuto_area(cam_to > 1 ? 6 : W - 58, VY + VH / 2 - 34, 52, 68, "Con questa freccia vedi il resto del paesaggio. Funzionano anche le frecce della tastiera.");
-        aiuto_item(K_SLOT, -1, "Clicca un’ombra per cambiare indizio. Se la clicchi ancora, ti porta vicino all’animale. Quelli colorati li hai già trovati.");
+        aiuto_area(352, 428, 322, 48, count(hab * 6, 6) == 6 ? "Li hai trovati tutti." : "Questo è l’indizio dell’animale da cercare.");
+        aiuto_area(0, VY, W, VH, "Quando vedi un animale cliccalo: si apre la sua scheda.");
+        aiuto_area(cam_to > 1 ? 6 : W - 58, VY + VH / 2 - 34, 52, 68, "Il posto è più grande dello schermo: con questa freccia vedi il resto.");
+        aiuto_item(K_SLOT, -1, "Un clic|mostra l’indizio di quell’animale\nUn altro clic|ti porta vicino a lui\nA colori|sono quelli già trovati");
+        aiuto_item(K_PHOTO, -1, "Foto salva il paesaggio che vedi. La trovi in I miei lavori, e puoi usarla in Disegno, Fumetti e Cartoni.");
+        aiuto_key("Clic", "su un animale: apre la scheda");
+        aiuto_key("Trascina", "sposta il paesaggio");
+        aiuto_key("Rotella", "sposta il paesaggio");
+        aiuto_key("Frecce", "sinistra e destra: spostano il paesaggio");
+        aiuto_key("F", "scatta una foto");
     } else if (mode == CARD) {
         aiuto_say("Questa è la scheda dell’animale, con tre cose da sapere.");
-        aiuto_item(K_FACT, -1, "Con questi pulsanti leggi le altre curiosità. Funzionano anche i tasti 1, 2 e 3.");
+        aiuto_area(434, 168, 168, 52, "Con questi pulsanti leggi le altre curiosità.");
         aiuto_area(20, 360, 380, 108, "Qui vedi quanto è grande, vicino a un bambino o a una mano.");
-        aiuto_item(K_INDIETRO, -1, "Indietro torna a cercare gli altri animali.");
+        aiuto_item(K_PHOTO, -1, "Foto ritaglia l’animale e lo salva in I miei lavori: poi puoi metterlo in Disegno, Fumetti e Cartoni.");
+        aiuto_key("1 - 3", "leggono le tre curiosità");
+        aiuto_key("Invio", fact < NFACT - 1 ? "legge la prossima curiosità" : "torna indietro");
+        aiuto_key("F", "scatta una foto all’animale");
     } else if (mode == GAMES) {
         aiuto_say("Scegli un livello e un gioco. Ogni partita ha 8 domande.");
-        aiuto_item(K_LEVEL, -1, "I livelli sono tutti aperti. Le domande cambiano: con Esperto servono le parole della scienza.");
+        aiuto_item(K_LEVEL, -1, "I livelli sono tutti aperti. Con Esperto servono le parole della scienza.");
         aiuto_item(K_GAME, -1, "Clicca un gioco per cominciare. Se una partita è rimasta a metà, continua da lì.");
-        aiuto_area(22, 122 + 126, 244, 38, "Le stelle si vincono livello per livello. Per averne tre rispondi bene a tutte le domande al primo colpo.");
+        aiuto_area(22, 122 + 126, 244, 38, "Ogni livello ha le sue stelle. Per averne tre rispondi bene a tutte le domande al primo colpo.");
+        aiuto_key("Clic", "sceglie il livello o apre un gioco");
+        aiuto_key("Frecce", "scelgono un livello o un gioco");
+        aiuto_key("Invio", "apre quello scelto");
     } else if (mode == QUIZ) {
+        aiuto_first(GAME[game].file);
         aiuto_say(HOW[game][keep.level]);
-        aiuto_item(K_OPT, -1, "Clicca la risposta, o premi il suo numero: 1, 2, 3 o 4. Se sbagli puoi riprovare.");
-        aiuto_item(K_NEXT, -1, "Leggi la spiegazione in alto, poi vai avanti. Puoi anche premere Invio.");
+        aiuto_item(K_OPT, -1, "Clicca la risposta. Se sbagli puoi riprovare.");
+        aiuto_item(K_NEXT, -1, "Leggi la spiegazione in alto, poi vai avanti.");
         aiuto_area(594, 16, 186, 32, "Un pallino per ogni domanda. Se esci, la partita ti aspetta.");
+        aiuto_key(q->n == 3 ? "1 - 3" : "1 - 4", "scelgono la risposta, in ordine");
+        aiuto_key("Frecce", "passano da una risposta all’altra");
+        aiuto_key("Invio", "conferma, o va avanti");
+        aiuto_key("Esc", "torna ai giochi");
     } else {
-        aiuto_say("Tre stelle: tutte giuste al primo colpo. Due stelle: almeno 6. Una stella: almeno 3.");
+        aiuto_say("Tre stelle|tutte giuste al primo colpo\nDue stelle|almeno 6\nUna stella|almeno 3");
         aiuto_item(K_HARDER, -1, "Hai fatto tutto giusto: prova il livello dopo.");
         aiuto_item(K_AGAIN, -1, "Un’altra partita, con domande diverse.");
         aiuto_item(K_OTHER, -1, "Torna ai giochi, dove puoi cambiare anche livello.");
+        aiuto_key("Invio", harder() ? "prova il livello dopo" : "gioca ancora");
+        aiuto_key("Frecce", "scelgono un pulsante");
     }
 }
 
@@ -1051,7 +1132,8 @@ static int check(void)                          /* every text must fit, every qu
         const Animal *a = &A[i];
         if (width(f28, a->name) > 326) BAD("name %s", a->name);
         if (lines(f16, a->size, 136) > 3) BAD("size %s", a->size);
-        if (lines(f16, "Cerca: ", 400) != 1 || width(f16, a->clue) + 60 > 800) BAD("clue %s", a->clue);
+        char c[200]; snprintf(c, sizeof c, "Cerca: %s", a->clue);
+        if (lines(f16, c, 318) > 2) BAD("clue %s", a->clue);
         for (int k = 0; k < NFACT; k++) if (lines(f20, a->fact[k][0], 324) > 1 || lines(f18, a->fact[k][1], 324) > 4) BAD("fact %s", a->fact[k][1]);
         if (a->x - a->range < 40 || a->x + a->range > LAND - 40) BAD("place %s", a->name);
         if ((a->food != 0) != (*a->eat != 0)) BAD("food %s", a->name);
@@ -1101,7 +1183,7 @@ static void load_pictures(void)
 int main(void)
 {
     kit_start("Animali");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     f24 = font("Rubik-Bold", 24); f13 = font("Rubik-Medium", 13);
@@ -1127,6 +1209,7 @@ int main(void)
                 int h = at(mouse_x, mouse_y);
                 if (h != hover) { hover = h; again = 1; }
                 break; }
+            case SDL_MOUSEWHEEL: if (mode == EXPLORE && photo < 0 && !drag) { look_at(cam_to - 120 * (ev.wheel.y + ev.wheel.x)); again = 1; } break;
             case SDL_MOUSEBUTTONUP:
                 if (ev.button.button != SDL_BUTTON_LEFT || !drag) break;
                 drag = 0;

@@ -1,6 +1,7 @@
-/* Corpo umano: a child seen in five layers (skin, muscles, bones, organs, blood) with 48 parts to click, 8 close-ups with numbered points,
+/* Corpo umano: a child seen in five layers (skin, muscles, bones, organs, blood) with 48 parts to click, 10 close-ups with numbered points,
    and two puzzles: the skeleton and the organs. Every picture is ready made; for each layer a second, grey picture (corpo_h*) says which part is where. */
 #include "kit.h"
+#include <stddef.h>
 #include "suoni.h"
 #include "premi.h"
 #include "art/corpo_dati.h"
@@ -11,7 +12,7 @@
 
 enum { BODY, NEAR, MENU, GAME, END };
 enum { SCHELETRO, ORGANI, NGAME };
-enum { K_BACK, K_LAYER, K_FACT, K_ZOOM, K_POINT, K_OTHER, K_SOUND, K_GAMES, K_GAME, K_AGAIN, K_PIECE };
+enum { K_BACK, K_LAYER, K_FACT, K_ZOOM, K_POINT, K_OTHER, K_SOUND, K_LENS, K_GAMES, K_GAME, K_AGAIN, K_PIECE };
 enum { GOOD = 0x4cc06a, BAD = 0xff7a8c, DEEP = 0x461a66 };
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 
@@ -20,7 +21,7 @@ static const char *GHELP[NGAME] = {"Trascina ogni osso al suo posto", "Trascina 
 static const SDL_Color YELLOW = {255, 212, 92, 255}, PINK = {255, 170, 182, 255};
 static const SDL_Rect NEAR_AT = {14, 66, 472, 404}, HEAD = {560, 0, 240, 60}, TRAY = {456, 66, 330, 246};
 
-static SDL_Surface *sky, *plain, *layer_pic[NLAYER], *hit[NLAYER], *near_pic, *beat_pic[3], *base, *piece_pic[2][NPIECE][2], *board[2], *home[2], *back[2], *icon[NGAME], *star[2], *star_s[2];
+static SDL_Surface *sky, *plain, *layer_pic[NLAYER], *hit[NLAYER], *near_pic, *lens[NZOOM], *beat_pic[3], *base, *piece_pic[2][NPIECE][2], *board[2], *home[2], *back[2], *icon[NGAME], *star[2], *star_s[2];
 static int mode, hover = -1, nitems, layer, part = -1, over = -1, fact, zoom, point;
 static Item items[40];
 static SDL_Rect area[NPART];                    /* the part is somewhere inside, on the layer it belongs to */
@@ -34,7 +35,7 @@ static int game, slots[NPIECE], left_n, drag = -1, drag_slot, mx, my, tries[NPIE
 static Uint32 msec;
 static SDL_Rect old_r;
 /* kept between uses */
-static struct { char mark[8]; Uint8 seen[NPART], near[NZOOM], stars[NGAME]; Uint32 points[NGAME]; } keep = {.mark = "CORPO_1"};
+static struct { char mark[8]; Uint8 seen[NPART], near[8], stars[NGAME]; Uint32 points[NGAME]; Uint8 near2[NZOOM - 8]; } keep = {.mark = "CORPO_1"};
 static int trace, times;
 static Uint32 d_n, d_sum, d_max;
 
@@ -83,6 +84,7 @@ static void thousands(char *s, size_t n, unsigned v) { if (v > 999) snprintf(s, 
 static void clock_text(char *s, size_t n) { snprintf(s, n, "%u:%02u", msec / 60000, msec / 1000 % 60); }
 
 /* ---------------------------------------------------------------- saving */
+static Uint8 *near_of(int z) { return z < 8 ? &keep.near[z] : &keep.near2[z - 8]; }        /* the last two came later: at the end, so that older files still open */
 static void load_keep(void)
 {
     char p[700];
@@ -91,9 +93,11 @@ static void load_keep(void)
     FILE *f = fopen(p, "rb");
     if (!f) return;
     typeof(keep) k;
-    if (fread(&k, sizeof k, 1, f) == 1 && !memcmp(k.mark, keep.mark, 8)) {
+    memset(&k, 0, sizeof k);
+    if (fread(&k, 1, sizeof k, f) >= offsetof(typeof(keep), near2) && !memcmp(k.mark, keep.mark, 8)) {
         for (int i = 0; i < NPART; i++) k.seen[i] &= (1 << NFACT) - 1;
-        for (int i = 0; i < NZOOM; i++) k.near[i] &= (Uint8)((1 << ZOOM[i].n) - 1);
+        for (int i = 0; i < 8; i++) k.near[i] &= (Uint8)((1 << ZOOM[i].n) - 1);
+        for (int i = 8; i < NZOOM; i++) k.near2[i - 8] &= (Uint8)((1 << ZOOM[i].n) - 1);
         for (int i = 0; i < NGAME; i++) k.stars[i] = SDL_min(3, k.stars[i]);
         keep = k;
     }
@@ -111,8 +115,9 @@ static void store_keep(void)
     if (!ok || rename(t, p)) { fprintf(stderr, "saving %s failed\n", p); unlink(t); }
 }
 static int bits(int v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
-static int seen_count(void) { int n = 0; for (int i = 0; i < NPART; i++) n += bits(keep.seen[i]); for (int i = 0; i < NZOOM; i++) n += bits(keep.near[i]); return n; }
-static int fact_count(void) { int n = NPART * NFACT; for (int i = 0; i < NZOOM; i++) n += ZOOM[i].n; return n; }
+static int seen_count(void) { int n = 0; for (int i = 0; i < NPART; i++) n += bits(keep.seen[i]); for (int i = 0; i < BLOOD; i++) n += bits(*near_of(i)); return n; }
+static int fact_count(void) { int n = NPART * NFACT; for (int i = 0; i < BLOOD; i++) n += ZOOM[i].n; return n; }
+#define CELL (NPART - 4)                         /* the parts seen in the drop of blood: red cells, white cells, platelets, plasma */
 static void see(Uint8 *v, int k)
 {
     static int looked;
@@ -204,6 +209,21 @@ static void number(int x, int y, int r, int n, int on, int seen, int kind)
     text(f18, s, x, y - TTF_FontHeight(f18) / 2, DARK, 1, 0);
     add(kind, n, (SDL_Rect){x - r - 4, y - r - 4, 2 * r + 8, 2 * r + 8});
 }
+/* the round picture under the layers: a look inside, of the chosen part or else of the layer */
+static int lens_of(void)
+{
+    static const Uint8 LENS[NLAYER] = {6, 8, 5, 0, BLOOD};
+    return part >= 0 && PART[part].zoom >= 0 ? PART[part].zoom : LENS[layer];
+}
+static void draw_lens(void)
+{
+    int x = 95, y = 402;
+    if (is_hover()) { disc(scr, x, y, 64, 0xffffff); disc(scr, x, y, 60, NIGHT); }
+    put(lens[lens_of()], scr, x - 58, y - 58);
+    rbox(x - 52, y + 40, 104, 28, 14, 0xffffff);
+    text(f16, "Da vicino", x, y + 54 - TTF_FontHeight(f16) / 2, DARK, 1, 0);
+    add(K_LENS, 0, (SDL_Rect){x - 58, y - 58, 116, 126});
+}
 static void draw_body(void)
 {
     char s[80];
@@ -214,6 +234,7 @@ static void draw_body(void)
     snprintf(s, sizeof s, "Scoperte: %d di %d", seen_count(), fact_count());
     header("Corpo umano", s, 1);
     for (int i = 0; i < NLAYER; i++) pill(20, 76 + i * 54, 150, 44, LAYER[i].name, K_LAYER, i, i == layer ? SUN : PLUM, i == layer ? DARK : WHITE);
+    draw_lens();
     rbox(500, 66, 280, 334, 22, PLUM);
     if (part < 0) {
         int n = 0;
@@ -247,22 +268,35 @@ static void draw_body(void)
 }
 static void near_points(void)
 {
-    for (int i = 0; i < ZOOM[zoom].n; i++) number(NEAR_AT.x + ZOOM[zoom].pt[i].x, NEAR_AT.y + ZOOM[zoom].pt[i].y, 16, i, i == point, keep.near[zoom] >> i & 1, K_POINT);
+    for (int i = 0; i < ZOOM[zoom].n; i++) number(NEAR_AT.x + ZOOM[zoom].pt[i].x, NEAR_AT.y + ZOOM[zoom].pt[i].y, 16, i, i == point, zoom == BLOOD ? keep.seen[CELL + i] != 0 : *near_of(zoom) >> i & 1, K_POINT);
 }
 static void draw_near(void)
 {
     char s[60];
     const Zoom *z = &ZOOM[zoom];
     put(sky, scr, 0, 0);
-    snprintf(s, sizeof s, "Scoperte: %d di %d", bits(keep.near[zoom]), z->n);
+    int found = bits(*near_of(zoom)), all = z->n;
+    if (zoom == BLOOD) { found = 0; all = 4 * NFACT; for (int i = 0; i < 4; i++) found += bits(keep.seen[CELL + i]); }
+    snprintf(s, sizeof s, "Scoperte: %d di %d", found, all);
     header("Da vicino", s, 0);
     put(beating && beat_frame ? beat_pic[beat_frame - 1] : near_pic, scr, NEAR_AT.x, NEAR_AT.y);
     near_points();
     rbox(500, 66, 286, 340, 22, PLUM);
-    text(f28, z->name, 520, 80, YELLOW, 0, 250);
+    int wide;
+    TTF_SizeUTF8(f28, z->name, &wide, NULL);
+    text(wide > 250 ? f20 : f28, z->name, 520, wide > 250 ? 86 : 80, YELLOW, 0, 254);
     text(f15, z->what, 520, 118, LILAC, 0, 250);
-    int y = para(f18, z->pt[point].title, 520, 166, 250, 24, WHITE, 0);
-    para(f16, z->pt[point].txt, 520, y + 8, 250, 23, WHITE, 0);
+    if (zoom == BLOOD) {                        /* the cells keep their three facts */
+        const Part *p = &PART[part];
+        text(f20, p->name, 520, 154, WHITE, 0, 250);
+        text(f15, p->what, 520, 180, LILAC, 0, 250);
+        for (int k = 0; k < NFACT; k++) number(538 + k * 48, 226, 17, k, k == fact, keep.seen[part] >> k & 1, K_FACT);
+        int y = para(f18, p->fact[fact][0], 520, 258, 250, 24, WHITE, 0);
+        para(f16, p->fact[fact][1], 520, y + 6, 250, 23, WHITE, 0);
+    } else {
+        int y = para(f18, z->pt[point].title, 520, 166, 250, 24, WHITE, 0);
+        para(f16, z->pt[point].txt, 520, y + 8, 250, 23, WHITE, 0);
+    }
     if (zoom == 0) { pill(500, 418, 164, 48, beating ? "Ferma" : "Senti il battito", K_SOUND, 0, SUN, DARK); pill(676, 418, 110, 48, "Un altro", K_OTHER, 0, 0xffffff, DARK); }
     else pill(500, 418, 286, 48, "Guarda un’altra parte", K_OTHER, 0, SUN, DARK);
 }
@@ -423,6 +457,11 @@ static int at(int x, int y)
     return -1;
 }
 static void open_part(int p) { part = p; over = -1; fact = 0; see(&keep.seen[p], 0); }
+static void open_point(int i)
+{
+    point = i;
+    if (zoom == BLOOD) { part = CELL + i; fact = 0; see(&keep.seen[part], 0); } else see(near_of(zoom), i);
+}
 static void open_near(int z)
 {
     char s[24];
@@ -433,18 +472,20 @@ static void open_near(int z)
     near_pic = SDL_ConvertSurface(p, scr->format, 0); SDL_FreeSurface(p);
     if (!near_pic) exit(1);
     SDL_SetSurfaceBlendMode(near_pic, SDL_BLENDMODE_NONE);
-    zoom = z; point = 0; mode = NEAR; hover = -1; toast_end = 0;
-    see(&keep.near[z], 0);
+    int first = z == BLOOD && part >= CELL ? part - CELL : 0;
+    zoom = z; mode = NEAR; hover = -1; toast_end = 0;
+    open_point(first);
 }
 /* returns 0 to leave the app */
 static int press(int kind, int arg)
 {
     switch (kind) {
-    case K_BACK: if (mode == BODY) return 0; toast_end = 0; hover = over = -1; if (mode == NEAR) beat_on(0); mode = mode == GAME || mode == END ? MENU : BODY; drag = -1; break;
+    case K_BACK: if (mode == BODY) return 0; toast_end = 0; hover = over = -1; if (mode == NEAR) { beat_on(0); if (part >= CELL) layer = NLAYER - 1; } mode = mode == GAME || mode == END ? MENU : BODY; drag = -1; break;
     case K_LAYER: layer = arg; part = over = -1; break;
     case K_FACT: fact = arg; see(&keep.seen[part], arg); break;
     case K_ZOOM: open_near(arg); break;
-    case K_POINT: point = arg; see(&keep.near[zoom], arg); break;
+    case K_POINT: open_point(arg); break;
+    case K_LENS: open_near(lens_of()); break;
     case K_OTHER: open_near((zoom + 1) % NZOOM); break;
     case K_SOUND: beat_on(!beating); break;
     case K_GAMES: mode = MENU; hover = over = -1; toast_end = 0; break;
@@ -510,23 +551,39 @@ static SDL_Surface *solid(const char *n)        /* a picture without transparenc
 static void help_tips(void)
 {
     if (mode == BODY) {
-        aiuto_say("Com’è fatto il corpo umano, dalla pelle fino alle ossa.");
-        aiuto_item(K_LAYER, -1, "Scegli che cosa vedere: la pelle, i muscoli, le ossa, gli organi o il sangue.");
+        aiuto_example("esempio_corpo1 esempio_corpo2", "Guarda com’è fatto il corpo umano, uno strato alla volta, e poi da vicino.");
+        aiuto_item(K_LAYER, -1, "Pelle|quello che vedi allo specchio\nMuscoli|ti fanno muovere\nOssa|tengono su il corpo\nOrgani|cuore, polmoni e gli altri\nSangue|i tubi in cui viaggia");
         aiuto_area(180, 64, 300, 408, "Clicca una parte del corpo per scoprire a che cosa serve.");
-        aiuto_item(K_FACT, -1, "Ogni parte ha tre scoperte da leggere.");
-        aiuto_item(K_ZOOM, -1, "Guarda questa parte da vicino.");
-        aiuto_item(K_GAMES, -1, "Qui ci sono i giochi.");
+        aiuto_item(K_FACT, -1, "Ogni parte ha tre scoperte: clicca 1, 2 e 3 per leggerle.");
+        aiuto_item(K_LENS, -1, "Clicca il cerchio per guardare dentro, da vicino.");
+        aiuto_item(K_GAMES, -1, "Qui ci sono due giochi: rimonta lo scheletro e rimetti gli organi.");
+        aiuto_key("Clic", "apre la parte o il pulsante");
+        aiuto_key("Su e giù", "cambiano lo strato");
+        aiuto_key("Destra, sinistra", "passano a un’altra parte");
+        aiuto_key("1 - 3", "aprono una scoperta");
+        aiuto_key("Invio", "apre la scoperta dopo");
     } else if (mode == NEAR) {
-        aiuto_say("Un organo visto da vicino, com’è fatto dentro.");
+        aiuto_say("Una parte del corpo vista da vicino: ecco com’è fatta dentro.");
         aiuto_item(K_POINT, -1, "Clicca i numeri per sapere a che cosa serve ogni pezzo.");
+        aiuto_item(K_FACT, -1, "Ognuno ha tre scoperte da leggere.");
         aiuto_item(K_SOUND, -1, "Fai battere il cuore e ascoltalo.");
         aiuto_item(K_OTHER, -1, "Passa a un’altra parte.");
-    } else if (mode == MENU) { aiuto_say("Due giochi: ricomponi lo scheletro o rimetti gli organi al loro posto."); aiuto_item(K_GAME, -1, "Clicca un gioco. Le stelle sono il tuo risultato migliore."); }
-    else if (mode == GAME) {
-        aiuto_item(K_PIECE, -1, "Tieni premuto su un pezzo e trascinalo sul corpo.");
-        aiuto_say("Se il posto è giusto il pezzo resta lì. Dopo due errori ti faccio vedere dove va.");
+        aiuto_key("Clic", "apre un numero");
+        aiuto_key(ZOOM[zoom].n == 4 ? "1 - 4" : ZOOM[zoom].n == 5 ? "1 - 5" : "1 - 6", "aprono un numero");
+        aiuto_key("Destra, sinistra", "numero dopo o prima");
+        aiuto_key("Invio", "numero dopo");
+    } else if (mode == MENU) {
+        aiuto_say("Due giochi: rimonta lo scheletro o rimetti gli organi al loro posto.");
+        aiuto_item(K_GAME, -1, "Clicca un gioco. Le stelle sono il tuo risultato migliore.");
+        aiuto_key("Clic", "sceglie un gioco");
+    } else if (mode == GAME) {
+        aiuto_first("gioco");
+        aiuto_say("Rimetti ogni pezzo al suo posto nel corpo.");
+        aiuto_item(K_PIECE, -1, "Tieni premuto su un pezzo, trascinalo sul corpo e lascialo.");
+        aiuto_say("Posto giusto|il pezzo resta lì\nPosto sbagliato|torna indietro\nDopo due errori|ti faccio vedere dove va");
         aiuto_area(456, 324, 330, 142, "Qui leggi che cosa hai messo e a che cosa serve.");
-    } else aiuto_say("Più sei veloce e meno sbagli, più punti fai.");
+        aiuto_key("Trascina", "sposta un pezzo sul corpo");
+    } else { aiuto_say("Più sei veloce e meno sbagli, più punti fai."); aiuto_key("Invio", "gioca ancora"); }
 }
 
 int main(void)
@@ -545,6 +602,7 @@ int main(void)
         measure(i);
     }
     for (int i = 0; i < 3; i++) { snprintf(s, sizeof s, "corpo_zb%d", i); beat_pic[i] = solid(s); }
+    for (int i = 0; i < NZOOM; i++) { snprintf(s, sizeof s, "corpo_v%d", i); lens[i] = pic(s); }
     for (int g = 0; g < 2; g++) {
         snprintf(s, sizeof s, "corpo_b%d", g); board[g] = solid(s);
         snprintf(s, sizeof s, "corpo_g%d", g); icon[g] = pic(s);

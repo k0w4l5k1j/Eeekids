@@ -1,8 +1,9 @@
 /* Cartoni animati: small films, drawn one sheet at a time or made by moving a character.
    A sheet is a see-through layer (colours already times alpha) on a background that all sheets share.
    A film is saved as an animated PNG: browsers and phones play it, everything else shows its cover.
-   The sheets themselves are kept at the end of the file (mark EEEFILM1). */
+   The sheets themselves are kept at the end of the file (mark EEEFILM1); cartoni-gif.c reads them too, so change the two together. */
 #include "kit.h"
+#include "comune.h"
 #include "premi.h"
 
 #define CX 120
@@ -23,14 +24,13 @@ enum { PENNELLO, PASTELLO, GOMMA, SECCHIELLO, LINEA, FORME, SPOSTA, PERSONAGGI, 
 enum { B_ESCI, B_ANNULLA, B_RIFAI, B_NUOVO, B_APRI, B_SALVA, B_INDIETRO, B_PRIMA, B_DOPO, NBTN };
 enum { I_COPIA, I_VUOTO, I_CESTINO, I_VELINA0, I_VELINA1, I_GIRA, I_PLAY, I_PAUSA, I_REC, I_STOP, NICON };
 enum { DRAW, PICK_SHAPE, PICK_HERO, WRITE, BACK, OPEN, CINEMA };
-enum { K_NONE, K_BTN, K_TOOL, K_SIZE, K_COLOR, K_SHAPE, K_HERO, K_TAB, K_STYLE, K_PUT, K_BACK, K_WORK, K_FRAME, K_ACT, K_REC, K_FLIP, K_PLAY, K_SPEED, K_PAUSE, K_DEMO };
+enum { K_NONE, K_BTN, K_TOOL, K_SIZE, K_COLOR, K_SHAPE, K_HERO, K_TAB, K_STYLE, K_PUT, K_BACK, K_WORK, K_FRAME, K_ACT, K_REC, K_FLIP, K_PLAY, K_SPEED, K_PAUSE, K_DEMO, K_MINE, K_OWN };
 
 typedef struct { SDL_Rect r; int kind, arg; } Item;
 
 static const char *TOOL[NTOOL] = {"t_pennello", "t_pastello", "t_gomma", "t_secchiello", "t_linea", "t_forme", "cartoni_t_sposta", "cartoni_t_personaggi", "cartoni_t_scritta", "cartoni_t_sfondo"};
 static const char *TNAME[NTOOL] = {"Pennello", "Pastello", "Gomma", "Secchiello", "Linea", "Forme", "Sposta", "Personaggi", "Scritte", "Sfondo"};
 static const char *BTN[NBTN] = {"b_esci", "b_annulla", "b_rifai", "b_nuovo", "b_apri", "b_salva", "b_indietro", "b_prima", "b_dopo"};
-static const char *BHINT[NBTN] = {"Chiudi", "Annulla", "Rifai", "Nuovo film", "I tuoi film", "Salva adesso", "", "", ""};
 static const char *ICON[NICON] = {"i_copia", "i_vuoto", "i_cestino", "i_velina0", "i_velina1", "i_gira", "i_play", "i_pausa", "i_rec", "i_stop"};
 static const char *AHINT[4] = {"Foglio uguale", "Foglio vuoto", "Togli il foglio", "Foglio di prima"};
 static const char *SHAPE[5] = {"rett", "ovale", "triangolo", "stella", "cuore"};
@@ -53,14 +53,14 @@ static const char *SPEED[3] = {"Lento", "Normale", "Veloce"};
 
 /* ---------------------------------------------------------------- the film */
 typedef struct { int refs, tback, pback; SDL_Surface *s, *thumb; Uint8 *png; size_t plen; } Frame;     /* a finished sheet never changes */
-typedef struct { Frame *f[MAXF]; int n, cur, back; } Film;
+typedef struct { Frame *f[MAXF], *own; int n, cur, back; } Film;        /* own: the picture behind, when it is a work of the child; back is then NBACK or more, another number for each */
 static Film F, hist[HIST];                      /* the film now, and its earlier versions */
 static int low, now, high, nsheets;
 static SDL_Surface *paper, *under, *backs, *view;       /* the sheet being changed, the sheet before the change, the background, sheet + background */
 
 typedef struct { SDL_Surface *lev[4]; } Pic;    /* a picture in full size, 1/2, 1/4 and 1/8 */
 /* the thing that can still be moved: a character, a stamp, some words, or a cut out piece */
-static struct { int on, poses, pose, flip, side, w, h; double x, y, k, turn; Pic p[MAXPOSE]; } it;
+static struct Thing { int on, poses, pose, flip, side, w, h; double x, y, k, turn; Pic p[MAXPOSE]; } it;
 
 static SDL_Surface *tools[NTOOL], *shapes[5][2], *btn[NBTN][2], *icon[NICON], *tile, *tile_h, *tile_on, *card, *card_f, *bg_plain, *minis[NBACK], *heroes[NHERO], *thumbs[PER], *sign;
 static TTF_Font *f44;
@@ -73,9 +73,9 @@ static enum { D_NONE, D_PAINT, D_STRETCH, D_BOX, D_MOVE, D_TURN, D_REC } drag_is
 static Uint32 color = 0x1d1d2b, changed_at, next_at;
 static double lx, ly, sx, sy, ox, oy;
 static SDL_Rect last, dirty;
-static int edited, saved = 1, saved_moving;     /* saved_moving: the file on disk can also be played by a browser */
+static int edited, saved = 1, drafted, thrown;  /* saved: in "I miei lavori"; drafted: in the hidden draft; thrown: the child said "Non salvare" but can still come back */
 static char name[256], words[64];
-static int balloon, times;
+static int balloon, times, only_play;
 
 static Uint32 *row(SDL_Surface *s, int y) { return (Uint32 *)((Uint8 *)s->pixels + y * s->pitch); }
 static SDL_Rect clip(SDL_Rect r)
@@ -130,10 +130,10 @@ static Frame *frame_of(SDL_Surface *s)          /* a new sheet with this drawing
     return f;
 }
 static void put_frame(int i, Frame *f) { if (i < F.n) drop(F.f[i]); else F.n = i + 1; F.f[i] = f; }
-static void take(Film *to, const Film *from) { *to = *from; for (int i = 0; i < to->n; i++) to->f[i]->refs++; }
-static void give_up(Film *a) { for (int i = 0; i < a->n; i++) drop(a->f[i]); a->n = 0; }
+static void take(Film *to, const Film *from) { *to = *from; if (to->own) to->own->refs++; for (int i = 0; i < to->n; i++) to->f[i]->refs++; }
+static void give_up(Film *a) { for (int i = 0; i < a->n; i++) drop(a->f[i]); a->n = 0; drop(a->own); a->own = NULL; }
 
-static void changed(void) { edited = 1; saved = 0; saved_moving = 0; changed_at = SDL_GetTicks(); }
+static void changed(void) { edited = 1; saved = 0; drafted = 0; changed_at = SDL_GetTicks(); }
 static void push(void)                          /* after every finished change of the film */
 {
     while (high > now) give_up(&hist[high-- % HIST]);
@@ -148,10 +148,20 @@ static void remember(void) { put_frame(F.cur, frame_of(paper)); push(); }
 static void load_back(int b)
 {
     char s[60];
-    snprintf(s, sizeof s, "cartoni_f_%s", BACKS[b]);
     if (backs) SDL_FreeSurface(backs);
-    backs = pic(s);
+    if (b >= NBACK) { backs = layer(CW, CH); copy(F.own->s, backs); }
+    else {
+        snprintf(s, sizeof s, "cartoni_f_%s", BACKS[b]);
+        backs = pic(s);
+        drop(F.own); F.own = NULL;
+    }
     F.back = b;
+}
+static void own_back(Frame *f)                  /* a picture of the child as background; the sheet f is ours from now on */
+{
+    static int id = NBACK;
+    drop(F.own); F.own = f;
+    load_back(id++);
 }
 static void go(int i)                           /* shows another sheet */
 {
@@ -179,7 +189,7 @@ static void blank(int b)
     low = now = high = 0;
     take(&hist[0], &F);
     go(0);
-    *name = 0; edited = 0; saved = 1; saved_moving = 0; started = 1;
+    *name = 0; edited = 0; saved = 1; thrown = 0; started = 1;
 }
 
 /* background + sheet, w pixels from x of line y */
@@ -310,12 +320,12 @@ static int unpack_runs(const Uint8 *d, size_t len, size_t *at, Uint32 *p, const 
 }
 typedef struct { Uint32 version, w, h, n, cur, back, fps, len; } Head;
 
-static int save(void)                           /* returns 0 when it could not be saved */
+static int is_empty(void) { if (F.n > 1) return 0; for (int k = 0; F.n && k < NPIX; k++) if (((Uint32 *)F.f[0]->s->pixels)[k]) return 0; return 1; }
+
+static int write_film(const char *to)           /* into workdir; returns 0 when it could not be saved */
 {
     Buf b = {0};
     Uint32 t = SDL_GetTicks();
-    if (saved || !edited) return 1;
-    if (!*name) free_name(name, sizeof name, "Cartone", "png");
     int all = F.n > 1, first = 0;
     for (int i = 0; i < F.n; i++) if (!F.f[i]->png || F.f[i]->pback != F.back) all = 0;
     for (int i = 0; i < F.n && !first; i++) for (int k = 0; k < NPIX; k += 7) if (((Uint32 *)F.f[i]->s->pixels)[k]) { first = i + 1; break; }     /* the cover is the first sheet with something on it */
@@ -353,14 +363,15 @@ static int save(void)                           /* returns 0 when it could not b
     SDL_free(cover);
     size_t start = b.n;
     for (int i = 0; i < F.n; i++) pack_runs(&b, F.f[i]->s->pixels, i ? F.f[i - 1]->s->pixels : NULL);
-    Head h = {1, CW, CH, (Uint32)F.n, (Uint32)F.cur, (Uint32)F.back, (Uint32)fps, (Uint32)(b.n - start)};
+    if (F.own) pack_runs(&b, F.own->s->pixels, NULL);
+    Head h = {1, CW, CH, (Uint32)F.n, (Uint32)F.cur, (Uint32)SDL_min(F.back, NBACK), (Uint32)fps, (Uint32)(b.n - start)};
     add_bytes(&b, &h, sizeof h);
     add_bytes(&b, MARK, 8);
 
     char tmp[1024], p[1024];
     mkdir(workdir, 0755);
     snprintf(tmp, sizeof tmp, "%s/.salvo.tmp", workdir);
-    snprintf(p, sizeof p, "%s/%s", workdir, name);
+    snprintf(p, sizeof p, "%s/%s", workdir, to);
     int fd = b.bad ? -1 : open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644), ok = fd >= 0;
     for (size_t at = 0; ok && at < b.n; ) { ssize_t n = write(fd, b.p + at, b.n - at); if (n <= 0) ok = 0; else at += (size_t)n; }
     if (fd >= 0) { ok = !fsync(fd) && ok; ok = !close(fd) && ok; }
@@ -370,19 +381,36 @@ static int save(void)                           /* returns 0 when it could not b
     printf("saved %d sheets, %zu bytes%s, in %u ms\n", F.n, b.n, all ? ", animated" : "", SDL_GetTicks() - t);
     fflush(stdout);
     free(b.p);
-    if (ok) { fatto("cartoni"); saved = 1; saved_moving = 1; for (int i = 0; i < F.n && F.n > 1; i++) if (F.f[i]->pback != F.back) saved_moving = 0; }
+    return ok;
+}
+static int save(void)                           /* into "I miei lavori" */
+{
+    if (saved || !edited) return 1;
+    if (!*name) free_name(name, sizeof name, "Cartone", "png");
+    if (!write_film(name)) return 0;
+    fatto("cartoni"); bozza_via(); saved = 1;
+    return 1;
+}
+static int draft(void)                          /* into the hidden draft, for a power cut or the end of the time */
+{
+    const char *n = *name ? name : "-nuovo.png";
+    if (saved || !edited || drafted || is_empty()) return 1;
+    bozza_dentro();
+    int ok = write_film(n);
+    bozza_fuori();
+    if (ok) { bozza_pulisci(n); drafted = 1; }
     return ok;
 }
 static int is_film(const char *n) { return is_picture(n) && work_data(n, NULL, 0, MARK); }
 
-static void open_work(const char *n)
+static int open_work(const char *n)
 {
     char p[1024];
     Head h;
     Film g = {.n = 0};
     size_t at = 0;
     snprintf(p, sizeof p, "%s/%s", workdir, n);
-    int ok = work_data(n, &h, sizeof h, MARK) && h.version == 1 && h.w == CW && h.h == CH && h.n >= 1 && h.n <= MAXF && h.back < NBACK && h.len < 100u << 20;
+    int ok = work_data(n, &h, sizeof h, MARK) && h.version == 1 && h.w == CW && h.h == CH && h.n >= 1 && h.n <= MAXF && h.back <= NBACK && h.len < 100u << 20;
     FILE *f = ok ? fopen(p, "rb") : NULL;
     Uint8 *d = f ? malloc(h.len + 1) : NULL;
     ok = d && !fseek(f, -8 - (long)sizeof h - (long)h.len, SEEK_END) && fread(d, 1, h.len, f) == h.len;
@@ -391,18 +419,21 @@ static void open_work(const char *n)
         g.f[i] = frame_of(NULL); g.n = (int)i + 1;
         ok = unpack_runs(d, h.len, &at, g.f[i]->s->pixels, i ? g.f[i - 1]->s->pixels : NULL);
     }
+    if (ok && h.back == NBACK) { g.own = frame_of(NULL); ok = unpack_runs(d, h.len, &at, g.own->s->pixels, NULL); }
     free(d);
-    if (!ok) { give_up(&g); say("Non riesco ad aprire questo film"); return; }
-    blank((int)h.back);
+    if (!ok) { give_up(&g); say("Non riesco ad aprire questo film"); return 0; }
+    blank(h.back < NBACK ? (int)h.back : 0);
     give_up(&F); give_up(&hist[0]);
-    g.back = (int)h.back;
+    Frame *own = g.own;
+    g.own = NULL; g.back = (int)h.back;
     F = g;
+    if (own) own_back(own);
     fps = SDL_clamp((int)h.fps, 0, 2);
     take(&hist[0], &F);
     go(SDL_clamp((int)h.cur, 0, F.n - 1));
     snprintf(name, sizeof name, "%s", n);
-    saved_moving = 1;
     mode = DRAW; toast_end = 0;
+    return 1;
 }
 
 /* ---------------------------------------------------------------- drawing on the sheet */
@@ -619,6 +650,73 @@ static void bring(int h)                        /* a character or stamp comes on
     it.x = CW / 2; it.y = CH * .6; it.on = 1;
     copy(paper, under);
 }
+/* the white paper around a drawing becomes see-through; what is white inside stays */
+static void lose_paper(SDL_Surface *s)
+{
+    int w = s->w, h = s->h, n = 0, *todo = malloc((size_t)w * h * sizeof *todo);
+    Uint8 *m = calloc((size_t)w, (size_t)h);
+    #define PAPER(c) ((c) >> 24 < 8 || ((c >> 16 & 255) >= 244 && (c >> 8 & 255) >= 244 && (c & 255) >= 244))
+    #define GO(x, y) if (!m[(y) * w + (x)]) { Uint32 c = row(s, y)[x]; if (PAPER(c)) { m[(y) * w + (x)] = 1; todo[n++] = (y) * w + (x); } }
+    if (todo && m) {
+        for (int x = 0; x < w; x++) { GO(x, 0) GO(x, h - 1) }
+        for (int y = 0; y < h; y++) { GO(0, y) GO(w - 1, y) }
+        while (n) { int i = todo[--n], x = i % w, y = i / w; row(s, y)[x] = 0; if (x) GO(x - 1, y) if (x < w - 1) GO(x + 1, y) if (y) GO(x, y - 1) if (y < h - 1) GO(x, y + 1) }
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {       /* the soft edge of the lines: take the white out of it */
+            if (m[y * w + x] || !((x && m[y * w + x - 1] == 1) || (x < w - 1 && m[y * w + x + 1] == 1) || (y && m[(y - 1) * w + x] == 1) || (y < h - 1 && m[(y + 1) * w + x] == 1))) continue;
+            Uint32 c = row(s, y)[x];
+            int p[3] = {(int)(c >> 16 & 255), (int)(c >> 8 & 255), (int)(c & 255)}, a = 255 - SDL_min(p[0], SDL_min(p[1], p[2]));
+            if (c >> 24 < 255) continue;
+            for (int i = 0; i < 3; i++) p[i] = SDL_clamp((p[i] - 255 + a) * 255 / SDL_max(1, a), 0, 255);
+            row(s, y)[x] = (Uint32)a << 24 | (Uint32)p[0] << 16 | (Uint32)p[1] << 8 | (Uint32)p[2];
+        }
+    }
+    free(todo); free(m);
+}
+/* a work of another app comes on the sheet; returns 0 when there is nothing in it */
+static int bring_pic(SDL_Surface *c, int paper_too)     /* c is freed */
+{
+    int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
+    if (!c) return 0;
+    SDL_Surface *b = smaller(c, 800, 600);      /* pictures from elsewhere can be very big */
+    SDL_FreeSurface(c);
+    if (!b) return 0;
+    if (paper_too) lose_paper(b);
+    for (int y = 0; y < b->h; y++) for (int x = 0; x < b->w; x++) if (row(b, y)[x] >> 24 > 8) { x0 = SDL_min(x0, x); x1 = SDL_max(x1, x); y0 = SDL_min(y0, y); y1 = SDL_max(y1, y); }
+    if (x1 < 0) { SDL_FreeSurface(b); return 0; }
+    free_pics();
+    memset(&it, 0, sizeof it);
+    SDL_Surface *s = layer(x1 - x0 + 5, y1 - y0 + 5);
+    for (int y = y0; y <= y1; y++) memcpy(row(s, y - y0 + 2) + 2, row(b, y) + x0, (size_t)(x1 - x0 + 1) * 4);
+    SDL_FreeSurface(b);
+    add_pose(0, s);
+    it.poses = 1; it.k = SDL_min(1, SDL_min(260. / it.w, 170. / it.h)); it.on = 1;
+    it.x = CW / 2; it.y = CH / 2;
+    copy(paper, under);
+    return 1;
+}
+static int bring_work(const char *n) { return bring_pic(prendi_immagine(n), che_lavoro(n) != L_FOTO); }
+/* a work of another app as background: it fills the sheet, its middle stays in sight */
+static Frame *back_of(const char *n)
+{
+    SDL_Surface *c = prendi_immagine(n);
+    if (!c) return NULL;
+    double k = SDL_max((double)CW / c->w, (double)CH / c->h);
+    if (k < .5) { SDL_Surface *b = smaller(c, (int)(c->w * k * 2), (int)(c->h * k * 2)); if (b) { SDL_FreeSurface(c); c = b; k = SDL_max((double)CW / c->w, (double)CH / c->h); } }
+    Frame *f = frame_of(NULL);
+    for (int y = 0; y < c->h; y++) for (int x = 0; x < c->w; x++) { Uint32 *p = row(c, y) + x; *p = mix(0xffffff, *p, *p >> 24); }
+    for (int y = 0; y < CH; y++) {
+        double v = SDL_clamp((y + .5 - CH / 2.) / k + c->h / 2. - .5, 0, c->h - 1.);
+        int b = (int)v, e = SDL_min(b + 1, c->h - 1);
+        for (int x = 0; x < CW; x++) {
+            double u = SDL_clamp((x + .5 - CW / 2.) / k + c->w / 2. - .5, 0, c->w - 1.);
+            int a = (int)u, d = SDL_min(a + 1, c->w - 1);
+            unsigned g = (unsigned)((u - a) * 255);
+            row(f->s, y)[x] = 0xff000000 | mix4(mix4(row(c, b)[a], row(c, b)[d], g), mix4(row(c, e)[a], row(c, e)[d], g), (unsigned)((v - b) * 255));
+        }
+    }
+    SDL_FreeSurface(c);
+    return f;
+}
 /* cuts out the marked pixels (mask = 1) of the sheet, so that they can be moved; returns 0 when there are none */
 static int cut_out(SDL_Rect r)
 {
@@ -653,6 +751,55 @@ static int pick_up(int x, int y)                /* a click with "Sposta": everyt
     }
     return cut_out(ALL);
 }
+
+/* copy and paste: here with all its poses, in the other programs as a picture */
+static struct { struct Thing t; int is; Sint32 stamp[2]; } kept;
+static void keep_it(void)
+{
+    for (int i = 0; i < MAXPOSE; i++) for (int l = 0; l < 4; l++) { SDL_FreeSurface(kept.t.p[i].lev[l]); kept.t.p[i].lev[l] = NULL; }
+    kept.t = it; kept.is = 1;
+    for (int i = 0; i < MAXPOSE; i++) for (int l = 0; l < 4; l++) kept.t.p[i].lev[l] = it.p[i].lev[l] ? SDL_ConvertSurface(it.p[i].lev[l], it.p[i].lev[l]->format, 0) : NULL;
+}
+static int is_kept(void) { Sint32 t[2]; return kept.is && appunti_miei(t, sizeof t, "EEEFILc1") && t[0] == kept.stamp[0] && t[1] == kept.stamp[1]; }
+static int copy_it(void)                        /* the chosen thing, or else the whole sheet without the background */
+{
+    static Sint32 count;
+    SDL_Surface *c = layer(CW, CH);
+    if (!c) return 0;
+    if (it.on) {
+        SDL_Surface *was = paper;
+        keep_it();
+        paper = c; stamp(); paper = was;        /* the thing alone */
+        kept.stamp[0] = (Sint32)getpid(); kept.stamp[1] = ++count;
+    } else memcpy(c->pixels, paper->pixels, (size_t)c->pitch * CH);
+    int any = 0;
+    for (int y = 0; y < CH && !any; y++) for (int x = 0; x < CW; x++) if (row(c, y)[x] >> 24 > 8) { any = 1; break; }
+    colori_pieni(c);
+    c = ritaglia(c, 0);
+    int ok = any && (it.on ? appunti_metti(c, kept.stamp, sizeof kept.stamp, "EEEFILc1") : appunti_metti(c, NULL, 0, NULL));
+    SDL_FreeSurface(c);
+    return ok;
+}
+static void paste_it(double x, double y, int near)
+{
+    if (is_kept()) {
+        free_pics();
+        it = kept.t;
+        for (int i = 0; i < MAXPOSE; i++) for (int l = 0; l < 4; l++) it.p[i].lev[l] = kept.t.p[i].lev[l] ? SDL_ConvertSurface(kept.t.p[i].lev[l], kept.t.p[i].lev[l]->format, 0) : NULL;
+        if (near) { x = it.x + (it.x > CW / 2 ? -34 : 34); y = it.y + (it.y > CH * .7 ? -20 : 20); }
+        it.on = 1;
+        copy(paper, under);
+    } else {
+        SDL_Surface *c = appunti_prendi();
+        if (!c) { say("Prima copia qualcosa con Ctrl + C"); return; }
+        if (!bring_pic(c, 0)) { say("Non riesco a incollare questa immagine"); return; }
+        if (near) { x = it.x; y = it.y; }
+    }
+    it.x = SDL_clamp(x, 10, CW - 10); it.y = SDL_clamp(y, 10, CH - 10);
+    rec = 0; tool = SPOSTA; mode = DRAW;
+    stamp(); remember(); touch(ALL);
+}
+static void take_away(void) { copy(under, paper); it.on = 0; rec = 0; remember(); touch(ALL); }
 
 /* the words as a thing to move, plain or in a balloon */
 static void make_words(void)
@@ -845,9 +992,8 @@ static void title(void)
         small_tile(299, 10, 0); put(icon[I_GIRA], scr, 304, 15); add(K_FLIP, 0, (SDL_Rect){297, 8, 49, 49});
         return;
     }
-    Item *h = hover >= 0 && hover < nitems ? &items[hover] : NULL;
-    snprintf(s, sizeof s, "%s", h && h->kind == K_TOOL ? TNAME[h->arg] : h && h->kind == K_ACT ? AHINT[h->arg] : h && h->kind == K_BTN && *BHINT[h->arg] ? BHINT[h->arg] : *name ? name : "Film nuovo");
-    if ((!h || !(h->kind == K_TOOL || h->kind == K_ACT || h->kind == K_BTN)) && *name && strrchr(s, '.')) *strrchr(s, '.') = 0;
+    snprintf(s, sizeof s, "%s", *name ? name : "Film nuovo");
+    if (*name) nome_corto(s);
     text(f16, s, 200, 22, WHITE, 0, 142);
 }
 
@@ -868,7 +1014,9 @@ static void draw_cards(int open)
     char s[256];
     put(bg_plain, scr, 0, 0);
     if (!open && !started) button(B_ESCI, 20, 10, 1); else button(B_INDIETRO, 20, 10, 1);
-    text(f28, open ? "I tuoi film" : picking_new ? "Scegli dove si gira" : "Scegli lo sfondo", 204, 14, WHITE, 0, 330);
+    if (open || !picking_new) text(f28, open ? "I tuoi film" : "Scegli lo sfondo", 204, 14, WHITE, 0, 330);
+    else text(f20, "Dove si gira?", 204, 20, WHITE, 0, 146);
+    if (!open) pill(picking_new ? 352 : 612, 10, 168, -1, "I miei lavori", 0xffffff, K_OWN, 0);
     if (open && nworks > PER) {
         button(B_PRIMA, 600, 10, page > 0);
         button(B_DOPO, 736, 10, (page + 1) * PER < nworks);
@@ -885,7 +1033,7 @@ static void draw_cards(int open)
         box(scr, (SDL_Rect){x + 8, y + 10, 160, 112}, CREAM);
         if (t) put(t, scr, x + 88 - t->w / 2, y + 66 - t->h / 2);
         snprintf(s, sizeof s, "%s", open ? works[n].name : BNAME[n]);
-        if (open && strrchr(s, '.')) *strrchr(s, '.') = 0;
+        if (open) nome_corto(s);
         text(f18, s, x + 88, y + 136, DARK, 1, 160);
         add(open ? K_WORK : K_BACK, n, (SDL_Rect){x, y, 176, 180});
     }
@@ -950,8 +1098,9 @@ static void panel(void)
             add(K_SHAPE, i, (SDL_Rect){x, y, 88, 88});
         }
     } else if (mode == PICK_HERO) {
-        pill(p.x + 80, p.y + 16, 186, -1, "Si muovono", tab ? PLUM : SUN, K_TAB, 0);
-        pill(p.x + 282, p.y + 16, 186, -1, "Stanno fermi", tab ? SUN : PLUM, K_TAB, 1);
+        pill(p.x + 14, p.y + 16, 160, -1, "Si muovono", tab ? PLUM : SUN, K_TAB, 0);
+        pill(p.x + 184, p.y + 16, 160, -1, "Stanno fermi", tab ? SUN : PLUM, K_TAB, 1);
+        pill(p.x + 366, p.y + 16, 168, -1, "I miei lavori", 0xffffff, K_MINE, 0);
         for (int i = tab * TAB; i < SDL_min(NHERO, (tab + 1) * TAB); i++) {
             int x = p.x + 14 + i % 7 * 75, y = p.y + 82 + (i - tab * TAB) / 7 * 88;
             box(scr, (SDL_Rect){x, y, 70, 80}, is_hover() ? MAUVE : PLUM);
@@ -1185,23 +1334,85 @@ static void set_tool(int t)
     if (t == SPOSTA) say("Clicca su un disegno, o fai un riquadro");
     if (t == SCRITTA) SDL_StartTextInput();
 }
-static int leave(void)                          /* before closing: also packs the sheets that are still missing */
+static int keep(void)                           /* "Salva": also packs the sheets that are still missing */
 {
     int left = 0;
     for (int i = 0; i < F.n; i++) left += F.f[i]->pback != F.back;
-    if (edited && F.n > 1 && (!saved || !saved_moving)) {
-        saved = 0;
-        if (left > 2) { say("Preparo il tuo film…"); draw(); }
+    if (edited && !saved && F.n > 1) {
+        if (left > 2) { say("Salvo il tuo film…"); draw(); }
         while (pack_one()) { }
     }
     return save();
+}
+static int may_leave(void)                      /* before closing, and before another film takes the place of this one */
+{
+    if (!started || saved || !edited || is_empty()) return 1;
+    int a = chiedi_salva("Se salvi, ritrovi il film in I miei lavori.");
+    if (a == SALVA) { if (keep()) return 1; say(FULL); }
+    if (a == BUTTA) { bozza_via(); saved = 1; thrown = 1; }
+    return a == BUTTA;
+}
+enum { DO_COPY, DO_CUT, DO_PASTE, DO_MORE, DO_TURN, DO_FLIP, DO_AWAY };
+static void doing(int k, double x, double y, int near)
+{
+    int one = it.on;
+    static const char *NONE = "Prima scegli una cosa con Sposta";
+    rec = 0;
+    if (k == DO_COPY) say(!copy_it() ? "Il foglio è vuoto" : one ? "Copiato! Con Ctrl + V lo incolli, anche su un altro foglio" : "Disegno copiato! Con Ctrl + V lo incolli");
+    else if (k == DO_PASTE) paste_it(x, y, near);
+    else if (!one) { if (k == DO_MORE) new_sheet(1); else say(NONE); }
+    else if (k == DO_CUT) { if (copy_it()) { take_away(); say("Tagliato! Con Ctrl + V lo incolli"); } }
+    else if (k == DO_MORE) { if (copy_it()) paste_it(0, 0, 1); }
+    else if (k == DO_TURN) { it.turn = remainder(it.turn + M_PI / 4, 2 * M_PI); redo_it(); remember(); }
+    else if (k == DO_FLIP) { it.flip = !it.flip; redo_it(); remember(); }
+    else if (k == DO_AWAY) take_away();
+}
+static void right_button(int mx, int my)
+{
+    double x = mx - CX + .5, y = my - CY + .5;
+    int i = at(mx, my);
+    if (mode != DRAW) return;
+    if (!on_paper(mx, my)) {
+        if (i < 0 || items[i].kind != K_FRAME) return;
+        if (items[i].arg != F.cur) go(items[i].arg);
+        draw();
+        const Voce v[] = {{IC_UGUALE, "Foglio uguale", "Ctrl D", 1}, {IC_NUOVO, "Foglio vuoto", NULL, 1}, {IC_TOGLI, "Togli il foglio", NULL, 1}};
+        int k = menu_destro(mx, my, v, 3);
+        if (k == 2) remove_sheet(); else if (k >= 0) { if (k == 0) it.on = 0; new_sheet(!k); }
+        return;
+    }
+    rec = 0;
+    if (!on_it(x, y)) { it.on = 0; if (pick_up((int)x, (int)y)) tool = SPOSTA; }
+    draw();
+    int one = it.on;
+    const Voce v[] = {{IC_COPIA, one ? "Copia" : "Copia il disegno", "Ctrl C", one || !is_empty()}, {IC_TAGLIA, "Taglia", "Ctrl X", one}, {IC_INCOLLA, "Incolla", "Ctrl V", appunti_c_e(NULL)}, {IC_UGUALE, "Fanne uno uguale", "Ctrl D", one}, {IC_GIRA, "Gira", "R", one},
+        {IC_SPECCHIO, "Dall’altra parte", NULL, one}, {IC_TOGLI, "Togli", "Canc", one}};
+    int k = menu_destro(mx, my, v, 7);
+    if (k >= 0) doing(k, x, y, 0);
+}
+static int my_cards(int x, int y)
+{
+    static const char *SAY[NTOOL] = {"Tieni premuto e muovi", "Come un pastello vero", "Cancella dove passi", "Riempie lo spazio che clicchi", "Trascina da un punto all’altro", "Scegline una, poi trascina", "Clicca una cosa, poi trascinala", "Si muovono da soli mentre registri", "Le parole, anche nel fumetto", "Resta uguale in tutto il film"};
+    static const char *ASAY[4] = {"Copia il foglio, poi cambia qualcosa", "Aggiunge un foglio nuovo", "Annulla lo fa tornare", "Lo vedi sotto, chiaro"}, *AK[4] = {"+", NULL, NULL, NULL}, *BN[NBTN] = {"Esci", "Annulla", "Rifai", "Nuovo", "Apri", "Salva", "", "", ""};
+    int i = at(x, y);
+    if (i < 0 || mode != DRAW) return 0;
+    Item t = items[i];
+    if (t.kind == K_TOOL) aiuto_card(t.r, TOOL[t.arg], TNAME[t.arg], SAY[t.arg], NULL);
+    else if (t.kind == K_BTN) return card_barra(t.r, BN[t.arg], NULL);
+    else if (t.kind == K_ACT) aiuto_card(t.r, NULL, AHINT[t.arg], ASAY[t.arg], AK[t.arg]);
+    else if (t.kind == K_SIZE) aiuto_card(t.r, NULL, "Quanto è grosso", "Il tratto e la gomma", NULL);
+    else if (t.kind == K_PLAY) aiuto_card(t.r, NULL, "Guarda", "Fa partire il tuo film", "Spazio");
+    else if (t.kind == K_REC) aiuto_card(t.r, NULL, "Registra", "Poi trascina: il film si fa da solo", NULL);
+    else if (t.kind == K_FLIP) aiuto_card(t.r, NULL, "Specchio", "Si gira dall’altra parte", NULL);
+    else return 0;
+    return 1;
 }
 static int press(int i)                         /* returns 0 to leave the app */
 {
     int pick = mode == PICK_SHAPE || mode == PICK_HERO || mode == WRITE;
     if (i < 0 || i >= nitems) { if (pick) mode = DRAW; return 1; }
     Item a = items[i];
-    if (pick && a.kind != K_SHAPE && a.kind != K_HERO && a.kind != K_TAB && a.kind != K_STYLE && a.kind != K_PUT) mode = DRAW;
+    if (pick && a.kind != K_SHAPE && a.kind != K_HERO && a.kind != K_TAB && a.kind != K_MINE && a.kind != K_STYLE && a.kind != K_PUT) mode = DRAW;
     if (a.kind != K_REC) rec = 0;
     switch (a.kind) {
     case K_TOOL: set_tool(a.arg); break;
@@ -1217,6 +1428,15 @@ static int press(int i)                         /* returns 0 to leave the app */
         else if (a.arg != F.back) { load_back(a.arg); push(); }
         mode = DRAW;
         break;
+    case K_MINE: case K_OWN: {
+        char n[256];
+        Frame *f = NULL;
+        int ok = 0;
+        if (!scegli_lavoro(n, sizeof n, a.kind == K_MINE ? L_IMMAGINI : L_IMMAGINI | L_PRIMA, a.kind == K_MINE ? "Da mettere nel film" : "Scegli lo sfondo")) break;
+        if (a.kind == K_MINE) { if ((ok = bring_work(n))) { mode = DRAW; stamp(); remember(); say("Trascinalo, o premi Registra"); } }
+        else if ((f = back_of(n))) { ok = 1; if (picking_new) blank(0); own_back(f); push(); mode = DRAW; say("Ora disegna, o scegli un personaggio"); }
+        if (!ok) say("Qui dentro non c’è niente da usare");
+    } break;
     case K_DEMO: make_demo(); demo = 1; mode = DRAW; play(); break;
     case K_WORK: open_work(works[a.arg].name); break;
     case K_FRAME: go(a.arg); break;
@@ -1234,15 +1454,19 @@ static int press(int i)                         /* returns 0 to leave the app */
     case K_FLIP: it.flip = !it.flip; redo_it(); remember(); break;
     case K_PLAY: play(); break;
     case K_PAUSE: playing = !playing; next_at = SDL_GetTicks(); break;
-    case K_SPEED: if (fps != a.arg) { fps = a.arg; if (edited || *name) changed(); } break;
+    case K_SPEED: if (fps != a.arg) { fps = a.arg; if (!only_play && (edited || *name)) changed(); } break;
     case K_BTN: switch (a.arg) {
-        case B_ESCI: if (leave()) return 0; say(FULL); break;
+        case B_ESCI: if (may_leave()) return 0; break;
         case B_ANNULLA: undo_step(-1); break;
         case B_RIFAI: undo_step(1); break;
-        case B_NUOVO: if (!leave()) { say(FULL); break; } picking_new = 1; mode = BACK; toast_end = 0; break;
-        case B_APRI: if (started && !leave()) { say(FULL); break; } load_works(is_film); page = 0; mode = OPEN; toast_end = 0; thumb_page(); break;
-        case B_SALVA: if (!edited && !*name) say("Prima disegna qualcosa!"); else say(leave() ? "Salvato in I miei lavori" : FULL); break;
-        case B_INDIETRO: if (mode == CINEMA) go(playing ? F.cur : shown); mode = started ? DRAW : BACK; if (demo) { demo = 0; say("Cambialo come vuoi!"); } break;
+        case B_NUOVO: if (!may_leave()) break; picking_new = 1; mode = BACK; toast_end = 0; break;
+        case B_APRI: if (!may_leave()) break; load_works(is_film); page = 0; mode = OPEN; toast_end = 0; thumb_page(); break;
+        case B_SALVA: if (!edited && !*name) say("Prima disegna qualcosa!"); else say(keep() ? "Salvato in I miei lavori" : FULL); break;
+        case B_INDIETRO: if (thrown) { changed(); thrown = 0; }     /* back to the film after all */
+            if (only_play) return 0;
+            if (mode == CINEMA) go(playing ? F.cur : shown);
+            mode = started ? DRAW : BACK;
+            if (demo) { demo = 0; say("Cambialo come vuoi!"); } break;
         case B_PRIMA: page--; thumb_page(); break;
         case B_DOPO: page++; thumb_page(); break;
     } break;
@@ -1284,7 +1508,7 @@ static int key(SDL_KeyboardEvent *k)
         case SDLK_s: return press_kind(K_BTN, B_SALVA);
         case SDLK_n: return k->repeat ? 1 : press_kind(K_BTN, B_NUOVO);
         case SDLK_o: return k->repeat ? 1 : press_kind(K_BTN, B_APRI);
-        case SDLK_d: new_sheet(1); return 1;
+        case SDLK_c: case SDLK_x: case SDLK_v: case SDLK_d: if (!k->repeat) doing(s == SDLK_c ? DO_COPY : s == SDLK_x ? DO_CUT : s == SDLK_v ? DO_PASTE : DO_MORE, 0, 0, 1); return 1;
         default: return 1;
     }
     int dx = s == SDLK_RIGHT ? 1 : s == SDLK_LEFT ? -1 : 0, dy = s == SDLK_DOWN ? 1 : s == SDLK_UP ? -1 : 0;
@@ -1292,7 +1516,8 @@ static int key(SDL_KeyboardEvent *k)
     else if (dx) go(F.cur + dx);
     if (s == SDLK_SPACE && !k->repeat) play();
     if (s == SDLK_PLUS || s == SDLK_KP_PLUS) new_sheet(1);
-    if (s == SDLK_DELETE && it.on) { copy(under, paper); it.on = 0; rec = 0; remember(); }
+    if (s == SDLK_DELETE && it.on) take_away();
+    if (s == SDLK_r && !k->repeat) doing(DO_TURN, 0, 0, 1);
     return 1;
 }
 
@@ -1301,29 +1526,61 @@ static void help_tips(void)
 {
     if (mode == CINEMA) {
         aiuto_say("Ecco il tuo film.");
-        aiuto_item(K_PAUSE, -1, "Ferma il film e lo fa ripartire. Va bene anche Spazio.");
-        aiuto_item(K_SPEED, -1, "Quanto è veloce: più disegni al secondo, più il movimento è liscio.");
+        aiuto_item(K_PAUSE, -1, "Ferma il film e lo fa ripartire.");
+        aiuto_item(K_SPEED, -1, "Quanto è veloce il film.");
+        aiuto_key("Spazio", "ferma e riparte");
+        aiuto_key("Frecce", "a film fermo, un foglio avanti o indietro");
     } else if (mode == OPEN) aiuto_say("Clicca un film per riaprirlo e continuarlo.");
     else if (mode == BACK) {
-        aiuto_say("Scegli lo sfondo: resta uguale in tutto il film.");
-        aiuto_item(K_DEMO, -1, "Guarda come è fatto un film già pronto.");
-    } else {
-        aiuto_say("Un cartone animato è fatto di tanti disegni quasi uguali, uno dopo l’altro.");
-        aiuto_item(K_FRAME, -1, "Qui sotto ci sono i disegni del film, in ordine.");
-        aiuto_item(K_ACT, I_COPIA, "Copia il disegno: cambialo un poco e sembrerà che si muova.");
-        aiuto_item(K_ACT, 3, "La carta velina fa vedere in trasparenza il disegno di prima.");
-        aiuto_item(K_TOOL, PERSONAGGI, "Metti un personaggio. Poi premi Registra e trascinalo: il film si fa da solo.");
-        aiuto_item(K_TOOL, -1, "Gli strumenti: passaci sopra e leggi il nome in alto.");
+        aiuto_example("cartoni_esempio0 cartoni_esempio1 cartoni_esempio2 cartoni_esempio3", "Qui fai i tuoi cartoni animati: tanti fogli quasi uguali, uno dopo l’altro.");
+        aiuto_say("Prima scegli lo sfondo. Resta uguale in tutto il film.");
+        aiuto_item(K_OWN, -1, "Un tuo lavoro come sfondo:\n@ic_casa La tua casa|fai la foto in Architetto\n@ic_matita Un tuo disegno|o una foto di Animali");
+        aiuto_item(K_DEMO, -1, "Guarda un film già pronto, e poi cambialo come vuoi.");
+        if (picking_new) aiuto_item(K_BTN, B_APRI, "Riapre un film che hai salvato.");
+    } else if (mode == DRAW || mode == PICK_HERO) {
+        aiuto_first("fogli");
+        if (mode == PICK_HERO) {
+            aiuto_item(K_TAB, 0, "Questi muovono le gambe, le ali o le ruote mentre registri.");
+            aiuto_item(K_MINE, 0, "Mette nel film un tuo disegno, o un animale che hai fotografato.");
+            return;
+        }
+        aiuto_item(K_FRAME, -1, "Questi sono i fogli del film, in ordine.");
+        aiuto_item(K_TOOL, PERSONAGGI, "Scegli un personaggio, o un disegno fatto da te. Poi premi Registra in alto e trascinalo: il film si fa da solo!");
+        aiuto_item(K_ACT, 0, "Oppure fallo a mano: copia il foglio e cambia qualcosa, un poco alla volta.");
+        aiuto_item(K_ACT, -1, "Uguale|copia il foglio\nVuoto|aggiunge un foglio nuovo\nCestino|toglie il foglio\nVelina|mostra, chiaro, il foglio di prima");
+        aiuto_item(K_TOOL, -1, "Per disegnare:\n@t_pennello Pennello|e pastello, gomma, secchiello\n@t_forme Forme|e linee dritte\n@cartoni_t_sposta Sposta|clicca una cosa e trascinala\n@cartoni_t_scritta Scritte|anche nel fumetto\n@cartoni_t_sfondo Sfondo|un posto pronto, o la tua casa di Architetto");
         aiuto_item(K_PLAY, -1, "Guarda il film.");
-        aiuto_item(K_BTN, B_SALVA, "Salva mette il film in I miei lavori. Succede anche da solo quando esci.");
+        aiuto_item(K_BTN, B_SALVA, "Ricordati di salvare! Poi trovi il film in I miei lavori.");
+        aiuto_key("Trascina", "disegna o sposta");
+        aiuto_key("Tasto destro", "apre il menu: copia, incolla, gira, togli");
+        aiuto_key("Rotella", "cambia foglio");
+        aiuto_key("Frecce", "cambiano foglio, o spostano il personaggio scelto");
+        aiuto_key("Spazio", "guarda il film");
+        aiuto_key("+", "copia il foglio");
+        aiuto_key("Ctrl + C", "copia");
+        aiuto_key("Ctrl + X", "taglia");
+        aiuto_key("Ctrl + V", "incolla, anche da altri programmi");
+        aiuto_key("Ctrl + D", "ne fa uno uguale");
+        aiuto_key("R", "gira la cosa scelta");
+        aiuto_key("Canc", "toglie la cosa scelta");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Ctrl + N", "film nuovo");
+        aiuto_key("Ctrl + O", "apre un film");
+        aiuto_key("Esc", "lascia il personaggio, poi chiude");
     }
 }
 
-int main(void)
+/* cartoni                     the app
+   cartoni "Cartone 1.png"     only plays this film of "I miei lavori"; Indietro ends the program. Ends with 2 when it can't be opened. */
+int main(int argc, char **argv)
 {
     char s[60];
+    only_play = argc > 1;
+    if (only_play) setenv("EEE_NOTOUR", "1", 1);
     kit_start("Cartoni animati");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     times = getenv("EEE_TIMES") != NULL;
     paper = layer(CW, CH); under = layer(CW, CH); view = layer(CW, CH);
     f44 = font("Rubik-Bold", 44);
@@ -1345,6 +1602,17 @@ int main(void)
     SDL_StopTextInput();
     printf("cartoni ready after %u ms\n", SDL_GetTicks());
     fflush(stdout);
+    char file[256], had[256];
+    if (only_play) {
+        if (!open_work(nome_dato(argv[1]))) return 2;
+        mode = CINEMA; playing = F.n > 1; shown = 0; next_at = SDL_GetTicks() + 1000 / FPS[fps];
+    } else if (bozza_c_e(file, had)) {                 /* the film that was open when the light went out */
+        bozza_dentro();
+        int ok = open_work(file);
+        bozza_fuori();
+        if (ok) { snprintf(name, sizeof name, "%s", had); changed(); drafted = 1; say("Ecco il film che avevi lasciato"); }
+        else bozza_via();
+    }
     draw();
     for (;;) {
         SDL_Event ev;
@@ -1353,10 +1621,9 @@ int main(void)
         if ((mode == CINEMA && playing) || drag_is == D_REC) wait = drag_is == D_REC && !moved ? 20 : SDL_TICKS_PASSED(t, next_at) ? 0 : (int)(next_at - t);
         int got = SDL_WaitEventTimeout(&ev, wait);
         if (got) do switch (ev.type) {
-            case SDL_QUIT:                      /* the time is over: a short film is packed too, a long one only if there is time */
+            case SDL_QUIT:                      /* the time is over: no questions, the hidden draft keeps the film */
                 if (down) { int m = moved; down = 0; if (m && drag_is == D_REC) push(); else if (m && drag_is != D_BOX) remember(); }
-                if (edited && !saved_moving) { saved = 0; t = SDL_GetTicks(); while (SDL_GetTicks() - t < 5000 && pack_one()) { } }
-                save();
+                draft();
                 return 0;
             case SDL_WINDOWEVENT: again = 1; break;
             case SDL_KEYDOWN: if (!key(&ev.key)) return 0; again = 1; break;
@@ -1377,6 +1644,7 @@ int main(void)
                 break;
             case SDL_MOUSEWHEEL: if (mode == DRAW && !down) { go(F.cur + (ev.wheel.y < 0 ? 1 : -1)); again = 1; } break;
             case SDL_MOUSEBUTTONDOWN:
+                if (ev.button.button == SDL_BUTTON_RIGHT && !down) { right_button(ev.button.x, ev.button.y); draw(); hover = at(ev.button.x, ev.button.y); again = 1; break; }
                 if (ev.button.button != SDL_BUTTON_LEFT || down) break;
                 if (on_paper(ev.button.x, ev.button.y)) press_paper(ev.button.x, ev.button.y);
                 else {
@@ -1404,9 +1672,9 @@ int main(void)
             if (SDL_TICKS_PASSED(SDL_GetTicks(), next_at)) next_at = SDL_GetTicks() + 5;
             if (times && !shown) { printf("film picture %u ms\n", SDL_GetTicks() - t); fflush(stdout); }
         }
-        if (!got && !down && !playing && edited && !saved_moving && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 3000)) {      /* nobody is drawing: get the file ready, a sheet at a time */
-            if (!pack_one() && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 5000)) { saved = 0; if (!save()) say(FULL); again = 1; }
-            else if (!saved && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 8000)) { if (!save()) say(FULL); }
+        if (!got && !down && !playing && edited && !saved && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 3000)) {      /* nobody is drawing: a sheet at a time for the file, so that "Salva" is quick */
+            if (!drafted && SDL_TICKS_PASSED(SDL_GetTicks(), changed_at + 6000)) { if (!draft()) { say(FULL); again = 1; } }
+            else pack_one();
         }
         if (mode != CINEMA) playing = 0;
         if (again && !down) draw(); else flush();

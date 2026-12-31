@@ -3,6 +3,7 @@
 #include "kit.h"
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define TOP 62                                  /* the header is above */
 #define HOR 190                                 /* the horizon */
@@ -302,6 +303,10 @@ static void draw_view(void)
         text(f72, s, W / 2, 98, DARK, 1, 0);
     } else if (card && !hidden) put(card, scr, 250, 72);
     if (now >= 0 && now < .9 && asked < 2) text(f40, "Via!", W / 2, 146, WHITE, 1, 0);
+    else if (now >= 0 && asked < 3 && !golds() && !hidden) {      /* the first race: what to do */
+        disc(scr, 262, 160, 18, NIGHT); disc(scr, W - 262, 160, 18, NIGHT); box(scr, (SDL_Rect){262, 142, W - 524, 36}, NIGHT);
+        text(f16, "Scrivi il risultato con i numeri", W / 2, 150, WHITE, 1, 0);
+    }
     if (pill_turbo) put(pill_turbo, scr, 20, 72);
     if (pill_speed) put(pill_speed, scr, 668, 72);
     SDL_SetClipRect(scr, NULL);
@@ -366,6 +371,7 @@ static void draw_menu(void)
     button(B_ESCI, 20, 10);
     text(f28, "Tabelline", 204, 14, WHITE, 0, 0);
     button(B_TAVOLA, 590, 10);
+    text(f15, "Rispondi giusto e la tua auto", 368, 14, LILAC, 0, 218); text(f15, "va più veloce delle altre.", 368, 34, LILAC, 0, 218);
     for (int i = 0; i < NTAB; i++) {
         int x = 28 + i % 5 * 152, y = 66 + i / 5 * 92;
         put(carta[i == tab ? 2 : hover == nitems], scr, x, y);
@@ -668,34 +674,70 @@ static int key(SDL_KeyboardEvent *k)
 }
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_BTN:
+        switch (items[i].arg) {
+        case B_ESCI: return card_barra(r, "Esci", NULL);
+        case B_INDIETRO: return card_barra(r, "Indietro", NULL);
+        case B_PAUSA: aiuto_card(r, NULL, "Pausa", "Ferma la gara per un momento", "P"); return 1;
+        case B_TAVOLA: aiuto_card(r, NULL, "La mia tavola", "I conti che sai e quelli da ripassare", NULL); return 1;
+        }
+        break;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Una gara d’auto: ogni risposta giusta ti fa andare più veloce.");
-        aiuto_item(K_TAB, -1, "Scegli la tabellina. Le coppe dicono come è andata la gara migliore.");
-        aiuto_item(K_LEVEL, -1, "Scegli quanto corrono gli altri. In Difficile ci sono anche i conti al contrario, come 7 × ? = 56. In Esperto si moltiplica fino a 20.");
+        aiuto_example("esempio_tabelline", "Una gara d’auto con le tabelline: esce un conto, tu scrivi il risultato, e ogni risposta giusta ti fa andare più veloce.");
+        aiuto_item(K_TAB, -1, "Primo: scegli la tabellina. Le coppe dicono come è andata la gara migliore.");
+        aiuto_item(K_LEVEL, -1, "Secondo: scegli quanto corrono gli altri.\nFacile|per imparare\nMedio|se le sai già\nDifficile|anche al contrario: 7 × ? = 56\nEsperto|si moltiplica fino a 20");
         aiuto_item(K_CAR, -1, "Scegli l’auto. Le altre si aprono vincendo coppe d’oro.");
         aiuto_item(K_BTN, B_TAVOLA, "La mia tavola ti mostra quali conti sai già e quali devi ripassare.");
-        aiuto_item(K_BTN, B_VIA, "Pronto? Via!");
+        aiuto_item(K_BTN, B_VIA, "Terzo: Via! La gara comincia.");
+        aiuto_key("Clic", "sceglie");
+        aiuto_key("Frecce", "scelgono la tabellina");
+        aiuto_key("Spazio", "cambia il livello");
+        aiuto_key("Invio", "comincia la gara");
+        aiuto_key("Esc", "chiude Tabelline");
     } else if (mode == TAVOLA) {
         aiuto_say("Ogni casella è un conto. Più è colorata, meglio lo sai.");
         aiuto_say("Passaci sopra con il mouse per vedere il risultato.");
     } else if (mode == RACE) {
-        aiuto_say("Il conto appare in mezzo allo schermo: scrivi il risultato prima che puoi.");
-        aiuto_item(K_DIGIT, -1, "Usa i tasti dei numeri, o clicca qui. Quando il numero è giusto l’auto accelera da sola.");
+        aiuto_first("gara");
+        aiuto_say("Il conto appare qui in mezzo: scrivi il risultato prima che puoi. La gara aspetta che tu finisca di leggere.");
+        aiuto_item(K_DIGIT, -1, "Usa i numeri della tastiera, o clicca questi. Quando il numero è giusto l’auto accelera da sola: non serve Invio.");
         aiuto_item(K_BACK, -1, "Hai sbagliato tasto? Cancella.");
         aiuto_area(320, 14, 340, 36, "Qui vedi dove sono le auto: il traguardo è in fondo.");
         aiuto_item(K_BTN, B_PAUSA, "Ferma la gara per un momento.");
         aiuto_say("Se sbagli rallenti e vedi il risultato giusto. Quei conti tornano più spesso, così li impari.");
-    } else if (mode == PAUSE) aiuto_say("La gara è ferma. Continua quando vuoi, oppure cambia gara.");
-    else aiuto_say("Primo: coppa d’oro. Secondo: d’argento. Terzo: di bronzo. Con le coppe d’oro si aprono altre auto.");
+        aiuto_key("0 - 9", "scrivono il risultato");
+        aiuto_key("Cancella", "toglie l’ultimo numero");
+        aiuto_key("P", "pausa");
+        aiuto_key("Clic", "sui numeri in basso");
+        aiuto_key("Esc", "pausa");
+    } else if (mode == PAUSE) {
+        aiuto_say("La gara è ferma. Continua quando vuoi, oppure cambia gara.");
+        aiuto_key("Invio", "continua");
+        aiuto_key("Esc", "continua");
+    } else {
+        aiuto_say("Le coppe:\n@tabelline_coppa3 Primo|coppa d’oro\n@tabelline_coppa2 Secondo|d’argento\n@tabelline_coppa1 Terzo|di bronzo\nCon le coppe d’oro si aprono altre auto.");
+        aiuto_key("Invio", "un’altra gara");
+        aiuto_key("Esc", "cambia gara");
+    }
 }
 
 int main(void)
 {
     char s[60];
     kit_start("Tabelline");
-    aiuto_tell = help_tips; aiuto_before = hide_sum;
+    aiuto_tell = help_tips; aiuto_cards = my_cards; aiuto_before = hide_sum;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     f72 = font("Rubik-Bold", 72); f40 = font("Rubik-Bold", 40); f34 = font("Rubik-Bold", 34); f24 = font("Rubik-Bold", 24);

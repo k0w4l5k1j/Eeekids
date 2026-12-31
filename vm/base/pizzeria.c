@@ -3,6 +3,7 @@
 #include "kit.h"
 #include "suoni.h"
 #include "premi.h"
+#include "comune.h"
 
 #define NDAY 12
 #define RUSH 11                                 /* the last day: as many customers as possible */
@@ -20,7 +21,7 @@
 #define TH 244
 #define MOVE_MS 170
 
-enum { B_ESCI, B_INDIETRO, B_SERVI, B_AVANTI, B_AIUTO, B_LOCALE, B_INVENTA, B_SALVA, B_ANCORA, B_GIORNI, NBTN };
+enum { B_ESCI, B_INDIETRO, B_SERVI, B_AVANTI, B_AIUTO, B_LOCALE, B_INVENTA, B_SALVA, B_ANCORA, B_GIORNI, NBTN, B_ANNULLA, B_RIFAI, B_NUOVO };
 enum { MENU, PLAY, END, FREE, SHOP };
 enum { SERVE, TOPS, CMP, COUNT };
 enum { K_BTN, K_DAY, K_CUT, K_TOP, K_BOX, K_STEP, K_OBJ };
@@ -596,6 +597,8 @@ static void draw_end(void)
     put(bigcoin, scr, 340, 282); text(f28, s, 394, 287, WHITE, 0, 0);
     button(B_ANCORA, 218, 344); button(B_GIORNI, 414, 344);
 }
+static struct Pizza { int n, t[12]; } old[30], next[30];        /* the free pizza: what it was before */
+static int nold, nnext;
 static void draw_free(void)
 {
     char s[240] = "";
@@ -603,7 +606,8 @@ static void draw_free(void)
     box(scr, (SDL_Rect){0, 0, W, H}, NIGHT);
     nitems = 0;
     button(B_INDIETRO, 20, 10);
-    text(f28, "Inventa una pizza", 204, 14, WHITE, 0, 0);
+    text(f20, "Inventa", 204, 20, WHITE, 0, 138);
+    for (int i = 0; i < 5; i++) if (i != B_OPEN) { int on = i == B_UNDO ? nold > 0 : i == B_REDO ? nnext > 0 : 1; SDL_Rect r = barra_tasto(i, hover == nitems, on); if (on) add(K_BTN, i == B_UNDO ? B_ANNULLA : i == B_REDO ? B_RIFAI : i == B_NEW ? B_NUOVO : B_SALVA, r); }
     draw_person(0);
     put(cloud, scr, 194, 66);
     for (int k = 0; k < cut_n; k++) c[sl[0][k]]++;
@@ -620,7 +624,6 @@ static void draw_free(void)
     rich(f20, n ? s : "Taglia la pizza, scegli un gusto e clicca le fette. Io ti dico le frazioni!", 230, 116, 540, DARK, 0);
     draw_table();
     draw_cuts();
-    button(B_SALVA, 616, 425);
     draw_toast(600, 9);
 }
 static void draw_shop(void)
@@ -798,6 +801,9 @@ static void serve(void)
     }
     right();
 }
+static struct Pizza pizza_now(void) { struct Pizza p = {free_n, {0}}; memcpy(p.t, free_t, sizeof p.t); return p; }
+static void remember(void) { if (nold == 30) memmove(old, old + 1, sizeof old - sizeof *old), nold--; old[nold++] = pizza_now(); nnext = 0; }
+static void put_pizza(struct Pizza p) { cut_n = free_n = p.n; memcpy(free_t, p.t, sizeof free_t); memset(sl, 0, sizeof sl); for (int k = 0; k < p.n; k++) sl[0][k] = p.t[k]; mv.on = 0; cursor = 0; }
 static void touch(int i, int k)                 /* a slice was clicked */
 {
     if (o.type == SERVE) {
@@ -806,7 +812,7 @@ static void touch(int i, int k)                 /* a slice was clicked */
     } else if (cur_top < 0) { SAY(fb, "Prima scegli un gusto, poi clicca le fette."); bub = 1; return; }
     else sl[i][k] = sl[i][k] == cur_top + 1 ? 0 : cur_top + 1;
     suono(SU_POP);
-    if (mode == FREE) { for (int j = 0; j < 12; j++) free_t[j] = j < cut_n ? sl[0][j] : 0; }
+    if (mode == FREE) { remember(); for (int j = 0; j < 12; j++) free_t[j] = j < cut_n ? sl[0][j] : 0; }
     bub = 0;
 }
 static void set_cut(int n)
@@ -814,7 +820,7 @@ static void set_cut(int n)
     if (n == cut_n) return;
     cut_n = n; bub = 0; mv.on = 0; cursor = 0; suono(SU_WOOD);
     memset(sl, 0, sizeof sl);
-    if (mode == FREE) { free_n = n; memset(free_t, 0, sizeof free_t); }
+    if (mode == FREE) { remember(); free_n = n; memset(free_t, 0, sizeof free_t); }
 }
 static void open_free(void)
 {
@@ -822,7 +828,7 @@ static void open_free(void)
     o.type = TOPS; o.np = 1; cut_n = free_n; state = ASK; bub = 0; mv.on = 0; cursor = 0; toast_end = 0;
     memset(sl, 0, sizeof sl);
     for (int k = 0; k < free_n; k++) sl[0][k] = free_t[k];
-    cur_top = 0;
+    cur_top = nold = nnext = 0;
 }
 static void save_free(void)
 {
@@ -860,6 +866,9 @@ static int press_btn(int b)                     /* 0: leave the app */
     case B_LOCALE: mode = SHOP; toast_end = 0; hover = -1; cursor = 0; keys = 0; break;
     case B_INVENTA: open_free(); break;
     case B_SALVA: save_free(); break;
+    case B_ANNULLA: if (nold) { next[nnext++] = pizza_now(); put_pizza(old[--nold]); } break;
+    case B_RIFAI: if (nnext) { old[nold++] = pizza_now(); put_pizza(next[--nnext]); } break;
+    case B_NUOVO: remember(); put_pizza((struct Pizza){8, {0}}); break;
     case B_ANCORA: begin(day); break;
     case B_GIORNI: menu(); break;
     }
@@ -918,6 +927,7 @@ static int key(SDL_KeyboardEvent *k)
     if (kit_key(k)) return 1;
     if ((enter || space) && k->repeat) return 1;
     if (s == SDLK_ESCAPE) return press_btn(mode == MENU ? B_ESCI : B_INDIETRO);
+    if (mode == FREE && k->keysym.mod & KMOD_CTRL) return s == SDLK_y || (s == SDLK_z && k->keysym.mod & KMOD_SHIFT) ? press_btn(B_RIFAI) : s == SDLK_z ? press_btn(B_ANNULLA) : s == SDLK_s ? press_btn(B_SALVA) : s == SDLK_n ? press_btn(B_NUOVO) : 1;
     if (mode == MENU) {
         if (dx || dy) { cursor = keys ? (cursor + dx + dy * 4 + NDAY) % NDAY : 0; keys = 1; }
         else if (enter || space) { int d = keys ? cursor : sday >= 0 ? sday : next_day() >= 0 ? next_day() : 0; begin(d); }
@@ -984,14 +994,40 @@ static int check(void)
 #endif
 
 /* ---------------------------------------------------------------- the "?" */
+/* the pointer cards */
+static int my_cards(int x, int y)
+{
+    int i = at(x, y);
+    if (i < 0) return 0;
+    SDL_Rect r = items[i].r;
+    switch (items[i].kind) {
+    case K_BTN:
+        switch (items[i].arg) {
+        case B_ESCI: return card_barra(r, "Esci", NULL);
+        case B_INDIETRO: return card_barra(r, "Indietro", NULL);
+        case B_ANNULLA: return card_barra(r, "Annulla", NULL);
+        case B_RIFAI: return card_barra(r, "Rifai", NULL);
+        case B_NUOVO: return card_barra(r, "Nuovo", "Una pizza vuota");
+        case B_SALVA: return card_barra(r, "Salva", "La ritrovi in I miei lavori");
+        case B_AIUTO: aiuto_card(r, NULL, "Aiuto", "Spiega come si fa questa pizza", NULL); return 1;
+        }
+        break;
+    }
+    return 0;
+}
 static void help_tips(void)
 {
     if (mode == MENU) {
-        aiuto_say("Una pizzeria tutta tua. I clienti chiedono le pizze con le frazioni.");
+        aiuto_example("esempio_pizzeria", "Una pizzeria tutta tua. I clienti chiedono le pizze con le frazioni.");
         aiuto_item(K_DAY, -1, "Dodici giorni di lavoro, dal più facile al più difficile. Puoi scegliere quello che vuoi.");
         aiuto_item(K_BTN, B_LOCALE, "Con le monete compri i mobili e gli oggetti per il locale.");
         aiuto_item(K_BTN, B_INVENTA, "Crea la pizza che ti piace, senza clienti.");
+        aiuto_key("Clic", "apre un giorno");
+        aiuto_key("Frecce", "scelgono il giorno");
+        aiuto_key("Invio o Spazio", "comincia");
+        aiuto_key("Esc", "chiude Pizzeria");
     } else if (mode == PLAY) {
+        aiuto_first(o.type == CMP ? "scatole" : o.type == COUNT ? "conta" : o.type == SERVE ? "fette" : "gusti");
         aiuto_area(194, 66, 590, 110, "Leggi bene che cosa vuole il cliente.");
         if (o.type == CMP) aiuto_item(K_BOX, -1, "Guarda le scatole e clicca quella giusta.");
         aiuto_item(K_CUT, -1, "Scegli in quante fette tagliare la pizza: il numero sotto la linea della frazione.");
@@ -1001,22 +1037,45 @@ static void help_tips(void)
         aiuto_item(K_BTN, B_AIUTO, "Aiuto ti spiega come si fa questa pizza.");
         aiuto_item(K_BTN, B_SERVI, "Quando è pronta, servila.");
         aiuto_item(K_BTN, B_AVANTI, "Passa al prossimo cliente.");
+        if (o.type == CMP) { aiuto_key("Clic", "sceglie una scatola"); aiuto_key("Frecce", "vanno da una scatola all’altra"); aiuto_key("Invio o Spazio", "sceglie"); }
+        else if (o.type == COUNT) { aiuto_key("0 - 9", "scrivono il numero"); aiuto_key("Frecce", "uno in più o in meno"); aiuto_key("Invio", "serve"); }
+        else {
+            aiuto_key("Clic", o.type == SERVE ? "dà una fetta, o la riprende" : "mette il gusto su una fetta");
+            aiuto_key("Destra, sinistra", "scelgono una fetta");
+            aiuto_key("Spazio", "come un clic sulla fetta");
+            if (!o.cut) aiuto_key("Su, giù", "più fette o meno fette");
+            if (o.type == TOPS && o.np == 1) aiuto_key("Tab", "cambia gusto");
+            aiuto_key("Invio", "serve, poi va avanti");
+        }
     } else if (mode == FREE) {
+        aiuto_first("inventa");
         aiuto_say("Inventa la tua pizza: taglia, scegli i gusti e salvala.");
         aiuto_item(K_CUT, -1, "In quante fette la vuoi?");
         aiuto_item(K_TOP, -1, "Scegli un gusto, poi clicca le fette.");
-        aiuto_item(K_BTN, B_SALVA, "La pizza salvata finisce in I miei lavori.");
+        aiuto_item(K_BTN, B_SALVA, "Ricordati di salvare! La pizza salvata la ritrovi in I miei lavori.");
+        aiuto_key("Clic", "mette o toglie un gusto");
+        aiuto_key("Destra, sinistra", "scelgono una fetta");
+        aiuto_key("Spazio", "come un clic sulla fetta");
+        aiuto_key("Su, giù", "più fette o meno fette");
+        aiuto_key("Tab", "cambia gusto");
+        aiuto_key("Ctrl + Z", "annulla");
+        aiuto_key("Ctrl + Y", "rifà");
+        aiuto_key("Ctrl + S", "salva");
+        aiuto_key("Ctrl + N", "pizza nuova");
     } else if (mode == SHOP) {
+        aiuto_first("locale");
         aiuto_say("Questa è la tua pizzeria. Con le monete dei clienti la fai diventare più bella.");
         aiuto_item(K_OBJ, -1, "Clicca un oggetto per comprarlo: sotto c’è scritto quanto costa.");
-    } else aiuto_say("Tre stelle: tutto giusto al primo colpo. Le monete servono per il tuo locale.");
+        aiuto_key("Clic", "compra un oggetto");
+        aiuto_key("Frecce e Invio", "scegli e compri senza mouse");
+    } else { aiuto_say("Tre stelle: tutto giusto al primo colpo. Le monete servono per il tuo locale."); aiuto_key("Invio", "torna ai giorni"); }
 }
 
 int main(void)
 {
     char s[80];
     kit_start("Pizzeria");
-    aiuto_tell = help_tips;
+    aiuto_tell = help_tips; aiuto_cards = my_cards;
     srand((unsigned)time(NULL) ^ (unsigned)getpid() << 8);
     trace = getenv("EEE_TRACE") != NULL; times = getenv("EEE_TIMES") != NULL;
     f40 = font("Rubik-Bold", 40); f24 = font("Rubik-Bold", 24); f13 = font("Rubik-Medium", 13);
