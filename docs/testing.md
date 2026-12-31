@@ -12,7 +12,7 @@ Updated on 31 December 2026. "Virtual screen" means a program running on a 64-bi
 | Mondo (0.3.0) | yes, every game and continent | not yet | not yet |
 | The 16 new apps, *Missioni* and the **?** button (0.4.1) | yes, started from the launcher as 32-bit programs, and used with random clicks and memory checks | the update was installed and started; no result app by app yet | not yet |
 | New parts of Architetto, Disegno, Scacchi, Mondo and the launcher (0.4.1) | yes | the update was installed and started; no result one by one yet | not yet |
-| Everything new in 0.5.0 | yes, as 32-bit programs with memory checks: all 27 apps from the launcher, a minute of random clicks in each, the eight lessons to the end, works saved by 0.4.1 | the update was installed and started; no result one by one yet | not yet |
+| Everything new in 0.5.0 | yes, as 32-bit programs with memory checks: all 27 apps from the launcher, a minute of random clicks in each, the eight lessons to the end, works saved by 0.4.1 | the update was installed and started; no result one by one yet | the update was installed; no result for the apps, the sound or the speed yet |
 | GIF and MP3 copies (0.5.0) | yes; nobody has listened to an MP3 yet | no result noted yet | not yet; no real stick or phone tried |
 | Home Wi-Fi chosen at the first start (0.5.0) | with simulated Wi-Fi | not yet | not yet |
 | Sleep and lock screen (0.4.2) | yes, without real sleep: wrong codes, more time, switching off | no result noted yet | only the system's own command, by hand: it slept once and woke with the power button |
@@ -21,7 +21,7 @@ Updated on 31 December 2026. "Virtual screen" means a program running on a 64-bi
 | New parents' page (0.3.0) | desktop Chrome and simulated Wi-Fi | not yet | not yet; no real iPhone or Android tried |
 | Parents' page up to 0.2.0 | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057`, 0.1.1, 0.4.1, 0.4.4 and 0.5.0 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try; the restart is not confirmed yet. 0.2.0, 0.3.0 and 0.4.1 to 0.5.0 are published and their checksums are right, but they are not confirmed there |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057`, 0.1.1, 0.4.1, 0.4.4 and 0.5.0 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try. 0.5.0 was installed there on 31 December 2026. The versions between are published and their checksums are right, but they were not confirmed one by one |
 
 The apps and the phone page were tried on the Eee PC with version `202612291919`, from before 0.1.0. Version 0.1.0 also runs there, but its new parts have not been reported on one by one:
 
