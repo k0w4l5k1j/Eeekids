@@ -2,6 +2,36 @@
 
 What changed in each version, newest first. The packages are on the [releases page](https://github.com/k0w4l5k1j/eeekids/releases). How versions are numbered is in [Updates](docs/updates.md#version-numbers).
 
+## 0.6.0 – 1 January 2027
+
+Four new apps and an eighth planet: 31 apps in all.
+
+**New: the planet Storie**
+
+- *Letture*: 16 readings on four levels: seven stories, five true things, and four stories where the reader decides. Hard words explain themselves. Questions come first from memory, then with the page to look at.
+- *Crea una storia*: from the idea to a finished book, in seven steps. The text, drawings, comic or film and music are made in the other apps and come back into the story. The book is saved as pictures.
+- *Il mio diario*: a page a day with words, six moods and what was made that day.
+
+**New: learn**
+
+- *Mercato*, a stall on the planet Matematica: money, times, recipes, graphs and chance in six places, with four levels and no clock.
+- *Ripasso*, opened from *Missioni*: questions that went wrong in eight games and in the true readings come back after 1, 3, 7 and 21 days.
+
+**Everywhere**
+
+- Pictures put into *Disegno*, *Fumetti* and *Cartoni animati* can be moved, made bigger or smaller, and turned, also after drawing on them and after saving.
+- The help ends with a list of every action and its key. The keyboard drawing is behind a switch, which every app remembers.
+- *Missioni* has a second album of 40 stickers, which opens when the first is full.
+
+**For parents**
+
+- A new page on the phone, *Settimana* ("Week"): minutes per day and app, what is being practised and what was learnt.
+- Parents can send a challenge, with a few words of their own. It shows up in *Missioni* and is worth two envelopes of stickers.
+
+**For the maintainer**
+
+- One window, started with `vm/EeeKids.bat`, takes the place of the separate scripts. Its three buttons make an update, try it in the virtual machine and publish it. The system's files moved from `vm/base` to `vm/system/base`.
+
 ## 0.5.0 – 31 December 2026
 
 The biggest update so far: 27 apps on seven planets, and one design for all of them.

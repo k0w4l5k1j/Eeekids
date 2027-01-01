@@ -1,6 +1,6 @@
 # Updates
 
-> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 was the first, and 0.5.0 was installed on 31 December 2026.
+> **State.** The first version is published, and its files have been downloaded from GitHub and checked. Making, signing and installing an update worked in the virtual machine. The real Eee PC has downloaded updates from GitHub over the home Wi-Fi: 0.1.0 was the first, and 0.5.0 was installed on 31 December 2026. 0.6.0 is published but not confirmed there yet.
 
 The maintainer changes something, tries it in the virtual machine, and publishes it as a release here on GitHub. The Eee PC finds it over the home Wi-Fi.
 
@@ -25,7 +25,7 @@ The Eee PC tries up to four times, then keeps the version it has and tries again
 | `FIRMA` | `latest.json` and its signature don't match. Just after a release this can happen for a minute, while GitHub puts the new files in place |
 | `PACCHETTO` | The package doesn't match its checksum |
 | `FILE` | A file is missing or is not as expected |
-| `SPAZIO` | The card is too full. The update to 0.5.0 needs about 190 MB free |
+| `SPAZIO` | The card is too full. The update to 0.6.0 needs about 200 MB free |
 | `PROGRAMMI` | A program doesn't find its libraries on this system |
 
 A code that comes back every time is for the maintainer. The report that parents can download has the details.
@@ -41,7 +41,7 @@ Every version has two numbers:
 
 The name has three parts. A version with only fixes raises the last one (`0.1.0` → `0.1.1`). Something new raises the middle one and starts the last one again (`0.1.1` → `0.2.0`). `1.0.0` is kept for when the system is considered finished.
 
-[`vm/base/VERSION`](../vm/base/VERSION) holds the name of the last version that worked in the virtual machine. `make-update.bat` writes it, so there is no need to edit it.
+[`vm/system/base/VERSION`](../vm/system/base/VERSION) holds the name of the last version that worked in the virtual machine. The EeeKids program writes it, so there is no need to edit it.
 
 ## A release
 
@@ -55,7 +55,7 @@ Each release has the tag `v<name>`, the title `EeeKids <name>`, and three files:
 
 Rules for every release:
 
-- It must be marked **Set as the latest release**. The address in `vm/base/update-url.txt` ends in `/releases/latest/download`, so the Eee PC sees only that one. Left to itself, GitHub could rank the long tag of the first release higher.
+- It must be marked **Set as the latest release**. The address in `vm/system/base/update-url.txt` ends in `/releases/latest/download`, so the Eee PC sees only that one. Left to itself, GitHub could rank the long tag of the first release higher.
 - A trial is marked *pre-release*, and the Eee PC doesn't see it.
 - Its tag and files are never changed or replaced. A fix is a new version.
 
@@ -63,11 +63,14 @@ The first release, 0.1.0, is the exception: its tag is the date number, `v202612
 
 ## Making one
 
-1. Run `vm/make-update.bat`. It asks what is new and for the version number; Enter takes the next fix. Then it compiles the package in the virtual machine, signs it on the PC, installs it in the machine as the Eee PC would, restarts it and waits for the result.
-2. If it says that the version works, the three files are in `vm/updates/<date number>`.
-   If the window stops waiting for the machine, run `vm/finish-update.bat`: it asks the machine again, and accepts the package only if the machine says that the new version works. `vm/help-update.bat` gives the machine full speed for a moment and shows its log (make an empty folder `vm/check` first; the log is saved there).
+Open `vm/EeeKids.bat`. It starts the EeeKids program from its source, [`EeeKids.cs`](../vm/system/program/EeeKids.cs), with the .NET that is part of Windows. The yellow button is always the next step.
+
+1. **Make the update.** It asks for the version number and for what is new. Then it builds the package in the virtual machine, signs it on the PC, installs it in the machine as the Eee PC would, restarts the machine and waits for the result.
+2. **Try it in the VM.** It opens the machine, to use the new version as the child would. If the first step ended without an answer, this button asks the machine again.
 3. Move the lines under *Not released yet* in [CHANGELOG.md](../CHANGELOG.md) to the new version.
-4. Run `vm/publish-update.bat`. With [GitHub CLI](https://cli.github.com/), signed in once with `gh auth login`, it does everything by itself. Without it, it opens the release page, already filled in, and a folder with the three files to drag onto it. Then it waits until the Eee PC would see the new version, and says so. In your own copy, change `$Repo` at the top of `publish-update.ps1`.
+4. **Publish it.** Only a version that worked in the machine can be published. With [GitHub CLI](https://cli.github.com/), signed in once with `gh auth login`, the upload happens by itself. Without it, the program opens the release page, already filled in, and a folder with the three files to drag onto it. Then it downloads them again, as the Eee PC would, and says if all is well.
+
+The packages are kept in `vm/updates/<date number>`, and `vm/logs` has one file per day. In your own copy, change `Repo` near the top of `EeeKids.cs`.
 
 ## The key
 

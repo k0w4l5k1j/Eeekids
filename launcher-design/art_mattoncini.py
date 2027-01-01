@@ -1,8 +1,8 @@
-# Draws the pictures of the app "Mattoncini" into ../vm/base/art (named mattoncini_*, and esempio_mattoncini* for the help). The bricks are drawn by the app itself.
+# Draws the pictures of the app "Mattoncini" into ../vm/system/base/art (named mattoncini_*, and esempio_mattoncini* for the help). The bricks are drawn by the app itself.
 # Needs Python 3 with Pillow and Google Chrome. Run it from its own folder: python3 art_mattoncini.py BUILT_PROGRAM
 import os,subprocess,sys,tempfile,glob
 from PIL import Image
-OUT='../vm/base/art'; tmp=tempfile.mkdtemp()
+OUT='../vm/system/base/art'; tmp=tempfile.mkdtemp()
 w='#ffffff'
 L=lambda d,x=2.6,c=w:f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{x}" stroke-linecap="round" stroke-linejoin="round"/>'
 P=lambda d,c=w,o=1:f'<path d="{d}" fill="{c}" opacity="{o}"/>'

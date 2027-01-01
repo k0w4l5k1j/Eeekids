@@ -3,9 +3,17 @@ vm-key*
 eeekids-update*
 *.pem
 *.key
-/vm/base/update-key.pub
+/vm/system/base/update-key.pub
 
-# made by the scripts
+# made by the program and the scripts
+/vm/logs/
+/vm/card-image/
+/vm/system/iso/
+/vm/system/results/
+/vm/system/next.txt
+/vm/system/icon-made.txt
+/vm/system/vm-check.txt
+*.exe
 /vm/iso/
 /vm/check/
 /vm/out/
@@ -20,4 +28,3 @@ eeekids-update*
 report.txt
 __pycache__/
 /launcher-design/project/
-vm/check/

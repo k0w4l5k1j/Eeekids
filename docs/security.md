@@ -4,7 +4,7 @@ The Eee PC belongs to a child, sits in a family's home and is looked after from 
 
 ## No open doors
 
-- **Firewall.** Nothing from outside gets in ([`firewall.nft`](../vm/base/firewall.nft)). The one exception is the parents' page: its port is open to devices in the home network, and in the computer's own network while *Collega un telefono* is on the screen. At home the computer also answers to the name `eeekids.local`. IPv6 is off.
+- **Firewall.** Nothing from outside gets in ([`firewall.nft`](../vm/system/base/firewall.nft)). The one exception is the parents' page: its port is open to devices in the home network, and in the computer's own network while *Collega un telefono* is on the screen. At home the computer also answers to the name `eeekids.local`. IPv6 is off.
 - **No remote login.** The SSH server is removed from the image, along with every key.
 - **Choosing the Wi-Fi on the computer** is possible only while no parent has a profile. `eee-parents` decides that, not the launcher.
 - **Wi-Fi** stays connected to the home network that parents saved. Without one it is on only while that screen is open. It never joins a home network without a password.
@@ -33,7 +33,7 @@ The Eee PC belongs to a child, sits in a family's home and is looked after from 
 
 ## Updates
 
-Only packages signed with the maintainer's key are installed. See [Updates](updates.md). They carry only the launcher and the apps: changes to the system, and Debian's own fixes, arrive with a new image. `make-image.bat` takes Debian's newest ones.
+Only packages signed with the maintainer's key are installed. See [Updates](updates.md). They carry only the launcher and the apps: changes to the system, and Debian's own fixes, arrive with a new image. *Make the card image* in the EeeKids program takes Debian's newest ones.
 
 ## Reports
 

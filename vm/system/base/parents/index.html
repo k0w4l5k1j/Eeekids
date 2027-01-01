@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#35104f">
+<title>EeeKids</title><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="EeeKids"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+<style>
+@font-face{font-family:Rubik;font-weight:500;src:url(/medium.ttf);font-display:swap}
+@font-face{font-family:Rubik;font-weight:700;src:url(/bold.ttf);font-display:swap}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#f6f1ff;color:#35104f;font:500 17px/1.35 Rubik,system-ui,sans-serif;min-height:100vh}
+button,input,select{font:inherit;color:inherit;margin:0}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:4px solid #ffc52b;outline-offset:2px}
+main,header>div{max-width:560px;margin:auto}
+header{background:#35104f;color:#fff;position:sticky;top:0;z-index:2;padding:14px 20px 12px}
+h1{font-size:24px;margin:0 0 10px}
+h2{font-size:17px;margin:26px 0 8px}
+nav{display:flex}
+nav button{flex:1 0 auto;padding:0 8px;height:44px;border-radius:22px;font-weight:700;font-size:17px}
+nav [aria-selected=true]{background:#ffd45c;color:#35104f}
+main{padding:18px 20px 40px}
+.big{display:block;width:100%;min-height:54px;border-radius:27px;background:#35104f;color:#fff;font-weight:700;font-size:18px;padding:8px 18px;margin-top:12px;text-align:center}
+.big.sun{background:#ffd45c;color:#35104f}
+.big.soft{background:#e6dcf3;color:#35104f}
+.big.bad{background:#fbe3e6;color:#a3152c}
+.big:disabled{opacity:.5}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:14px}
+.w{position:relative;background:#fff;border-radius:16px;box-shadow:0 0 0 1px #dccff0;overflow:hidden}
+.w.on{box-shadow:0 0 0 4px #ffc52b}
+.w .see{display:block;width:100%;text-align:left}
+.w img,.w .none{display:block;width:100%;height:112px;object-fit:cover;background:#fff}
+.w .none{background:#e6dcf3}
+.w b,.w small{display:block;padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w b{padding-top:10px}.w small{font-size:15px;padding-bottom:12px}
+.w .pick{position:absolute;right:2px;top:2px;width:48px;height:48px;display:grid;place-items:center}
+.pick i{width:32px;height:32px;border-radius:50%;border:3px solid #35104f;background:#fff}
+.on .pick i{background:#35104f;border-color:#fff}
+.on .pick i::after{content:"";display:block;width:8px;height:14px;margin:3px 0 0 8px;border:solid #ffd45c;border-width:0 4px 4px 0;transform:rotate(45deg)}
+.rows{background:#fff;border-radius:16px;overflow:hidden}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:6px 16px;width:100%;text-align:left}
+.row+.row{border-top:1px solid #e6dcf3}
+.row b{text-align:right}
+select,input[type=text],input[type=password]{height:46px;border:2px solid #b9a9cc;border-radius:12px;background:#fff;padding:0 10px;font-size:17px;font-weight:700;max-width:100%}
+input[type=range]{width:55%;height:44px;accent-color:#59237c}
+.sw{appearance:none;-webkit-appearance:none;width:56px;height:32px;border-radius:16px;background:#8f7ca6;position:relative;flex:none;cursor:pointer}
+.sw::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:#fff}
+.sw:checked{background:#1f7d41}.sw:checked::after{left:28px}
+.hint{font-size:16px;margin:8px 0}
+.bars{display:inline-flex;gap:3px;align-items:flex-end;flex:none}.bars i{width:6px;background:#dccff0;border-radius:2px}.bars i.y{background:#59237c}
+#week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:#fff;border-radius:16px;padding:14px 10px 10px}
+#week button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:158px;border-radius:12px;padding:4px 0}
+#week [aria-pressed=true]{background:#f0e8fb}#week i{width:60%;max-width:24px;min-height:2px;border-radius:4px 4px 0 0;background:#59237c}#week b{font-size:15px;padding-bottom:4px}#week small{font-size:15px;padding-top:6px}#week [aria-pressed=true] small{font-weight:700}
+.two{display:block;padding:10px 16px}.two small{display:block;font-size:15px;color:#6b5580}.row span{min-width:0;overflow-wrap:anywhere}.tag{flex:none;font-size:15px;font-weight:700;border-radius:12px;padding:5px 11px;background:#e6dcf3}.tag.ok{background:#d3f0dd;color:#14602f}
+dialog select{width:100%;margin:4px 0 12px;white-space:normal}
+#pin{position:fixed;inset:0;background:#35104f;color:#fff;overflow:auto;text-align:center;padding:6vh 20px 20px;z-index:5}
+#pin h1{font-size:26px;margin:14px 0 4px}#pin p{min-height:46px;margin:0 auto;max-width:300px;color:#e6dcf3}
+#pin p.bad{color:#ffd45c;font-weight:700}
+#dots{display:flex;gap:16px;justify-content:center;margin:10px 0 22px}#dots i{width:24px;height:24px;border-radius:50%;border:3px solid #ffd45c}#dots i.y{background:#ffd45c}
+#pin .big{max-width:330px;margin-left:auto;margin-right:auto}#pin input{width:100%;max-width:330px;height:54px;color:#35104f;text-align:center;margin:8px auto 4px;display:block}
+#who{margin:14px auto 0;color:#ffd45c;font-weight:700;min-height:44px;padding:0 14px}
+#next{background:#ffd45c;border-radius:20px;padding:16px 18px 18px;margin-bottom:20px}#next h2{margin:0 0 6px;font-size:20px}#next p{margin:0 0 4px}#next .big{background:#35104f;color:#fff}#next .big.soft{background:#fff8;color:#35104f}
+ol{padding-left:24px;margin:8px 0}ol li{margin:8px 0}
+#keys{display:grid;grid-template-columns:repeat(3,80px);gap:14px;justify-content:center}
+#keys button{height:68px;border-radius:20px;background:#59237c;font-size:28px;font-weight:700}
+dialog{border:0;border-radius:22px;padding:20px;width:min(92vw,480px);color:inherit;background:#fff;max-height:92vh}
+dialog::backdrop{background:#1d0730cc}
+dialog h2{margin:0 0 10px;font-size:21px;overflow-wrap:anywhere}
+dialog img{display:block;max-width:100%;max-height:50vh;margin:auto;border-radius:10px;border:1px solid #e6dcf3}
+dialog input[type=text],dialog input[type=password]{width:100%;margin:4px 0 10px}
+#msg{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#ffd45c;color:#35104f;font-weight:700;padding:12px 22px;border-radius:24px;z-index:11;max-width:90vw;text-align:center;box-shadow:0 4px 18px #1d073066}
+#gone{position:fixed;inset:0;background:#35104f;color:#fff;z-index:10;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px}
+#gone h1{font-size:26px;margin:18px 0 8px}#gone p{max-width:330px;margin:0 0 10px;color:#e6dcf3}
+</style>
+<div id="pin" hidden>
+<svg width="76" height="76" viewBox="0 0 100 100" aria-hidden="true"><path d="M28 46V32A22 22 0 0 1 72 32V46" fill="none" stroke="#e6dcf3" stroke-width="10"/><rect x="16" y="44" width="68" height="50" rx="12" fill="#ffd45c"/><circle cx="50" cy="66" r="8" fill="#35104f"/></svg>
+<h1 id="pinT"></h1><p id="pinP" role="status"></p><div id="ask" hidden></div><div id="pad"><div id="dots" aria-hidden="true"></div><div id="keys"></div></div><button id="who" hidden></button></div>
+<div id="app" hidden>
+<header><div><h1>EeeKids</h1><nav role="tablist"><button role="tab" id="tA" aria-controls="A">Lavori</button><button role="tab" id="tC" aria-controls="C">Settimana</button><button role="tab" id="tB" aria-controls="B">Impostazioni</button></nav></div></header>
+<main><section id="A" role="tabpanel" aria-labelledby="tA"><div id="next" hidden></div><p class="hint" id="count"></p><div id="grid"></div>
+<button class="big" id="down" hidden></button><button class="big bad" id="del" hidden></button><button class="big sun" id="photo">Manda una foto all’Eee PC</button><input type="file" id="file" accept="image/*" hidden><button class="big soft" id="bin" hidden></button></section>
+<section id="C" role="tabpanel" aria-labelledby="tC" hidden>
+<h2 style="margin-top:0">Minuti nei programmi, ultimi 7 giorni</h2><div id="week"></div><h2 id="dayT"></h2><div class="rows" id="dayR"></div>
+<h2>Sfide</h2><p class="hint">La sfida compare nelle Missioni dell’Eee PC. Chi la finisce riceve due buste di adesivi.</p><div class="rows" id="sent"></div><button class="big sun" id="send">Manda una sfida</button>
+<h2>Cosa sta ripassando</h2><p class="hint" id="againP"></p><div class="rows" id="again7"></div>
+<h2>Cosa ha imparato</h2><p class="hint" id="learntP"></p><div class="rows" id="learnt"></div>
+</section>
+<section id="B" role="tabpanel" aria-labelledby="tB" hidden>
+<h2 style="margin-top:0">Wi-Fi di casa</h2><div class="rows" id="home"></div>
+<h2>Tempo</h2><div class="rows"><label class="row">Tempo al giorno<select id="limit"></select></label><label class="row">Si ferma alla sera<select id="night"></select></label><div class="row">Usato oggi<b id="used"></b></div></div>
+<button class="big soft" id="more">Dai altri 30 minuti</button><p class="hint" id="until"></p>
+<h2>Programmi</h2><div class="rows" id="apps"></div>
+<h2>Computer</h2><div class="rows"><label class="row">Volume<input type="range" id="volume" min="0" max="100" step="5"></label><label class="row">Sospensione vera (consuma pochissimo)<input type="checkbox" class="sw" role="switch" id="sleep"></label><div class="row">Data e ora<b id="now"></b></div><div class="row">Spazio libero<b id="free"></b></div></div>
+<h2>Chi può entrare</h2><div class="rows" id="people"></div>
+<h2>Aggiornamenti</h2><div class="rows"><label class="row">Cercali da solo, una volta al giorno<input type="checkbox" class="sw" role="switch" id="auto"></label><div class="row">Versione<b id="ver"></b></div></div>
+<p class="hint" id="upd" role="status"></p><button class="big soft" id="look">Cerca adesso</button><button class="big soft" id="rep">Scarica il rapporto per l’assistenza</button>
+<p class="hint">Il rapporto dice come sta il computer. Non contiene password né lavori.</p>
+<h2>Ricominciare</h2><p class="hint">Cancella i lavori e i progressi di tutti i giochi. Le vostre impostazioni restano.</p><button class="big soft" id="fresh" style="color:#a3152c">Riporta tutto come nuovo</button>
+</section></main></div>
+<div id="gone" role="alertdialog" aria-labelledby="goneT" aria-describedby="goneP" hidden>
+<svg width="96" height="80" viewBox="0 0 96 80" fill="none" stroke-width="9" stroke-linecap="round" aria-hidden="true"><path d="M12 30a52 52 0 0 1 72 0M26 46a32 32 0 0 1 44 0" stroke="#8f7ca6"/><circle cx="48" cy="64" r="7" fill="#8f7ca6"/><path d="M18 8l60 64" stroke="#ff7a8a"/></svg>
+<h1 id="goneT"></h1><p id="goneP"></p><button class="big sun" id="again">Riprova</button></div>
+<dialog id="dlg"></dialog><dialog id="upq"></dialog><div id="msg" role="status" hidden></div>
+<script>
+'use strict'
+const $=i=>document.getElementById(i), dlg=$('dlg')
+let S, N=6, picked=new Set, digits='', first='', choosing=false, timer
+const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,b]of Object.entries(p))a in e?e[a]=b:e.setAttribute(a,b);e.append(...k);return e}
+function say(t){clearTimeout(timer);$('msg').textContent=t;$('msg').hidden=false;timer=setTimeout(()=>$('msg').hidden=true,4000)}
+async function api(u,d,raw){
+  let r
+  try{r=await fetch(u,d===undefined&&!raw?{}:{method:'POST',headers:{'X-Eee':'1'},body:raw||JSON.stringify(d)})}
+  catch{throw Error('L’Eee PC non risponde. Il telefono è ancora nella sua rete Wi-Fi?')}
+  const j=await r.json().catch(()=>({}))
+  if(r.status==401){askPin();throw Error('Scrivi di nuovo il codice')}
+  if(!r.ok)throw Error(j.error||'Non ci sono riuscito')
+  return j
+}
+const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message)}}
+/* ---- PIN */
+function dots(){$('dots').replaceChildren(...Array.from({length:N},(_,i)=>el('i',{className:i<digits.length?'y':''})))}
+function pinText(t,p,bad){if(t)$('pinT').textContent=t;$('pinP').textContent=p;$('pinP').className=bad?'bad':'';digits='';dots()}
+/* what: 'in' a known parent, 'first' nobody yet, 'mine' a new code for me, 'add' another parent */
+let what='in',person='',names={},old=''
+function form(title,text,...k){$('pad').hidden=true;$('who').hidden=true;$('ask').hidden=false;pinText(title,text);$('ask').replaceChildren(...k);$('app').hidden=true;$('pin').hidden=false}
+function pad(title,text){$('ask').hidden=true;$('pad').hidden=false;$('who').hidden=true;$('app').hidden=true;$('pin').hidden=false;pinText(title,text)}
+function choosePin(w){what=w;choosing=true;first='';N=6;pad('Scegli 6 numeri','Li scrivi ogni volta che apri questa pagina. Non farli vedere ai bambini.');if(w=='mine'||w=='add')other('Annulla',enter)}
+function oldPin(){what='old';choosing=false;N=S.digits;pad('Il codice di adesso','Prima scrivi quello che usi ora.');other('Annulla',enter)}
+function other(t,f){$('who').textContent=t;$('who').hidden=false;$('who').onclick=run(f)}
+function askName(w){
+  const i=el('input',{type:'text',maxLength:20,autocomplete:'given-name','aria-label':'Nome'})
+  form(w=='first'?'Benvenuto!':'Un’altra persona',w=='first'?'Come ti chiami? Il telefono si ricorda di te.':'Come si chiama?',el('form',{onsubmit:run(async e=>{e.preventDefault();person=i.value.trim();if(person.length<2)throw Error('Scrivi il nome');i.blur();choosePin(w)})},i,el('button',{className:'big sun',textContent:'Avanti'})))
+  if(w=='add')other('Annulla',enter);else i.focus()
+}
+function code(n){what='in';person=n;choosing=false;N=names[n];pad('Ciao '+n+'!','Scrivi il tuo codice.');if(Object.keys(names).length>1)other('Non sei '+n+'?',whoIs)}
+function whoIs(){form('Chi sei?','Dopo, questo telefono si ricorda di te.',...Object.keys(names).map(n=>el('button',{className:'big sun',textContent:n,onclick:()=>code(n)})))}
+async function askPin(){
+  dlg.open&&dlg.close();$('upq').open&&$('upq').close();const s=await api('/api/state');if(s.inside)return enter()
+  names=s.names;const l=Object.keys(names)
+  if(s.me)code(s.me);else if(s.new&&s.door)askName('first');else if(l.length==1)code(l[0]);else if(l.length)whoIs()
+  else form('Collega questo telefono','L’Eee PC non lo conosce ancora. Sull’Eee PC apri “I miei lavori”, poi “Collega un telefono”, e inquadra il codice.',el('button',{className:'big sun',textContent:'Riprova',onclick:run(askPin)}))
+}
+let busy=false
+async function digit(k){
+  if(busy)return
+  if(k=='←')digits=digits.slice(0,-1);else if(digits.length<N)digits+=k
+  dots();if(digits.length<N)return
+  const p=digits
+  if(choosing&&!first){first=p;return setTimeout(()=>pinText('Ancora una volta','Scrivi di nuovo gli stessi 6 numeri.'),150)}
+  if(choosing&&first!=p){first='';return pinText('Scegli 6 numeri','Erano diversi. Riprova.',true)}
+  busy=true
+  try{
+    const t={now:Math.floor(Date.now()/1000),zone:Intl.DateTimeFormat().resolvedOptions().timeZone}
+    if(what=='old'){old=p;return choosePin('mine')}
+    if(what=='mine'){await api('/api/pin',{old,pin:p});say('Codice cambiato')}
+    else if(what=='add'){await api('/api/user',{name:person,pin:p});say(person+' può entrare con il suo telefono')}
+    else await api(what=='first'?'/api/first':'/api/login',{name:person,pin:p,...t})
+    await enter()
+  }catch(e){if(what=='mine'&&e.message=='Codice sbagliato'){what='old';choosing=false;N=S.digits;pinText('Il codice di adesso',e.message,true)}else if(choosing){first='';pinText('Scegli 6 numeri',e.message,true)}else pinText('',e.message,true)}
+  finally{busy=false}
+}
+'123456789 0←'.split('').forEach(k=>$('keys').append(k==' '?el('span'):el('button',{textContent:k,'aria-label':k=='←'?'Cancella':k,onclick:()=>digit(k)})))
+addEventListener('keydown',e=>{if($('pin').hidden||$('pad').hidden)return;if(/^\d$/.test(e.key))digit(e.key);else if(e.key=='Backspace')digit('←')})
+async function enter(){
+  await load();digits='';$('pin').hidden=true;$('app').hidden=false
+  const u=S.update;if(u.text=='Aggiornamento installato.'&&u.kind=='ok')say('Aggiornamento installato'+(u.name?': versione '+u.name:''))
+  if(location.hash=='#icona'){history.replaceState(null,'',location.pathname);tab(false);return icon()}
+  askUpdate();if(u.looking)run(follow)();else if(u.able&&u.can&&u.kind!='ready')run(lookNow)()          // every time a phone connects
+}
+/* ---- works */
+const url=(n,d)=>'/file?'+new URLSearchParams(d?{n,d:1}:{n}), title=n=>n.replace(/^.*\//,'').replace(/\.[^.]+$/,''), inside=n=>n.includes('/')?n.split('/')[0]:''
+const size=b=>(b/1e9).toLocaleString('it',{maximumFractionDigits:1})+' GB'
+function day(t){const a=new Date(S.now*1e3).setHours(12,0,0,0),b=new Date(t*1e3).setHours(12,0,0,0),d=Math.round((a-b)/864e5);return d==0?'oggi':d==1?'ieri':new Date(t*1e3).toLocaleDateString('it',{day:'numeric',month:'long',...(d>300&&{year:'numeric'})})}
+const wait=n=>{const k=S.works.filter(w=>n.includes(w.name)&&w.to);if(k.length)say(k.some(w=>w.to=='mp3')?'Preparo la musica… ci vuole un momento':'Preparo il cartone… ci vuole un momento')}
+function get(u){const a=el('a',{href:u,download:''});document.body.append(a);a.click();a.remove()}
+function open(w){
+  dlg.replaceChildren(el('h2',{textContent:title(w.name)}),...(w.pic?[el('img',{src:url(w.name,w.to=='gif'),alt:title(w.name)}),el('p',{className:'hint',hidden:w.to=='mp3',textContent:'Su iPhone puoi anche tenere premuta l’immagine e scegliere “Salva in Foto”.'})]:[]),
+    el('button',{className:'big',textContent:w.to=='mp3'?'Scarica la canzone (MP3)':w.to=='gif'?'Scarica il cartone (GIF)':'Scarica',onclick:()=>{wait([w.name]);get(url(w.name,1))}}),el('button',{className:'big bad',textContent:'Elimina',onclick:()=>remove([w.name])}),el('button',{className:'big soft',textContent:'Chiudi',onclick:()=>dlg.close()}));dlg.showModal()
+}
+function remove(n){
+  const one=n.length==1
+  dlg.replaceChildren(el('h2',{textContent:one?'Eliminare “'+title(n[0])+'”?':'Eliminare '+n.length+' lavori?'}),el('p',{textContent:(one?'Sparisce':'Spariscono')+' dall’Eee PC per sempre. Se vuoi tenerne una copia, prima scarica.'}),
+    el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()}),el('button',{className:'big bad',textContent:one?'Elimina per sempre':'Elimina '+n.length+' lavori per sempre',onclick:run(async e=>{const b=e.target;b.disabled=true;try{const j=await api('/api/delete',{names:n});picked.clear();dlg.close();say(j.gone==1?'Eliminato':j.gone+' lavori eliminati')}finally{b.disabled=false;await load()}})}))
+  if(!dlg.open)dlg.showModal()
+}
+$('del').onclick=()=>remove([...picked])
+function count(){const n=picked.size;$('count').textContent=!S.works.length?'Qui compaiono i lavori salvati sull’Eee PC.':n==0?'Tocca un lavoro per vederlo, il cerchio per sceglierlo.':n==1?'1 lavoro scelto':n+' lavori scelti';$('down').hidden=$('del').hidden=!n;$('bin').hidden=!S.bin;$('bin').textContent=S.bin==1?'Svuota il cestino (1 lavoro)':'Svuota il cestino ('+S.bin+' lavori)';$('del').textContent=n>1?'Elimina i lavori scelti':'Elimina il lavoro scelto';$('down').textContent=n>1?'Scarica i lavori scelti':'Scarica il lavoro scelto'}
+function drawWorks(){
+  picked=new Set([...picked].filter(n=>S.works.some(w=>w.name==n)))
+  $('grid').replaceChildren(...S.works.map(w=>{
+    const c=el('div',{className:'w'+(picked.has(w.name)?' on':'')}),p=el('button',{className:'pick','aria-label':'Scegli '+title(w.name),'aria-pressed':picked.has(w.name)},el('i'))
+    p.onclick=()=>{picked.delete(w.name)||picked.add(w.name);const y=picked.has(w.name);c.classList.toggle('on',y);p.setAttribute('aria-pressed',y);count()}
+    c.append(el('button',{className:'see',onclick:()=>open(w)},w.pic?el('img',{loading:'lazy',src:url(w.name),alt:''}):el('span',{className:'none'}),el('b',{textContent:title(w.name)}),el('small',{textContent:(inside(w.name)?inside(w.name)+', ':'')+day(w.when)})),p);return c}));count()
+}
+$('bin').onclick=()=>{dlg.replaceChildren(el('h2',{textContent:'Svuotare il cestino?'}),el('p',{textContent:'Quello che c’è dentro sparisce dall’Eee PC per sempre.'}),el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()}),
+  el('button',{className:'big bad',textContent:'Svuota per sempre',onclick:run(async e=>{e.target.disabled=true;await api('/api/bin',{});dlg.close();say('Il cestino è vuoto');await load()})}));dlg.showModal()}
+$('down').onclick=()=>{const n=[...picked];wait(n);n.length==1?get(url(n[0],1)):get('/zip?'+new URLSearchParams(n.map(x=>['n',x])))}
+$('photo').onclick=()=>$('file').click()
+$('file').onchange=run(async()=>{
+  const f=$('file').files[0];$('file').value='';if(!f)return
+  $('photo').disabled=true;$('photo').textContent='Sto mandando la foto...'
+  try{
+    const i=new Image,u=URL.createObjectURL(f);i.src=u
+    try{await i.decode()}catch{throw Error('Non riesco ad aprire questa foto')}
+    const k=Math.min(1,1024/Math.max(i.naturalWidth,i.naturalHeight)),c=el('canvas',{width:Math.max(1,Math.round(i.naturalWidth*k)),height:Math.max(1,Math.round(i.naturalHeight*k))})
+    c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u)      // small, so the Eee PC opens it quickly
+    const b=await new Promise(r=>c.toBlob(r,'image/png')),j=await api('/foto',0,b)
+    await load();say('Salvata come “'+title(j.name)+'”')
+  }finally{$('photo').disabled=false;$('photo').textContent='Manda una foto all’Eee PC'}
+})
+/* ---- week */
+let K,at=6,open7={}
+const date=d=>new Date(d/1e4|0,(d/100|0)%100-1,d%100,12), cap=t=>t[0].toUpperCase()+t.slice(1), some=(n,one,more)=>n==1?one:n+' '+more
+const dayName=i=>i==6?'Oggi':i==5?'Ieri':cap(date(K.days[i].day).toLocaleDateString('it',{weekday:'long',day:'numeric',month:'long'}))
+const two=(a,b,...k)=>el('div',{className:'row'},el('span',{},a,...(b?[el('small',{style:'display:block;font-size:15px;color:#6b5580',textContent:b})]:[])),...k)
+function how(a){const t=[],n=a.right+a.wrong;if(n)t.push(some(n,'1 domanda',n==1?'':'domande')+', '+some(a.right,'1 giusta','giuste')+' al primo colpo');if(a.done)t.push('ha finito qualcosa');return t.join(' · ')}
+function long(box,l,f){const n=open7[box]?l.length:5;$(box).replaceChildren(...l.slice(0,n).map(f),...(l.length>n?[el('button',{className:'row',onclick:()=>{open7[box]=1;long(box,l,f)}},'Mostra tutto ('+l.length+')',el('b',{'aria-hidden':'true',textContent:'›'}))]:[]));$(box).hidden=!l.length}
+function drawWeek(){
+  const m=K.days.map(d=>d.apps.reduce((n,a)=>n+a.minutes,0)),top=Math.max(30,...m)
+  $('week').replaceChildren(...K.days.map((d,i)=>el('button',{'aria-pressed':i==at,'aria-label':dayName(i)+': '+mins(m[i]),onclick:()=>{at=i;drawWeek()}},el('b',{textContent:m[i]||''}),el('i',{style:'height:'+Math.round(m[i]/top*95)+'px'}),el('small',{textContent:i==6?'oggi':date(d.day).toLocaleDateString('it',{weekday:'short'})}))))
+  const A=K.days[at].apps;$('dayT').textContent=dayName(at)
+  $('dayR').replaceChildren(...(A.length?A.map(a=>two(a.name,how(a),el('b',{style:'flex:none',textContent:a.minutes?mins(a.minutes):''}))):[el('div',{className:'row',textContent:'Nessun programma usato'})]))
+  long('sent',K.sfide,x=>two(x.text,x.who+', '+day(x.when)+(x.note?' · «'+x.note+'»':''),x.done?el('span',{className:'tag ok',textContent:'Fatta!'}):el('button',{className:'tag',textContent:'Togli',style:'color:#a3152c;min-height:44px',onclick:run(async()=>{try{await api('/api/unsfida',{id:x.id});say('Sfida tolta')}finally{await loadWeek()}})})))
+  const again=n=>n==0?'oggi':n==1?'domani':'tra '+n+' giorni'
+  $('againP').textContent=K.again.length?'Le domande sbagliate tornano da sole: dopo 1 giorno, poi dopo 3, 7 e 21. Sbagliare fa parte del gioco: non serve sgridare né aiutare.':'Qui compaiono le domande che ha sbagliato. Tornano da sole nei giorni dopo, finché le sa.'
+  long('again7',K.again,x=>two(x.ask,x.app+' · risposta: '+x.ans,el('span',{className:'tag',textContent:again(x.days)})))
+  $('learntP').textContent=K.learnt.length?'Prima le sbagliava, adesso le ricorda da più di un mese. Un bel motivo per fargli i complimenti!':'Una domanda arriva qui quando la ricorda ancora dopo un mese.'
+  long('learnt',K.learnt,x=>two(x.ask,x.app+' · '+x.ans))
+}
+async function loadWeek(){K=await api('/api/week');drawWeek()}
+$('send').onclick=()=>{
+  const names=[...new Set(K.texts.map(t=>t.app))],a=el('select',{onchange:()=>fill()}),w=el('select'),n=el('input',{type:'text',maxLength:80,autocomplete:'off',placeholder:'Per esempio: ce la fai!'}),bad=el('p',{role:'alert',style:'color:#a3152c;font-weight:700;margin:0'})
+  const fill=()=>w.replaceChildren(...K.texts.filter(t=>t.app==a.value).map(t=>el('option',{value:t.word,textContent:t.text})))
+  a.replaceChildren(...names.map(x=>el('option',{value:x,textContent:x})));a.value=names.includes('Tabelline')?'Tabelline':names[0];fill()
+  const f=el('form',{onsubmit:async e=>{e.preventDefault();bad.textContent='';const b=f.querySelector('.sun');b.disabled=true;try{await api('/api/sfida',{word:w.value,note:n.value});dlg.close();say('Sfida mandata');await loadWeek()}catch(x){bad.textContent=x.message}finally{b.disabled=false}}},
+    el('label',{},'Programma',a),el('label',{},'Che cosa deve fare',w),el('label',{},'Un messaggio, se vuoi',n),el('p',{className:'hint',textContent:'Solo parole: l’Eee PC non sa disegnare le faccine.'}),bad,el('button',{className:'big sun',textContent:'Manda'}),close())
+  f.lastChild.type='button';dlg.replaceChildren(el('h2',{textContent:'Manda una sfida'}),f);dlg.showModal()
+}
+/* ---- settings */
+const set=run(async d=>{Object.assign(S,d);await api('/api/set',d);drawSettings();say('Salvato')})
+const mins=m=>m<60?m+' minuti':(m/60|0)+(m<120?' ora':' ore')+(m%60?' e '+m%60:'')
+const pickList=(s,o,v)=>s.replaceChildren(...o.map(([a,b])=>el('option',{value:a,textContent:b,selected:a==v})))
+const bars=n=>el('span',{className:'bars','aria-hidden':'true'},...[8,14,20].map((h,i)=>el('i',{className:i<n?'y':'',style:'height:'+h+'px'})))
+function drawSettings(){
+  const L=[15,30,45,60,75,90,120,150,180,240];if(S.limit&&!L.includes(S.limit))L.push(S.limit)
+  pickList($('limit'),[[0,'Senza limite'],...L.map(m=>[m,mins(m)])],S.limit)
+  const N=['19:00','19:30','20:00','20:30','21:00','21:30','22:00','22:30'];if(S.night&&!N.includes(S.night))N.push(S.night)
+  pickList($('night'),[['','Mai'],...N.map(n=>[n,'alle '+n])],S.night)
+  drawUpdate()
+  $('used').textContent=mins(S.used);$('volume').value=S.volume;$('sleep').checked=S.sleep;$('free').textContent=size(S.free)
+  $('now').textContent=new Date(S.now*1e3).toLocaleString('it',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
+  $('until').textContent=S.until>S.now?'Può usarlo almeno fino alle '+new Date(S.until*1e3).toLocaleTimeString('it',{hour:'2-digit',minute:'2-digit'})+'.':''
+  $('apps').replaceChildren(...S.apps.map(a=>el('label',{className:'row'},a.name,el('input',{type:'checkbox',className:'sw',role:'switch',checked:!S.hide.includes(a.id),onchange:e=>set({hide:S.apps.map(x=>x.id).filter(x=>x==a.id?!e.target.checked:S.hide.includes(x))})}))))
+  drawNext();$('people').replaceChildren(...S.users.map(n=>el('div',{className:'row'},n,n==S.who?el('b',{textContent:'tu'}):el('button',{textContent:'Togli',style:'color:#a3152c;font-weight:700;min-height:44px',onclick:()=>unuser(n)}))),
+    ...[['Cambia il tuo codice',oldPin],['Cambia il tuo nome',rename],['Aggiungi un’altra persona',()=>askName('add')],['Metti EeeKids sul telefono',icon],['Scollega gli altri telefoni ('+Math.max(0,S.phones-1)+')',others]].map(([t,f])=>el('button',{className:'row',onclick:run(f)},t,el('b',{'aria-hidden':'true',textContent:'›'}))))
+  const h=[]
+  if(S.home)h.push(el('div',{className:'row'},el('span',{},S.mode=='home'?'Collegato a ':'Rete salvata: ',el('b',{textContent:S.home}))),el('button',{className:'row',onclick:forget},'Dimentica questa rete'))
+  if(S.note)h.unshift(el('div',{className:'row',textContent:S.note}))
+  h.push(el('button',{className:'row',onclick:choose},S.home?'Cambia rete':'Scegli la rete di casa',el('b',{'aria-hidden':'true',textContent:'›'})));$('home').replaceChildren(...h)
+}
+function drawUpdate(){
+  const u=S.update,v=String(u.version);$('auto').checked=S.auto;$('ver').textContent=(u.name?u.name+' · ':'')+(v.length==12?v.slice(6,8)+'/'+v.slice(4,6)+'/'+v.slice(0,4):v)
+  const ready=u.kind=='ready',V=u.new?' '+u.new:''
+  $('upd').textContent=!u.able?'Gli aggiornamenti non sono ancora attivi.':ready?'La versione'+(V||' nuova')+' si installa alla prossima accensione.':!u.can?(S.home?'Per cercare gli aggiornamenti serve il Wi-Fi di casa.':'Per ricevere gli aggiornamenti scegli la rete Wi-Fi di casa.'):u.looking&&u.kind!='busy'&&u.kind!='found'?'Un momento...':u.text||''
+  $('look').textContent=ready?'Installa adesso':'Cerca adesso';$('look').disabled=!u.able||u.looking||!(ready||u.can);askUpdate()
+}
+/* it is installed in any case: the only question is when */
+let answered=false,following=false,restarting=false,asNew=false
+function askUpdate(){
+  const u=S.update;if(answered||u.asked||!(u.kind=='found'&&u.looking||u.kind=='ready')||dlg.open||$('upq').open||$('app').hidden)return
+  $('upq').replaceChildren(el('h2',{textContent:u.new?'È arrivata la versione '+u.new:'È arrivato un aggiornamento'}),el('p',{textContent:'Quando la installo? Se scegli adesso, l’Eee PC si riavvia da solo e torna pronto in circa 2 minuti. Se c’è un programma aperto, prima salva e si chiude.'}),
+    el('button',{className:'big',textContent:'Adesso',onclick:run(installNow)}),el('button',{className:'big soft',textContent:'Alla prossima accensione',onclick:()=>$('upq').close()}))
+  $('upq').showModal()
+}
+async function installNow(){
+  answered=true;await api('/api/update',{now:true});restarting=S.update.kind=='ready'
+  $('upq').replaceChildren(el('h2',{textContent:'Un momento...'}),el('p',{textContent:'Appena l’aggiornamento è scaricato, l’Eee PC si riavvia da solo. Non spegnerlo.'}));if(!$('upq').open)$('upq').showModal()
+  await follow()
+}
+$('upq').addEventListener('close',()=>{answered=true});dlg.addEventListener('close',()=>S&&askUpdate())
+async function follow(){
+  if(following)return;following=true
+  try{while(S.update.looking){await nap(1500);const n=await api('/api/update');if(n.asked&&n.kind=='ready')restarting=true;S.update=n;drawUpdate()}}
+  finally{following=false}
+  if($('upq').open&&answered&&!restarting){$('upq').close();say(S.update.text||'Non ci sono riuscito')}
+}
+async function lookNow(){await api('/api/update',{});S.update.looking=true;drawUpdate();await follow()}
+$('auto').onchange=e=>set({auto:e.target.checked});$('sleep').onchange=e=>set({sleep:e.target.checked})
+$('look').onclick=run(()=>S.update.kind=='ready'?installNow():lookNow())
+$('rep').onclick=()=>get('/report')
+$('fresh').onclick=()=>{
+  const n=S.works.length,i=el('input',{type:'password',inputMode:'numeric',autocomplete:'off',maxLength:S.digits,'aria-label':'Il tuo codice',placeholder:'Il tuo codice'})
+  const keep=el('p',{className:'hint'}),all=el('input',{type:'checkbox',className:'sw',role:'switch',onchange:()=>note()})
+  const note=()=>{keep.textContent=all.checked?'Cancella anche le persone, i codici, i telefoni collegati, il Wi-Fi di casa e i limiti. Chi lo accende trova la guida dall’inizio, e anche questo telefono va collegato di nuovo.':'Restano le persone, i codici, il Wi-Fi di casa, i limiti e i telefoni collegati.'};note()
+  const bad=el('p',{role:'alert',style:'color:#a3152c;font-weight:700;margin:0'})
+  const go=async()=>{bad.textContent='';try{if(i.value.length!=S.digits)throw Error('Scrivi il tuo codice di '+S.digits+' numeri');await api('/api/fresh',{pin:i.value,all:all.checked});asNew=all.checked?'all':'yes'
+    dlg.replaceChildren(el('h2',{textContent:'Un momento...'}),el('p',{textContent:'L’Eee PC chiude il programma aperto, cancella tutto e si riavvia da solo. Tra circa 2 minuti è come nuovo. Non spegnerlo.'+(all.checked?' Questo telefono non è più collegato: si ricomincia dalla guida sull’Eee PC.':'')}),el('button',{className:'big soft',textContent:'Va bene',onclick:()=>dlg.close()}))}catch(e){bad.textContent=e.message;i.value=''}}
+  dlg.replaceChildren(el('h2',{textContent:'Sei sicuro?'}),
+    el('p',{textContent:'Vengono cancellati per sempre:'}),el('ul',{},...[n==1?'1 lavoro salvato':n+' lavori salvati (disegni, case, film, canzoni…)','i progressi, i livelli e i record di tutti i giochi','le missioni e l’album degli adesivi'].map(t=>el('li',{textContent:t}))),
+    el('label',{className:'row',style:'padding:8px 0;font-weight:700'},'Prepara per un’altra famiglia',all),keep,
+    ...(n?[el('button',{className:'big sun',textContent:'Salva prima i lavori sul telefono',onclick:()=>{wait(S.works.map(w=>w.name));get('/zip?all=1')}})]:[]),
+    i,bad,el('button',{className:'big',style:'background:#a3152c',textContent:'Cancella tutto',onclick:go}),close());dlg.showModal()}
+$('limit').onchange=e=>set({limit:+e.target.value});$('night').onchange=e=>set({night:e.target.value});$('volume').onchange=e=>set({volume:+e.target.value})
+$('more').onclick=run(async()=>{S.until=(await api('/api/more',{minutes:30})).until;drawSettings();say('Altri 30 minuti')})
+const close=()=>el('button',{className:'big soft',textContent:'Annulla',onclick:()=>dlg.close()})
+function forget(){dlg.replaceChildren(el('h2',{textContent:'Dimenticare '+S.home+'?'}),el('p',{className:'hint',textContent:'La prossima volta l’Eee PC userà la sua rete EeeKids.'}),el('button',{className:'big',textContent:'Dimentica',onclick:run(async()=>{await api('/api/home',{forget:true});dlg.close();await load();say('Rete dimenticata')})}),close());dlg.showModal()}
+function choose(){
+  dlg.replaceChildren(el('h2',{textContent:'La rete di casa'}),el('div',{className:'rows'},...S.nets.filter(n=>n.kind=='psk').map(n=>el('button',{className:'row',onclick:()=>password(n)},n.name,bars(n.bars))),el('button',{className:'row',onclick:()=>password()},'Un’altra rete',el('b',{textContent:'›','aria-hidden':'true'}))),
+    el('p',{className:'hint',textContent:'L’Eee PC vede solo le reti a 2,4 GHz, non quelle a 5 GHz. Le reti senza password non si possono usare, perché non sono sicure.'}),close());if(!dlg.open)dlg.showModal()
+}
+function password(n){
+  const name=el('input',{type:'text',maxLength:32,autocapitalize:'off',autocomplete:'off'}),p=el('input',{type:'password',maxLength:63,autocapitalize:'off',autocomplete:'off'}),see=el('input',{type:'checkbox',className:'sw',onchange:()=>p.type=see.checked?'text':'password'})
+  const bad=el('p',{role:'alert',style:'color:#a3152c;font-weight:700;margin:0'}),f=el('form',{onsubmit:async e=>{e.preventDefault();bad.textContent='';try{const s=n?n.name:name.value;if(!s)throw Error('Scrivi il nome della rete');if(p.value.length<8)throw Error('La password ha almeno 8 caratteri');await api('/api/home',{name:s,password:p.value});joining(s)}catch(e){bad.textContent=e.message}}})
+  if(!n)f.append(el('label',{},'Nome della rete',name))
+  f.append(el('label',{},'Password',p),el('label',{className:'row',style:'padding:0'},'Mostra la password',see))
+  f.append(bad,el('button',{className:'big',textContent:'Collega'}),close());f.lastChild.type='button'
+  dlg.replaceChildren(el('h2',{textContent:n?n.name:'Un’altra rete'}),f);if(!dlg.open)dlg.showModal();(n?p:name).focus()
+}
+function joining(s){
+  moving=true
+  dlg.replaceChildren(el('h2',{textContent:'Guarda l’Eee PC'}),el('p',{textContent:'Si sta collegando a '+s+'. Ci vuole circa mezzo minuto, e questa pagina si chiude.'}),el('ol',{},el('li',{textContent:'Il telefono deve tornare nel Wi-Fi '+s+'. Di solito lo fa da solo.'}),el('li',{textContent:'Inquadra il codice che compare sull’Eee PC. È l’ultima volta.'})),el('p',{className:'hint',textContent:'Se la password è sbagliata, l’Eee PC lo scrive sullo schermo: inquadra di nuovo il suo codice e riprova.'}))
+}
+/* ---- people and phones */
+const ask2=(t,p,b,f,bad)=>{dlg.replaceChildren(el('h2',{textContent:t}),el('p',{textContent:p}),close(),el('button',{className:'big'+(bad?' bad':''),textContent:b,onclick:run(async()=>{await f();dlg.close();await load()})}));dlg.showModal()}
+const unuser=n=>ask2('Togliere '+n+'?','Non potrà più aprire questa pagina, e i suoi telefoni vengono dimenticati.','Togli',()=>api('/api/unuser',{name:n}),1)
+const others=()=>ask2('Scollegare gli altri telefoni?','Resta collegato solo questo. Gli altri devono inquadrare di nuovo il codice sull’Eee PC.','Scollega',()=>api('/api/forget',{others:true}))
+function rename(){
+  const i=el('input',{type:'text',maxLength:20,value:S.who,'aria-label':'Nome'}),f=el('form',{onsubmit:run(async e=>{e.preventDefault();await api('/api/rename',{name:i.value});dlg.close();await load();say('Salvato')})},i,el('button',{className:'big',textContent:'Salva'}),close())
+  f.lastChild.type='button';dlg.replaceChildren(el('h2',{textContent:'Il tuo nome'}),f);dlg.showModal();i.focus()
+}
+/* ---- one thing at a time: first the home Wi-Fi, then the icon */
+const ua=navigator.userAgent,apple=/iPhone|iPad|iPod/.test(ua)||/Macintosh/.test(ua)&&navigator.maxTouchPoints>1,app=navigator.standalone||matchMedia('(display-mode: standalone)').matches
+const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}}
+function drawNext(){
+  const n=$('next'),own=S.mode=='own';let k=[]
+  if(own&&!S.kept)k=[el('h2',{textContent:S.home?'Il Wi-Fi di casa non risponde':'Prima collega il Wi-Fi di casa'}),el('p',{textContent:S.home?'Controlla la rete, oppure sceglila di nuovo.':'Così l’Eee PC resta collegato al telefono, riceve gli aggiornamenti e la prossima volta non devi inquadrare niente.'}),el('button',{className:'big',textContent:'Scegli la rete di casa',onclick:choose}),el('button',{className:'big soft',textContent:'Continua senza',onclick:run(async()=>{await api('/api/keep',{});await load();stay()})})]
+  else if(S.mode=='home'&&!app&&!store('icon'))k=[el('h2',{textContent:'Metti EeeKids sul telefono'}),el('p',{textContent:'Un’icona accanto alle tue app: la prossima volta la tocchi e scrivi solo il tuo codice.'}),el('button',{className:'big',textContent:'Fammi vedere come',onclick:run(icon)}),el('button',{className:'big soft',textContent:'Non adesso',onclick:()=>{store('icon','no');drawNext()}})]
+  n.hidden=!k.length;n.replaceChildren(...k)
+}
+function stay(){dlg.replaceChildren(el('h2',{textContent:'Va bene così'}),el('p',{textContent:'Per scaricare i lavori è meglio il browser del telefono: aprilo e scrivi 10.7.7.1'}),el('button',{className:'big',textContent:'Ho capito',onclick:()=>dlg.close()}));dlg.showModal()}
+const reach=u=>new Promise(r=>{const i=new Image,t=setTimeout(()=>r(false),4000);i.onload=()=>{clearTimeout(t);r(true)};i.onerror=()=>{clearTimeout(t);r(false)};i.src=u+'/icon.png?'+Date.now()})
+async function icon(){
+  const a=await api('/api/icon',{})
+  // the name works even when the router gives the Eee PC another address, but old Android phones don't know it
+  if(!S.local&&S.mode=='home'&&location.hostname!='localhost'&&await reach('http://'+a.name)){location.href='http://'+a.name+a.path+'#icona';return}
+  history.replaceState(null,'',a.path)
+  const B=t=>el('b',{textContent:t}),L=(...k)=>el('li',{},...k)
+  dlg.replaceChildren(el('h2',{textContent:'EeeKids sul telefono'}),apple?el('ol',{},L('Tocca ',B('Condividi'),', il quadrato con la freccia in su. Se non lo vedi, tocca prima i tre puntini.'),L('Scorri in basso e tocca ',B('Aggiungi alla schermata Home'),'.'),L('Se c’è ',B('Apri come app web'),', lascialo acceso. Poi tocca ',B('Aggiungi'),'.')):el('ol',{},L('Tocca i ',B('tre puntini'),' in alto a destra.'),L('Tocca ',B('Aggiungi a schermata Home'),'.'),L('Se ti fa scegliere, tocca ',B('Crea scorciatoia'),'. Va bene anche ',B('Installa'),'.'),L('Conferma con ',B('Aggiungi'),'.')),
+    el('p',{textContent:'È solo un’icona che apre questa pagina: non scarica niente e non occupa spazio.'}),el('p',{className:'hint',textContent:'Funziona quando il telefono è nel Wi-Fi di casa e l’Eee PC è acceso.'}),el('button',{className:'big',textContent:'Fatto',onclick:()=>{store('icon','si');dlg.close();drawNext()}}));dlg.showModal()
+}
+/* ---- is the Eee PC still there? */
+let moving=false
+const gone=closed=>{
+  if(restarting)closed='restart'
+  $('goneT').textContent=closed=='restart'?'L’Eee PC si riavvia':closed?'Collegamento chiuso':'Collegamento perso'
+  $('goneP').textContent=closed=='restart'?asNew?'Cancella tutto e torna pronto in circa 2 minuti. '+(asNew=='all'?'Poi segui la guida sull’Eee PC.':'La pagina si riapre da sola.'):'Installa la versione nuova e torna pronto in circa 2 minuti. La pagina si riapre da sola.':closed?'L’Eee PC si è spento, oppure ha chiuso la sua rete. Se è acceso, rimetti il telefono nel Wi-Fi di casa e riprova.':'Controlla che l’Eee PC sia acceso e che il telefono sia nel Wi-Fi di casa.'
+  dlg.open&&dlg.close();$('upq').open&&$('upq').close();$('gone').hidden=false;$('again').focus()
+}
+async function ask(path,ms){const c=new AbortController,t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(r.status==401)return{login:true};if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
+async function back(){const s=await ask('/api/state',4000).catch(()=>0);if(!s||s.closed||s.restart)return false;restarting=false;answered=false;$('gone').hidden=true;run(askPin)();return true}
+const nap=ms=>new Promise(r=>setTimeout(r,ms))
+async function watch(){
+  for(let bad=0;;){
+    if(document.hidden||moving){bad=0;await nap(500);continue}
+    if(!$('gone').hidden){await nap(3000);if(!$('gone').hidden)await back();continue}
+    try{const s=await ask('/api/alive',10000);if(s.restart)restarting=true;if(s.login){if($('pin').hidden)await askPin();await nap(3000)}else if(s.closed)moving||gone(true);bad=0}
+    catch{if(++bad>1&&!moving&&!document.hidden)gone(false);else await nap(1500)}
+  }
+}
+$('again').onclick=async()=>{$('again').disabled=true;const ok=await back();$('again').disabled=false;ok||say('Ancora niente. Guarda lo schermo dell’Eee PC.')}
+/* ---- start */
+function tab(b){const t=b===true?'B':b||'A';for(const x of 'ABC'){$(x).hidden=x!=t;$('t'+x).setAttribute('aria-selected',x==t)}scrollTo(0,0)}
+$('tA').onclick=()=>tab(false);$('tB').onclick=()=>tab(true);$('tC').onclick=run(async()=>{await loadWeek();tab('C')})
+async function load(){S=await api('/api/all');drawWorks();drawSettings()}
+tab(false);run(askPin)();watch()
+</script></html>

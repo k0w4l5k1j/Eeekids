@@ -1,17 +1,26 @@
 # Parents' page
 
-Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.5.0. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
+Parents look after the child's computer from their phone, on a page in Italian, with nothing to install. This is the page of version 0.6.0. Versions 0.1 and 0.2 had one shared PIN, two QR codes, and a page that was there only while *Collega un telefono* was open.
 
 ## What parents can do
 
 - Look at the child's works in their folders, download them (films as GIF, songs as MP3), put them in the bin or empty it, and send photos to the computer.
 - Set the minutes per day and a time in the evening when it stops, or give 30 minutes more.
 - Choose which apps are visible, the volume, and whether the computer really sleeps.
+- See how the [week](#the-week-and-challenges) went, and send a challenge.
 - Make everything [as new](#as-new).
 - See at once when the connection is closed, and after about 20 seconds when it is lost.
 - Save the home Wi-Fi, choose when to install an update, and download a report for whoever maintains the computer.
 
 There are no limits until a parent sets one. Five minutes before the end the child sees a warning; then the computer [locks](#sleep-and-the-lock-screen).
+
+## The week and challenges
+
+*Settimana* ("Week") shows the minutes of the last seven days, day by day and app by app, how many answers were right at the first try, what is being practised in *Ripasso* and what was learnt. Mistakes are part of playing, and the page says so. The help in *Missioni* tells the child that parents can see this.
+
+*Manda una sfida* ("Send a challenge") picks an app and something to do in it, with a message of up to 80 letters. It appears in *Missioni* and is worth two envelopes of stickers. At most five can be open at a time.
+
+What the child writes in *Il mio diario* is not shown on the phone, only the minutes spent there. The diary has no lock: whoever uses the computer can open it, and its help says so.
 
 ## Sleep and the lock screen
 

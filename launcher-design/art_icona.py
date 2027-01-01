@@ -5,6 +5,6 @@ open('/tmp/i.svg','w').write('''<svg xmlns="http://www.w3.org/2000/svg" width="5
 <circle cx="256" cy="256" r="128" fill="#ff7a4d"/><clipPath id="c"><circle cx="256" cy="256" r="128"/></clipPath><g clip-path="url(#c)"><circle cx="256" cy="256" r="128" fill="#e0552b"/><circle cx="222" cy="222" r="140" fill="#ff7a4d"/></g>
 <path d="M150 318c-62 38-94 72-82 88 18 24 118-24 222-104S468 142 450 118c-12-16-56-6-120 22" fill="none" stroke="#ffd45c" stroke-width="26" stroke-linecap="round"/></svg>''')
 import os
-out=os.environ.get('OUT','../vm/base')+'/parents/icon.png'
+out=os.environ.get('OUT','../vm/system/base')+'/parents/icon.png'
 subprocess.run(['google-chrome','--headless','--no-sandbox','--disable-gpu','--hide-scrollbars','--window-size=512,700','--screenshot=/tmp/i.png','file:///tmp/i.svg'],stderr=subprocess.DEVNULL,check=True)
 subprocess.run(['convert','/tmp/i.png','-crop','512x512+0+0','+repage','-colors','64',out],check=True)

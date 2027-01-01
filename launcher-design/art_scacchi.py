@@ -1,7 +1,7 @@
-# Draws the pictures of the app "Scacchi" into ../vm/base/art (all named scacchi_*). Every shape is drawn here from scratch.
+# Draws the pictures of the app "Scacchi" into ../vm/system/base/art (all named scacchi_*). Every shape is drawn here from scratch.
 import os,subprocess
 from PIL import Image
-OUT=os.environ.get('OUT','../vm/base/art'); K='#35104f'
+OUT=os.environ.get('OUT','../vm/system/base/art'); K='#35104f'
 R=lambda x,y,w,h,c,r=0:f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}"/>'
 P=lambda d,c,t='':f'<path d="{d}" fill="{c}" {t}/>'
 L=lambda d,c,w:f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'

@@ -1,4 +1,4 @@
-# Draws the maps and pictures of the app "Italia" into ../vm/base/art (italia_*) and writes its facts to italia_dati.h.
+# Draws the maps and pictures of the app "Italia" into ../vm/system/base/art (italia_*) and writes its facts to italia_dati.h.
 # Usage: python3 art_italia.py GEO [OUT]     GEO = folder with the downloaded maps:
 #   limits_IT_regions.geojson, limits_IT_municipalities.geojson   github.com/guglielmo/geojson-italy  (ISTAT, 1 Jan 2026, CC BY 4.0: keep the credit in the app)
 #   ne_10m_admin_0_countries, ne_10m_lakes, ne_10m_lakes_europe    naturalearthdata.com                (public domain)
@@ -11,7 +11,7 @@ from PIL import Image,ImageDraw,ImageFont
 from shapely.geometry import shape,Point,box
 from shapely.ops import unary_union
 from shapely.prepared import prep
-GEO=sys.argv[1]; OUT=sys.argv[2] if len(sys.argv)>2 else '../vm/base/art'
+GEO=sys.argv[1]; OUT=sys.argv[2] if len(sys.argv)>2 else '../vm/system/base/art'
 VW,VH,SS=456,400,4
 # ISTAT number: name, capital, people (ISTAT, 1 Jan 2026, rounded), km2, sea, countries next to it, did you know
 REG={

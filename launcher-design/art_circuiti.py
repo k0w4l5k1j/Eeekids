@@ -1,9 +1,9 @@
-# Draws the pictures of the app "Circuiti" into ../base/art (all named circuiti_*). Every shape is drawn here from scratch.
-# Needs Python 3 with Pillow and Google Chrome. Run it from its own folder; fonts are taken from ./fonts or ../../launcher-design/fonts.
+# Draws the pictures of the app "Circuiti" into ../vm/system/base/art (all named circuiti_*). Every shape is drawn here from scratch.
+# Needs Python 3 with Pillow and Google Chrome. Run it from its own folder; fonts are taken from ./fonts or fonts.
 import os,subprocess,math
 from PIL import Image
-OUT='../base/art' if os.path.isdir('../base/art') else '../vm/base/art'
-FONTS=os.path.realpath('fonts' if os.path.isdir('fonts') else '../../launcher-design/fonts')
+OUT='../vm/system/base/art' if os.path.isdir('../vm/system/base/art') else '../vm/system/base/art'
+FONTS=os.path.realpath('fonts' if os.path.isdir('fonts') else 'fonts')
 K='#35104f'; SUN='#ffd45c'; WIRE='#4db2ff'; WIRED='#2a86d0'
 R=lambda x,y,w,h,c,r=0,t='':f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}" {t}/>'
 P=lambda d,c,t='':f'<path d="{d}" fill="{c}" {t}/>'

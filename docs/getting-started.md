@@ -1,8 +1,8 @@
 # Getting started
 
-These steps build the system in a virtual machine on Windows 10 or 11, and then an image for a real Eee PC. Everything is started by double-clicking a file in the `vm` folder.
+These steps build the system in a virtual machine on Windows 10 or 11, and then an image for a real Eee PC. Steps 1, 3 and 4 are started by double-clicking a file in `vm/system/first-setup`. They are needed only once. After that, everything is in one window: `vm/EeeKids.bat`.
 
-Download the project with **Code → Download ZIP** (or `git clone`) and keep the folder: the scripts save their keys and results next to themselves.
+Download the project with **Code → Download ZIP** (or `git clone`) and keep the folder: the keys, logs and packages are saved inside `vm`.
 
 ## 1. Create the virtual machine
 
@@ -22,24 +22,24 @@ Run **`setup-screen.bat`**. It sets 800×480 and slows the virtual processor dow
 
 ## 4. Install EeeKids
 
-Run **`install-base.bat`**. It copies `vm/base` into the machine, installs what is needed, compiles the launcher and the apps, and restarts. When it finishes, the planets are on the screen.
+Run **`install-base.bat`**. It copies `vm/system/base` into the machine, installs what is needed, compiles the launcher and the apps, and restarts. When it finishes, the planets are on the screen.
 
-Run it again whenever you change something in `vm/base`. The child's works are kept.
+The child's works are kept if you run it again. When you change something in `vm/system/base`, make an [update](updates.md#making-one) instead.
 
 This step creates two keys on your PC:
 
 | Key | Where | What for |
 |---|---|---|
-| `vm-key` | in the `vm` folder | lets the scripts into the virtual machine |
+| `vm-key` | in `vm/system` | lets the scripts into the virtual machine |
 | `eeekids-update` | in `.ssh` in your Windows user folder | signs updates; **keep a backup, and never share it** |
 
 Neither goes into the image for the Eee PC, and `.gitignore` keeps `vm-key` out of the repository.
 
 ## 5. Make the image for a real Eee PC
 
-> **If you are building your own version**, first change the address in `vm/base/update-url.txt` to your own releases, or delete that file to turn updates off.
+> **If you are building your own version**, first change the address in `vm/system/base/update-url.txt` to your own releases, or delete that file to turn updates off.
 
-Run **`make-image.bat`**. It installs Debian's newest fixes in the virtual machine and creates `eeekids-test.img.gz`, without keys, logs or remote access, and with an Italian keyboard. Before the end you should read `Security check: all closed`. If a check fails, no image is made.
+Open **`vm/EeeKids.bat`** and press *Make the card image*. It installs Debian's newest fixes in the virtual machine and creates a `.img.gz` file in `vm/card-image`, without keys, logs or remote access, and with an Italian keyboard. Before the end you should read `Security check: all closed`. If a check fails, no image is made.
 
 > **Warning:** the next step erases the USB stick or SD card completely.
 

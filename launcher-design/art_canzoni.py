@@ -1,8 +1,8 @@
-# Draws the pictures of the app "Canzoni" into ../vm/base/art (all named canzoni_*). Every shape is drawn here from scratch, no outside pictures.
+# Draws the pictures of the app "Canzoni" into ../vm/system/base/art (all named canzoni_*). Every shape is drawn here from scratch, no outside pictures.
 # Needs Python 3 with Pillow and Google Chrome. Run it from its own folder.
 import os,subprocess,random
 from PIL import Image
-OUT='../vm/base/art' if os.path.isdir('../vm/base/art') else '../vm/base/art'
+OUT='../vm/system/base/art' if os.path.isdir('../vm/system/base/art') else '../vm/system/base/art'
 K='#35104f'; SUN='#ffd45c'; W='#ffffff'
 R=lambda x,y,w,h,c,r=0,t='':f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}" {t}/>'
 P=lambda d,c,t='':f'<path d="{d}" fill="{c}" {t}/>'

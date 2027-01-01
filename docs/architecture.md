@@ -11,7 +11,7 @@
 
 ## The pieces
 
-Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
+Everything that ends up on the Eee PC is in [`vm/system/base`](../vm/system/base).
 
 | File | What it is |
 |---|---|
@@ -21,12 +21,16 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 | `blocco.h` | Sleep and the lock screen, part of the launcher |
 | `kit.h` | What all apps share: window, pictures, text, messages, safe saving |
 | `disegno.c`, `architetto.c`, `robot.c` and so on | The apps, one file each, some with a `.h` file for their texts and levels |
+| `immagini.h`, `campo.h` | Pictures to move, size and turn; a field to write in |
 | `comune.h` | What the creative apps share: the question before leaving, hidden drafts, works of other apps |
 | `aiuto.h`, `tasti.h` | The **?** button and its explanations, and the keyboard page |
 | `suoni.h` | Short sounds, computed when they are needed |
 | `batteria.h`, `canzoni_suono.h`, `tastiera_suono.h` | The sound of the music apps, shared with `eee-mp3` |
 | `cartoni-gif.c`, `eee-mp3.c`, `mp3.h` | Turn a film into a GIF, and a song or rhythm into an MP3, when it is copied out |
-| `missioni.c`, `premi.h` | The daily missions and the sticker album, and how an app says that something was finished |
+| `missioni.c`, `premi.h` | The daily missions and the sticker albums, and how an app says that something was finished |
+| `ripasso.c`, `ripasso.h` | Questions that went wrong and when they come back; how each day went |
+| `sfide.conf` | The challenges that parents can send |
+| `mercato_domande.h`, `letture_testi.h` | The questions of *Mercato* and the texts of *Letture* |
 | `VERSION` | Name of the last version, such as `0.1.0` |
 | `apps.conf` | Which app is on which planet, and the line that describes it |
 | `eee-usb` | Finds a USB stick and copies works to it |
@@ -39,7 +43,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 | `build.sh`, `pack.sh`, `image.sh` | Compile it, make an update package, make a bootable image |
 | `art/` | Finished pictures and fonts |
 
-[`vm/*.bat` and `*.ps1`](../vm) are the Windows scripts around the virtual machine. [`launcher-design`](../launcher-design) holds the Python scripts that draw the pictures.
+[`vm/system/program`](../vm/system/program) is the Windows program that makes, tries and publishes updates, and [`vm/system/first-setup`](../vm/system/first-setup) the scripts that create the virtual machine. [`launcher-design`](../launcher-design) holds the Python scripts that draw the pictures.
 
 ## On the Eee PC
 
@@ -47,6 +51,7 @@ Everything that ends up on the Eee PC is in [`vm/base`](../vm/base).
 |---|---|
 | `/usr/local/lib/eee` | Link to the version in use, inside `/usr/local/lib/eee-versions` |
 | `/home/kid/I miei lavori` | The child's works, with folders one level deep; never changed by an update. `.cestino` in it is the bin |
+| `/home/kid/.ripasso`, `.risposte`, `.tempo`, `.diario` and others | Progress of the apps, one file or folder each |
 | `/home/kid/.bozze` | Drafts of works that were not saved yet |
 | `/var/lib/eee` | Logs and the minutes used today |
 | `/var/lib/eee-parents` | Parents' settings, readable by root only except for the limits |

@@ -1,9 +1,9 @@
-# Draws every picture of the Spazio launcher and saves them as PNG files in ../vm/base/art
+# Draws every picture of the Spazio launcher and saves them as PNG files in ../vm/system/base/art
 import os,re,subprocess
 src=open('gen.py').read(); ns={}
 exec(src[:src.index("out={'Main'")],ns)
 OBJ,APP,PL,g=ns['OBJ'],ns['APP'],ns['PL'],ns['g']
-OUT='../vm/base/art'; os.makedirs(OUT,exist_ok=True)
+OUT='../vm/system/base/art'; os.makedirs(OUT,exist_ok=True)
 I=dict(disegno=APP['Disegno'],mattoncini=APP['Mattoncini'],cartoni=APP['Cartoni animati'],casa=APP['Casa in 3D'])
 R=lambda x,y,w,h,c,r=0:f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}"/>'
 L=lambda d,c,w:f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'

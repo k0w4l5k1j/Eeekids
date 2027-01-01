@@ -1,6 +1,6 @@
 # What has been tested, and where
 
-Updated on 31 December 2026. "Virtual screen" means a program running on a 64-bit PC in an 800×480 window. That shows whether it works, but not how fast it is on the Eee PC.
+Updated on 1 January 2027. "Virtual screen" means a program running on a 64-bit PC in an 800×480 window. That shows whether it works, but not how fast it is on the Eee PC.
 
 | Part | Virtual screen | Virtual machine | Real Eee PC 701 |
 |---|---|---|---|
@@ -12,6 +12,9 @@ Updated on 31 December 2026. "Virtual screen" means a program running on a 64-bi
 | Mondo (0.3.0) | yes, every game and continent | not yet | not yet |
 | The 16 new apps, *Missioni* and the **?** button (0.4.1) | yes, started from the launcher as 32-bit programs, and used with random clicks and memory checks | the update was installed and started; no result app by app yet | not yet |
 | New parts of Architetto, Disegno, Scacchi, Mondo and the launcher (0.4.1) | yes | the update was installed and started; no result one by one yet | not yet |
+| Everything new in 0.6.0 | yes, as 32-bit programs with memory checks: all 31 apps from the launcher, random clicks, damaged save files, works and progress of 0.5.0 | the update was installed and started; no result one by one yet | not yet |
+| *Settimana* and challenges on the phone page (0.6.0) | in desktop Chrome, also with wrong requests | no result noted yet | not yet; no real phone tried |
+| The EeeKids program for Windows | n/a | started on Windows; it made and published 0.6.0 | n/a |
 | Everything new in 0.5.0 | yes, as 32-bit programs with memory checks: all 27 apps from the launcher, a minute of random clicks in each, the eight lessons to the end, works saved by 0.4.1 | the update was installed and started; no result one by one yet | the update was installed; no result for the apps, the sound or the speed yet |
 | GIF and MP3 copies (0.5.0) | yes; nobody has listened to an MP3 yet | no result noted yet | not yet; no real stick or phone tried |
 | Home Wi-Fi chosen at the first start (0.5.0) | with simulated Wi-Fi | not yet | not yet |
@@ -21,7 +24,7 @@ Updated on 31 December 2026. "Virtual screen" means a program running on a 64-bi
 | New parents' page (0.3.0) | desktop Chrome and simulated Wi-Fi | not yet | not yet; no real iPhone or Android tried |
 | Parents' page up to 0.2.0 | with simulated Wi-Fi cards | the screen with the code; the page itself is not confirmed | yes: its own Wi-Fi, a phone, and joining the home Wi-Fi |
 | Firewall and closed image | a test image in a simulated computer, and simulated Wi-Fi | n/a | not yet |
-| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057`, 0.1.1, 0.4.1, 0.4.4 and 0.5.0 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try. 0.5.0 was installed there on 31 December 2026. The versions between are published and their checksums are right, but they were not confirmed one by one |
+| Updates | good, old, forged, damaged and broken ones, over a simulated home Wi-Fi | yes: `202612292057`, 0.1.1, 0.4.1, 0.4.4, 0.5.0 and 0.6.0 were packed, signed, installed and kept | yes: 0.1.0 was installed from GitHub over the home Wi-Fi. 0.1.1 was refused once, a minute after it was published, and accepted on the next try. 0.5.0 was installed there on 31 December 2026. 0.6.0 is published, and its signature and checksum are right, but it is not confirmed there yet. The versions between are published and their checksums are right, but they were not confirmed one by one |
 
 The apps and the phone page were tried on the Eee PC with version `202612291919`, from before 0.1.0. Version 0.1.0 also runs there, but its new parts have not been reported on one by one:
 
@@ -56,7 +59,9 @@ New in 0.4.2 to 0.4.4, still to be checked on the Eee PC:
 - the Wi-Fi after waking up, and how long the battery lasts asleep;
 - the guide and the page with real phones.
 
-While 0.4.4 was being made, `make-update.bat` stopped answering once, when the virtual machine restarted. It now gives up on a connection that does not answer. With 0.5.0 it gave up too early, although the update had worked; `finish-update.bat` then asked the machine again and finished it. It now waits longer, which has not been tried yet.
+While 0.4.4 was being made, `make-update.bat` stopped answering once, when the virtual machine restarted. It now gives up on a connection that does not answer. With 0.5.0 it gave up too early, although the update had worked; `finish-update.bat` then asked the machine again and finished it. Since 0.6.0 the EeeKids program takes the place of these scripts. If the machine stays silent, it gives the machine full speed for a moment and asks again.
+
+New in 0.6.0, still to be checked on the Eee PC: how smoothly a full-size photo moves in *Disegno*, and the speed and sound of the four new apps. The 16 readings were compared with sources on the web, but a person should still read them once.
 
 New in 0.5.0, still to be checked on the Eee PC:
 
@@ -80,5 +85,5 @@ New in 0.5.0, still to be checked on the Eee PC:
 
 1. Compile with `build.sh`: there should be no warnings.
 2. Open and close every app from the launcher. Close one with `SIGTERM` too, and check that its work was saved.
-3. Run `make-update.bat` and wait for its result.
+3. Press *Make the update* in the EeeKids program and wait for its result.
 4. Update the table above, and say where each thing was tried.

@@ -1,7 +1,7 @@
-# Draws the pictures of the app "Pizzeria" (all named pizzeria_*). Usage: art_pizzeria.py [folder], default ../vm/base/art. Run from launcher-design (fonts/).
+# Draws the pictures of the app "Pizzeria" (all named pizzeria_*). Usage: art_pizzeria.py [folder], default ../vm/system/base/art. Run from launcher-design (fonts/).
 import os,sys,subprocess,random,math
 from PIL import Image
-OUT=sys.argv[1] if len(sys.argv)>1 else '../vm/base/art'; K='#35104f'
+OUT=sys.argv[1] if len(sys.argv)>1 else '../vm/system/base/art'; K='#35104f'
 R=lambda x,y,w,h,c,r=0,t='':f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}" {t}/>'
 P=lambda d,c,t='':f'<path d="{d}" fill="{c}" {t}/>'
 L=lambda d,c,w,t='':f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" {t}/>'

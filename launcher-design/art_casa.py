@@ -1,8 +1,8 @@
-# Draws the icons of the app "Architetto" into ../vm/base/art
+# Draws the icons of the app "Architetto" into ../vm/system/base/art
 import subprocess
 src=open('casa.py').read(); C={'__name__':'x'}
 exec(src,C)
-IC,g=C['IC'],C['g']; OUT='../vm/base/art'
+IC,g=C['IC'],C['g']; OUT='../vm/system/base/art'
 R=lambda x,y,w,h,c,r=0: f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}"/>'
 IC['Balcone']=R(30,6,40,52,'#fff',5)+R(36,12,28,46,'#6fd3ff',2)+R(48,12,4,46,'#fff')+''.join(R(12+k*14.5,52,6,30,'#ffd45c') for k in range(6))+R(6,46,88,9,'#ffc52b',4)+R(4,80,92,13,'#b9a2ff',3)
 P={'a_'+n.lower():(28,28,f'<svg width="28" height="28" viewBox="0 0 100 100">{IC[n]}</svg>') for n in 'Stanza Muro Porta Finestra Mobili Giardino Pavimento Colore Tetto Sposta Gomma Balcone'.split()}

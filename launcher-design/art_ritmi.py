@@ -3,7 +3,7 @@ import os,subprocess,sys,random
 from PIL import Image
 import art_canzoni as A
 from art_canzoni import R,P,L,C,E,G,O,K,SUN,W,animal
-OUT=sys.argv[1] if len(sys.argv)>1 else '../base/art'
+OUT=sys.argv[1] if len(sys.argv)>1 else '../vm/system/base/art'
 sp=[]
 COL=['#ff5d6e','#ffb21e','#4db8ff','#ff7ac0','#9a7bff','#5fd08a','#ffe27a']
 DEEP=['#c93a4c','#d08a08','#2b86c9','#d14f97','#6d4fd1','#38a163','#d9b23a']

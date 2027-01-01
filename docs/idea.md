@@ -7,6 +7,7 @@ An Eee PC 701 is too slow for today's desktops and websites, but it is small, st
 - **Simple.** The child turns it on and picks a planet. There is no desktop to keep in order and no way to break the system.
 - **Creative first.** Drawing, building houses and making music matter as much as exercises.
 - **Room to grow.** Easy levels first, hard ones for later, and nothing locked. Texts are simple, but never babyish.
+- **Mistakes are useful.** A question that went wrong comes back later, a few at a time. There are no rankings, and skipping a day costs nothing.
 - **A way to real computers.** Files, folders, copy and paste and the usual shortcuts work as they do elsewhere, so what the child learns here is useful later.
 - **Good-looking.** Old hardware doesn't have to look old. All apps share one look, called *Spazio* ("space").
 - **Honest about the hardware.** If something is slow on a 900 MHz processor, it is redesigned, not just accepted.
@@ -33,11 +34,12 @@ An Eee PC 701 is too slow for today's desktops and websites, but it is small, st
 | Planet | Apps |
 |---|---|
 | Creare (create) | Disegno, Fumetti, Cartoni animati, Mattoncini, Architetto |
-| Matematica (maths) | Meteoriti, Tabelline, Geometria, Robot, Pizzeria |
+| Matematica (maths) | Meteoriti, Tabelline, Geometria, Robot, Pizzeria, Mercato |
 | Scienze (science) | Sistema solare, Corpo umano, Animali, Circuiti |
 | Geografia (geography) | Italia, Mondo, Bandiere |
 | Musica (music) | Tastiera, Canzoni, Ritmi |
 | Giochi (games) | Scacchi, Sudoku, Memoria, Labirinto, Parole |
 | Computer | Il computer, Scrivi |
+| Storie (stories) | Letture, Crea una storia, Il mio diario |
 
-The list lives in [`vm/base/apps.conf`](../vm/base/apps.conf). An app without a command shows "in arrivo" ("coming soon").
+The list lives in [`vm/system/base/apps.conf`](../vm/system/base/apps.conf). An app without a command shows "in arrivo" ("coming soon").

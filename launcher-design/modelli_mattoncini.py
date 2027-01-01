@@ -1,4 +1,4 @@
-# Writes ../vm/base/mattoncini_modelli.h: the models of the app "Mattoncini", step by step. Run it from its own folder,
+# Writes ../vm/system/base/mattoncini_modelli.h: the models of the app "Mattoncini", step by step. Run it from its own folder,
 # then "mattoncini check" says whether every piece fits, holds and has its place in a step.
 # p(piece, x, y, z, turn, colour). z counts plates (a brick is 3). Turn 0 looks to +y (left on the screen), 3 to +x (right).
 K='b11 b21 b31 b41 b61 b81 b22 b32 b42 b62 b82 pil p11 p21 p41 p22 p42 p62 p44 p66 p88 l21 l22 l41 s1 s2 s4 r2 r4 ang i1 i2 st1 st2 pir cur t1 t2 t4 d1 d2 c1 c2 cup1 cup2 col a4 a6 f2 f4 por sta v2 v4 lam sca ban tav sed let omo oma gat alb abe fio ces RG RP occ par eli'.split()
@@ -277,4 +277,4 @@ out=['/* made by launcher-design/modelli_mattoncini.py: do not edit here */']
 for i,(n,l,b,s) in enumerate(M):
     out.append(f'static const Step M{i}[] = {{'+', '.join('{%d,{%d,%d,%d,%d,%d,%d}}'%(q[0],*q[1:]) for q in s)+'};')
 out.append('static const Model MODEL[] = {'+', '.join(f'{{"{n}", {l}, {b}, {len(s)}, M{i}}}' for i,(n,l,b,s) in enumerate(M))+'};')
-open('../vm/base/mattoncini_modelli.h','w').write('\n'.join(out)+'\n')
+open('../vm/system/base/mattoncini_modelli.h','w').write('\n'.join(out)+'\n')

@@ -1,6 +1,6 @@
 from PIL import Image,ImageDraw
 import os
-S=os.path.dirname(os.path.abspath(__file__))+'/esempio/'; A=os.path.dirname(os.path.abspath(__file__))+'/../vm/base/art/'
+S=os.path.dirname(os.path.abspath(__file__))+'/esempio/'; A=os.path.dirname(os.path.abspath(__file__))+'/../vm/system/base/art/'
 def rnd(im,n):
     im=im.convert('RGB').resize((317,190),Image.LANCZOS); m=Image.new('L',(1268,760),0); ImageDraw.Draw(m).rounded_rectangle((0,0,1267,759),56,fill=255); im.putalpha(m.resize((317,190),Image.LANCZOS)); im.save(A+'esempio_animali%d.png'%n)
 def on(im):

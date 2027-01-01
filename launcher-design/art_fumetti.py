@@ -1,11 +1,11 @@
-# Draws the pictures of the app "Fumetti" (all named fumetti_*, and moon_fumetti). usage: art_fumetti.py [folder], default ../vm/base/art
+# Draws the pictures of the app "Fumetti" (all named fumetti_*, and moon_fumetti). usage: art_fumetti.py [folder], default ../vm/system/base/art
 # Takes the scenes and small helpers from art_cartoni.py, which must be next to this file (or in the folder ART_CARTONI).
 import os,sys,math,subprocess,random
 from PIL import Image
 here=os.path.dirname(os.path.abspath(__file__))
 src=open(os.path.join(os.environ.get('ART_CARTONI',here),'art_cartoni.py')).read()
 exec(src.split('for n,b in B.items()')[0]); sp.clear()
-OUT=os.path.abspath(sys.argv[1] if len(sys.argv)>1 else '../vm/base/art')
+OUT=os.path.abspath(sys.argv[1] if len(sys.argv)>1 else '../vm/system/base/art')
 INK='<defs><filter id="ink" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="dilate" radius="1.5"/><feComponentTransfer result="d"><feFuncR type="discrete" tableValues="0.13"/><feFuncG type="discrete" tableValues="0.06"/><feFuncB type="discrete" tableValues="0.2"/></feComponentTransfer><feMerge><feMergeNode in="d"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
 # ---------------------------------------------------------------- characters, 120x150: the same bones for all, six poses
 #        head      lean  left elbow, hand     right elbow, hand    left knee, foot      right knee, foot   hip

@@ -1,8 +1,8 @@
-# Draws the pictures of the app "Tastiera" into ../vm/base/art
+# Draws the pictures of the app "Tastiera" into ../vm/system/base/art
 import os,random,subprocess
 src=open('gen.py').read(); N={}
 exec(src[:src.index("out={'Main'")],N)
-g=N['g']; OUT='../vm/base/art'; K='#35104f'
+g=N['g']; OUT='../vm/system/base/art'; K='#35104f'
 R=lambda x,y,w,h,c,r=0:f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}"/>'
 P=lambda d,c:f'<path d="{d}" fill="{c}"/>'
 L=lambda d,c,w:f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'

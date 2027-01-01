@@ -1,7 +1,7 @@
 # Pages to colour for Disegno (584x400, dark lines on white, closed areas) and the icons of the mirror.
 # Run: OUT=<base folder> python3 art_colora.py    needs google-chrome, ImageMagick
 import math,os,subprocess,sys
-out=os.environ.get('OUT','../vm/base')+'/art'
+out=os.environ.get('OUT','../vm/system/base')+'/art'
 INK='#1d1d2b'
 S,C,pi=math.sin,math.cos,math.pi
 def P(d,**k): return f'<path d="{d}" '+' '.join(f'{a.replace("_","-")}="{b}"' for a,b in k.items())+'/>'

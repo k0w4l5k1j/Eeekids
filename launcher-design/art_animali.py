@@ -1,11 +1,11 @@
 # Draws the pictures of the app "Animali" (all named animali_*). Every shape is made here and in animali_disegni.py, no outside pictures.
-# usage: art_animali.py [folder], default ../vm/base/art. Needs Python 3 with Pillow and Google Chrome; the Rubik letters come from fonts.
+# usage: art_animali.py [folder], default ../vm/system/base/art. Needs Python 3 with Pillow and Google Chrome; the Rubik letters come from fonts.
 import os,re,random,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from animali_disegni import *
-HERE=os.path.dirname(os.path.abspath(__file__)); OUT=os.path.abspath(sys.argv[1] if len(sys.argv)>1 else HERE+'/../vm/base/art'); FONTS=os.path.abspath(HERE+'/fonts')
-DATA=open(HERE+'/../vm/base/animali_dati.h').read()
+HERE=os.path.dirname(os.path.abspath(__file__)); OUT=os.path.abspath(sys.argv[1] if len(sys.argv)>1 else HERE+'/../vm/system/base/art'); FONTS=os.path.abspath(HERE+'/fonts')
+DATA=open(HERE+'/../vm/system/base/animali_dati.h').read()
 SP=[(f.__name__,int(h)) for f,h in zip(ALL,re.findall(r'(\d+), (?:STAND|WALK|PEEK|SWIM|RISE),',DATA))]; assert len(SP)==36
 sheets=[[]]                                         # (name, w, h, svg, opaque)
 def svg(n,w,h,b,vb=None,solid=False,new=False):

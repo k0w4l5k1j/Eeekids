@@ -1,7 +1,7 @@
-# Draws the pictures of the app "Labirinto" (all named labirinto_*). usage: art_labirinto.py [folder], default ../vm/base/art
+# Draws the pictures of the app "Labirinto" (all named labirinto_*). usage: art_labirinto.py [folder], default ../vm/system/base/art
 import os,subprocess,random,sys
 from PIL import Image
-OUT=os.path.abspath(sys.argv[1] if len(sys.argv)>1 else '../vm/base/art'); K='#35104f'
+OUT=os.path.abspath(sys.argv[1] if len(sys.argv)>1 else '../vm/system/base/art'); K='#35104f'
 if os.path.isdir('fonts'): F=os.path.abspath('fonts')
 elif os.path.isdir('../launcher-design/fonts'): F=os.path.abspath('../launcher-design/fonts')
 R=lambda x,y,w,h,c,r=0,t='':f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}" {t}/>'

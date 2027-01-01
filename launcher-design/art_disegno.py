@@ -1,8 +1,8 @@
-# Draws the pictures of the app "Disegno" (and the shared buttons of the apps) into ../vm/base/art
+# Draws the pictures of the app "Disegno" (and the shared buttons of the apps) into ../vm/system/base/art
 import os,subprocess
 src=open('gen.py').read(); N={}
 exec(src[:src.index("out={'Main'")],N)
-g,APP=N['g'],N['APP']; OUT='../vm/base/art'
+g,APP=N['g'],N['APP']; OUT='../vm/system/base/art'
 R=lambda x,y,w,h,c,r=0:f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{c}"/>'
 P=lambda d,c:f'<path d="{d}" fill="{c}"/>'
 L=lambda d,c,w:f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
